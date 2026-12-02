@@ -23,45 +23,54 @@ Machine de validation principale : i7-7660U 2C/4T, Windows 11, MinGW gcc 15.2.0,
 ## Contenu du dépôt
 
 ```
-xeno_workspace/           Noyau réutilisable + use-cases
-  xeno_core.h             Header-only : Modes 0-5 (range coder, tANS 8-lanes,
-                          BWT/LZP, AR(2)/φ float32, auto-routeur "XN27") + Mode 6b v7 + GEMV
-  xeno_cross.h            Windows+Linux, décodeur asm x86_64 adaptatif
-                          (vmovdqu cache L3 / vmovntdq+prefetcht0 DRAM), API DLL
-  xeno_lib.c              Démo/test xeno_cross.h
-  xeno_core.dll           DLL prête pour ctypes (xeno_compress_bf16 / xeno_decompress_bf16)
-  usecase_*.c|py          Transformer/VectorDB, PROGRESSIVE, SWARM-16, Blackbox/PDE, Neural-Git
-  libxenofs.c             XENO-OS : couche VFS LD_PRELOAD + memfd_create (Linux)
-  xenofs_pack.c           Empaqueteur format XNFS
+core/                     Noyau réutilisable (C header-only, Windows+Linux)
+  xeno_core.h             Modes 0-5 : range coder Subbotin, SmallAlpha Markov-3,
+                          int32-AR, image RGB (SubGreen+MED), BWT/LZP/MTF, float32-AR φ,
+                          tANS 8-lanes BMI2, auto-routeur entropique "XN27" + Mode 6b v7 (vpshufb) + GEMV
+  xeno_cross.h            Variante DLL : décodeur asm x86_64 adaptatif
+                          (vmovdqu cache L3 / vmovntdq+prefetcht0 DRAM), API C exportée
+  xeno_core.dll           Prête pour ctypes : xeno_compress_bf16 / xeno_decompress_bf16
+  xeno_lib.c              Démo/test du noyau v7
 
-player.py                 Codecs vidéo lossless (I/P/skip adaptatif) + lecteur live
-xeno_video.c / .dll       FFT, SubGreen+MED+tANS, décodage vidéo
-verify_demo.py            Vérification bit-exact .xv vs source
-bench_codec.py / bench_rivals.py / bench_v7.c   Benchmarks internes + rivaux
-shot_window.py            Preuve capture Win32 multi-grab
-*.xv / *_ll.mkv           Streams et références FFV1
-xeno_vid.bat              Lanceur double-clic
+cli/xeno.c                CLI xeno : c (compresser) / d (décompresser) / t (test bit-exact) / i (infos)
+bin/xeno.exe              Binaire Windows prêt à l'emploi
+
+usecases/                 Preuves empiriques par domaine (tous memcmp == 0)
+  usecase_transformer_vectordb.c   Inférence LLM + recherche vectorielle sur poids compressés
+  usecase_progressive.c            Streaming 1 fichier -> 3 paliers (4/8/12 bits)
+  usecase_swarm.c                  16 experts en 5x moins de RAM, hot-swap 0 ms
+  usecase_blackbox_pde.c           Télémétrie multi-capteurs + simulations PDE float32
+  usecase_training_git_triton.py   Checkpoints AdamW delta-φ + kernel GPU Triton
+
+osfs/                     XENO-OS (Linux) : VFS transparent LD_PRELOAD + memfd_create
+video/                    Application démo : codec vidéo lossless (screen capture)
+                          player.py, xeno_video.c/.dll, verify_*, bench_*, shot_window.py
+tests/                    Bancs, guards, expérience asm vs intrinsics, binaires de test
+data/                     Streams .xv vérifiés, références FFV1, corpus
 ```
 
 ## Démarrage rapide (Windows)
 
 ```powershell
-# 1. Vidéo lossless : enregistrer puis relire (bit-exact)
-python player.py record screen 10     # 10 s capture écran -> screen.xv
-python player.py play screen.xv       # lecture, 100+ fps
+# 1. CLI généraliste : n'importe quel fichier, auto-detection du meilleur mode
+bin\xeno.exe c fichier.ext        # -> fichier.ext.xn27 (+ ratio, mode, debit)
+bin\xeno.exe d fichier.ext.xn27   # restauration bit-exact
+bin\xeno.exe t fichier.ext        # test aller-retour sans ecrire
 
-# 2. Vérifier l'exactitude bit-exact
-python verify_demo.py screen.xv source
+# Recompiler : gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp cli/xeno.c -o bin/xeno -lm
 
-# 3. Noyau C depuis Python (DLL déjà compilée, ou recompiler :)
-cd xeno_workspace
-gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp -shared xeno_lib.c -o xeno_core.dll -lm
+# 2. Video lossless (dans video/)
+python video/player.py --record sortie.xv   # capture ecran -> flux .xv
+python video/player.py --play sortie.xv     # lecture 100+ fps
+python video/verify_demo.py flux.xv source  # verification bit-exact
+
+# 3. Poids IA BF16 depuis Python (DLL deja compilee)
 ```
 
 ```python
 # ctypes : compresser un tenseur BF16 (numpy uint16)
 import ctypes, numpy as np
-lib = ctypes.CDLL("xeno_workspace/xeno_core.dll")
+lib = ctypes.CDLL("core/xeno_core.dll")
 w = np.random.randn(1<<22).astype(np.float32).view(np.uint16)   # 8 MiB BF16
 n = w.size; nblk = n // 16384
 off = (ctypes.c_size_t * nblk)()
@@ -85,7 +94,7 @@ Linux : mêmes commandes gcc sans `.dll`, et `libxenofs.so` donne un VFS transpa
 
 ## Feuille de route
 
-1. CLI `xeno` (pack / unpack / bench / auto) — la logique existe dans `xeno_core.h`, il reste le main.
-2. Package Python `xeno_py` (wheel + ctypes) pour `.npy` / `.safetensors` et VectorDB en 3 lignes.
-3. `XenoLoader.js` Three.js / WebGPU pour 3DGS + glTF compressés (prototype WebGL2 validé à 60 fps).
-4. Portage Windows du VFS (shim `CreateFileW`) et kernel WebGPU WGSL du décodeur tANS.
+1. Package Python `xeno_py` (wheel + ctypes) pour `.npy` / `.safetensors` et VectorDB en 3 lignes.
+2. `XenoLoader.js` Three.js / WebGPU pour 3DGS + glTF compressés (prototype WebGL2 validé à 60 fps).
+3. Portage Windows du VFS (shim `CreateFileW`) et kernel WebGPU WGSL du décodeur tANS.
+4. Publication GitHub Pages de la démo WebGL2.

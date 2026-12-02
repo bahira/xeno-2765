@@ -36,7 +36,8 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           update: false
-          install: mingw-w64-x86_64-gcc
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc diffutils
       - name: Build & roundtrip
         run: |
           # pas de -fopenmp ici: packaging libgomp capricieux sous msys2 gcc 16; pragmas no-op, CI = smoke single-thread

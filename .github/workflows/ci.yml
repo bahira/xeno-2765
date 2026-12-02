@@ -22,7 +22,7 @@ jobs:
           f=open('t.bf16','wb')
           for i in range(16384*40): f.write(struct.pack('<H',((118+(i%14))<<7)|(i&0x7F)))
           f.close()"
-          ./xeno p t.bf16 && ./xeno u t.bf16.xv7 t2.bf16 && cmp t.bf16 t2.bf16
+          ./xeno p t.bf16 t.xv7 && ./xeno u t.xv7 t2.bf16 && cmp t.bf16 t2.bf16
       - name: Core v7 demo (32 MiB bit-exact)
         run: ./xeno_lib
 
@@ -39,7 +39,8 @@ jobs:
           install: mingw-w64-x86_64-gcc
       - name: Build & roundtrip
         run: |
-          gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp cli/xeno.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o xeno.exe -lm
+          # pas de -fopenmp ici: packaging libgomp capricieux sous msys2 gcc 16; pragmas no-op, CI = smoke single-thread
+          gcc -O2 -mavx2 -mbmi2 -mfma cli/xeno.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o xeno.exe -lm
           ./xeno.exe t README.md
           head -c 2000000 /dev/urandom > rnd.bin && ./xeno.exe t rnd.bin && ./xeno.exe b rnd.bin
           ./xeno.exe c README.md && ./xeno.exe d README.md.xn27 rt.md && cmp README.md rt.md

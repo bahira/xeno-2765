@@ -54,7 +54,8 @@ core/      the engine — header-only C, zero deps
   xeno_cross.h   DLL build: adaptive asm decoder (cached L3 vs non-temporal DRAM)
   xeno_core.dll  ready for ctypes / C++ / Rust / Unreal
 
-cli/       xeno.c → bin/xeno.exe    c · d · t (roundtrip proof) · i (inspect)
+cli/       xeno.c → bin/xeno.exe    c · d · t (roundtrip proof) · b (bench vs deflate) · i · p/u (BF16 v7)
+miniz/     vendored miniz 2.x split (deflate baseline for `b`, MIT)
 usecases/  the receipts — one reproducible benchmark per domain, all memcmp == 0
 osfs/      XENO-OS: LD_PRELOAD transparent VFS — deleted the original, apps still read it
 video/     the showcase: lossless screen-video codec, 4.5× smaller than FFV1
@@ -68,7 +69,8 @@ data/      captured streams + FFV1 references (the evidence)
 # Any file. Auto-routed. Bit-exact. No flags to learn.
 bin\xeno.exe c model.bin          # → model.bin.xn27  (ratio · mode · throughput)
 bin\xeno.exe d model.bin.xn27     # restored, bit for bit
-bin\xeno.exe t model.bin          # roundtrip proof, writes nothing
+bin\xeno.exe b model.bin          # XENO vs deflate (miniz -9), honest numbers
+bin\xeno.exe p weights.u16        # pack BF16 v7 (75%), u to unpack — bit-exact
 ```
 
 ```python
@@ -91,7 +93,8 @@ LD_PRELOAD=./libxenofs.so sha256sum giant_model.bf16   # original deleted. still
 ```
 
 Build everything with one line:
-`gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp <src.c> -o <out> -lm`
+`gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp <src.c> cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o <out> -lm`
+(CI runs the same with `-O2` + explicit `-mavx2 -mbmi2 -mfma` on Ubuntu and Windows/MinGW — see `.github/workflows/ci.yml`.)
 
 ## The engines
 

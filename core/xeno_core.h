@@ -330,27 +330,30 @@ static inline size_t xeno_compress_auto(const uint8_t *in, size_t N, uint8_t *ou
     uint32_t cnt[256]={0}; size_t asc=0; for(size_t i=0;i<N;i++){ uint8_t b=in[i]; cnt[b]++; if((b>=32&&b<=126)||b=='\n'||b=='\r'||b=='\t') asc++; }
     int K=0; for(int s=0;s<256;s++) if(cnt[s]>0) K++; double H0=0; for(int s=0;s<256;s++) if(cnt[s]>0){ double p=(double)cnt[s]/N; H0-=p*log2(p); }
     uint8_t *cand=malloc(N*2+4096), *wk=malloc(N*6+65536); size_t bsz=N; uint8_t bm=0;
-    if(K<=16){ size_t s=xeno_enc_m1(in,N,cand); if(s>0&&s<bsz){bsz=s;bm=1;memcpy(out+9,cand,s);} }
-    else if((double)asc/N>0.85){ size_t s=xeno_enc_m4(in,N,cand); if(s>0&&s<bsz){bsz=s;bm=4;memcpy(out+9,cand,s);} }
+    if(K<=16){ size_t s=xeno_enc_m1(in,N,cand); if(s>0&&s<bsz){bsz=s;bm=1;memcpy(out+13,cand,s);} }
+    else if((double)asc/N>0.85){ size_t s=xeno_enc_m4(in,N,cand); if(s>0&&s<bsz){bsz=s;bm=4;memcpy(out+13,cand,s);} }
     else {
-        uint32_t W=xeno_detect_w(in,N); if(W>0){ size_t s=xeno_enc_m3(in,W,(uint32_t)((N/3)/W),cand,wk); if(s>0&&s<bsz){bsz=s;bm=3;memcpy(out+9,cand,s);} }
+        uint32_t W=xeno_detect_w(in,N); if(W>0){ size_t s=xeno_enc_m3(in,W,(uint32_t)((N/3)/W),cand,wk); if(s>0&&s<bsz){bsz=s;bm=3;memcpy(out+13,cand,s);} }
         if(N>=32 && N%4==0 && bm==0){ size_t n4=N/4, pr=n4>512?512:n4; const float *xf=(const float*)in; const int32_t *xi=(const int32_t*)in; double fok=0,fsm=0,ism=0;
             for(size_t i=1;i<pr;i++){ float v0=xf[i-1],v1=xf[i]; if(isfinite(v0)&&isfinite(v1)&&fabsf(v1)>1e-12f&&fabsf(v1)<1e12f) fok++; fsm+=fabsf(v1-v0); ism+=fabs((double)xi[i]-(double)xi[i-1]); }
-            if(fok>0.9*(pr-1)&&fsm<1e6*pr&&ism>1e5*pr){ size_t s=xeno_enc_m5(xf,n4,cand,wk); if(s<bsz){bsz=s;bm=5;memcpy(out+9,cand,s);} }
-            else { size_t s=xeno_enc_m2(xi,n4,cand,wk); if(s<bsz){bsz=s;bm=2;memcpy(out+9,cand,s);} }
+            if(fok>0.9*(pr-1)&&fsm<1e6*pr&&ism>1e5*pr){ size_t s=xeno_enc_m5(xf,n4,cand,wk); if(s<bsz){bsz=s;bm=5;memcpy(out+13,cand,s);} }
+            else { size_t s=xeno_enc_m2(xi,n4,cand,wk); if(s<bsz){bsz=s;bm=2;memcpy(out+13,cand,s);} }
         }
-        if(bm==0 && H0<7.90){ size_t s=xeno_enc_m4(in,N,cand); if(s>0&&s<bsz){bsz=s;bm=4;memcpy(out+9,cand,s);} }
+        if(bm==0 && H0<7.90){ size_t s=xeno_enc_m4(in,N,cand); if(s>0&&s<bsz){bsz=s;bm=4;memcpy(out+13,cand,s);} }
     }
-    if(bm==0){ memcpy(out+9,in,N); bsz=N; }
-    out[0]='X'; out[1]='N'; out[2]='2'; out[3]='7'; out[4]=bm; uint32_t n32=(uint32_t)N; memcpy(out+5,&n32,4); *mode_used=bm;
-    free(cand); free(wk); return 9+bsz;
+    if(bm==0){ memcpy(out+13,in,N); bsz=N; }
+    out[0]='X'; out[1]='N'; out[2]='2'; out[3]='7'; out[4]=bm|0x80; /* bit7: header etendu, taille u64 (fiche la limite 4 GiB du format initial) */
+    uint64_t n64=(uint64_t)N; memcpy(out+5,&n64,8); *mode_used=bm;
+    free(cand); free(wk); return 13+bsz;
 }
 static inline size_t xeno_decompress_auto(const uint8_t *in, size_t clen, uint8_t *out) {
     if(clen<9||in[0]!='X'||in[1]!='N'||in[2]!='2'||in[3]!='7') return 0;
-    uint8_t m=in[4]; uint32_t on=0; memcpy(&on,in+5,4); const uint8_t *pl=in+9; size_t pln=clen-9; uint8_t *wk=malloc((size_t)on*6+65536);
-    if(m==0) memcpy(out,pl,on); else if(m==1) xeno_dec_m1(pl,pln,on,out); else if(m==2) xeno_dec_m2(pl,on/4,(int32_t*)out,wk);
-    else if(m==3) xeno_dec_m3(pl,out,wk); else if(m==4) xeno_dec_m4(pl,pln,out); else if(m==5) xeno_dec_m5(pl,on/4,(float*)out,wk);
-    free(wk); return on;
+    uint8_t mb=in[4]&0x7F; int ext=in[4]&0x80; uint64_t on=0;
+    if(ext){ if(clen<13) return 0; memcpy(&on,in+5,8); } else { uint32_t o32; memcpy(&o32,in+5,4); on=o32; }
+    size_t hsz=ext?13:9; const uint8_t *pl=in+hsz; size_t pln=clen-hsz; uint8_t *wk=malloc((size_t)on*6+65536);
+    if(mb==0) memcpy(out,pl,on); else if(mb==1) xeno_dec_m1(pl,pln,on,out); else if(mb==2) xeno_dec_m2(pl,on/4,(int32_t*)out,wk);
+    else if(mb==3) xeno_dec_m3(pl,out,wk); else if(mb==4) xeno_dec_m4(pl,pln,out); else if(mb==5) xeno_dec_m5(pl,on/4,(float*)out,wk);
+    free(wk); return (size_t)on;
 }
 
 // --- 6. Mode 6b: XENO-SIMD v7 (AVX2 vpshufb Top-15 + XENO-GEMV v7) ---

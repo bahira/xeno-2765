@@ -133,7 +133,8 @@ XENO_API size_t xeno_compress_bf16(const uint16_t *w, size_t n_weights, uint8_t 
     for(size_t i=0;i<samp;i++) cnt[(w[i]>>7)&0xFF]++;
     uint8_t lut[16]={0}; __m256i vl[15];
     for(int k=0;k<15;k++){ int b=0; for(int s=1;s<256;s++) if(cnt[s]>cnt[b]) b=s; lut[k]=(uint8_t)b; vl[k]=_mm256_set1_epi8((char)b); cnt[b]=0; }
-    size_t stride=XENO_V7_BLK*2+4096; uint8_t *tmp=xeno_alloc(64, nblk*stride); size_t *sz=malloc(nblk*sizeof(size_t));
+    size_t stride=sizeof(XenoV7Hdr)+XENO_V7_BLK/2+XENO_V7_BLK*4; // pire cas: chaque u16 une exception (3 o)
+	uint8_t *tmp=xeno_alloc(64, nblk*stride); size_t *sz=malloc(nblk*sizeof(size_t));
     #pragma omp parallel for schedule(static)
     for(size_t b=0;b<nblk;b++) sz[b]=xeno_v7_enc_blk(w+b*XENO_V7_BLK, tmp+b*stride, lut, vl);
     size_t tot=0; for(size_t b=0;b<nblk;b++){ offsets_out[b]=tot; memcpy(out_buf+tot, tmp+b*stride, sz[b]); tot+=sz[b]; }

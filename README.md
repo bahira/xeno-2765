@@ -62,6 +62,31 @@ there) though it stays bit-exact. Draco/Meshopt rows are **lossy** (quantized ge
 while XENO and deflate are lossless byte-stream codecs, so the .glb rows are context,
 not a fair fight. Oodle is proprietary with no public CLI, so it is not benchmarked here.
 
+## Part III frontier modules (`usecases/part3`)
+
+Twelve standalone demos sharing `usecases/part3/xeno_common.h` (its own tANS-11 engine,
+separate from `core/xeno_core.h`). Build any of them with:
+`gcc -O3 -mavx2 -mbmi2 -mfma -ffp-contract=off -fopenmp <module>.c -o <module> -lm`
+
+All ratios below were re-verified `memcmp=OK` on this machine; throughput numbers are
+from the same 2C/4T i7 rig as the rest of this README, so they are lower than on an
+8-core machine, while the ratios are machine-independent.
+
+| Module | Data | Ratio | Throughput here |
+|---|---|---|---|
+| `xeno_top7_3bit` | 8 MiB BF16 | **71.98 %** | dec 4.60 GB/s |
+| `xeno_rope_kv` | 2 MiB RoPE KV BF16 | **56.28 %** | enc 82.4 / dec 215.3 MiB/s |
+| `xeno_neuro_bci` | 256×2048 float32 | **50.49 %** (1.98×) | enc 65.2 / dec 93.5 MiB/s |
+| `xeno_sdr_audio` | 2 MiB complex I/Q | **42.06 %** | enc 46.3 / dec 127.7 MiB/s |
+| `xeno_firewall` | 1 M float32 + 5 spoofs | **39.31 %**, 5/5 threats | enc 53.0 / dec 113.3 MiB/s |
+| `xeno_medical_4d` | 256 KiB uint16 volume | **37.96 %** | O(1) random tile |
+| `xeno_layer_entanglement` | 2 MiB correlated BF16 | **30.18 %** | — |
+| `xeno_fintech_hft` | 65 536 L3 ticks | **12.08 %** (8.28×) | enc 80.8 / dec 377.2 MiB/s |
+| `xeno_sdc_radar` | 128 MiB BF16, 3 bit-flips | 3/3 detected | 12.99 GB/s |
+| `xeno_gpu_cuda_simt` | 32-lane warp, CUDA + CPU ref | 72.46 % | exact ref OK |
+| `xeno_vfs_lazy` | userfaultfd / ProjFS | platform probe | Linux-only path |
+| `xeno_silicon_hls` | synthesizable tANS step | testbench OK | `II=1` model |
+
 ## Layout
 
 ```

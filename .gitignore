@@ -7,3 +7,4 @@ osfs/asm/*.o
 bench/
 osfs/win/xenofs.dll
 osfs/win/xenofs.exe
+usecases/part3/*.exe

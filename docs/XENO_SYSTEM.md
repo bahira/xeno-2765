@@ -8,7 +8,7 @@ Implemented in `usecases/part3/xeno_system.c`; build with the usual part3 flags.
 > tested (2 pages for a 64 KiB zone). ProjFS, GPU kernels and real models are
 > blocked and tracked in the v0.5 milestone.
 
-## 0. CLI round-trip (verified)
+## 0. CLI round-trips (verified)
 
 `bin/xeno.exe c` then `d` on real files, SHA256 before/after:
 
@@ -18,11 +18,20 @@ core/xeno_core.h  SHA256 OK   34,961 -> 10,047 B
 bin/xeno.exe      SHA256 OK  177,169 -> 84,414 B
 ```
 
-The unified `.xeno` container with a CRC and a single Unified-4K router is not
-implemented as a new CLI: the existing `cli/xeno.c` already provides
-`c / d / t / b / i / p / u` with the `"XN27"` container. Adding a second format
-would break compatibility for no measured gain. The router is documented in
-`docs/XENO_WILD.md` (F) as a ratio/speed trade-off.
+The v1 `.xeno` container (`cli/xeno_cli.c`) adds a 32-byte header, an FNV-1a-64
+checksum and explicit modes. Verified here, SHA256 before/after on each mode:
+
+| Mode | File | Ratio | Integrity |
+|---|---|---:|---|
+| `auto` | README.md | 47.21 % | SHA256 OK |
+| `auto` | core/xeno_core.h | 28.74 % | SHA256 OK |
+| `auto` | bin/xeno.exe | 47.65 % | SHA256 OK |
+| `elf` (BCJ + router) | bin/xeno.exe | 48.11 % | SHA256 OK |
+| `bf16` (v7 blocks) | 8 MiB synthetic tensor | 75.12 % | SHA256 OK |
+| `fp32` (Mode 5) | 4 MiB harmonic wave | 59.19 % | SHA256 OK |
+
+The Unified-4K tile router itself is still not wired into this CLI (issue #12);
+the BF16 mode uses the v7 block codec directly.
 
 ## A. Draft acceptance with trained weights
 
@@ -88,6 +97,20 @@ ratio claim; the point is that only 2 pages were decoded while reads stayed in
 a 64 KiB zone. The ProjFS file-system layer is blocked here: no
 `projectedfslib.h` in MinGW, the feature cannot be queried without elevation,
 no ProjFS service, and no administrator rights (issue #10).
+
+## External run (Linux 8-core, AI Studio transcript) — not reproducible here
+
+These come from the user's Linux instance and are kept for context only:
+
+- **Trained 6-layer SwiGLU**: self-speculative acceptance T0 56.9 %, T0+T1 82.1 %
+  (vs 40.6 / 66.7 % on random weights), but still 0.54x / 0.32x vs raw on CPU.
+- **LUT-ALU fused into SwiGLU**: 0.36x and a token mismatch on the small model;
+  a negative result, consistent with our standalone LUT-ALU being an approximation.
+- **Long context T=32768**: KV 61.25 %, 16/512 pages kept (96.9 % pruned),
+  cos = 1.0, 0.97x vs raw attention (parity, not a speedup at 32K in cache).
+- **Their CLI on real ELF**: gcc-12 73.87 %, python3 73.54 %, SHA256 OK. Our
+  `cli/xeno_cli.c` reproduces the container idea with the repo engines; the
+  ratios differ because theirs is a different tANS/BWT pipeline.
 
 ## D. Not feasible on this machine
 

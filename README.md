@@ -177,6 +177,7 @@ core/      the engine — header-only C, zero deps
   xeno_core.dll  ready for ctypes / C++ / Rust / Unreal
 
 cli/       xeno.c → bin/xeno.exe    c · d · t (roundtrip proof) · b (bench vs deflate) · i · p/u (BF16 v7)
+           xeno_cli.c → bin/xeno_cli.exe  .xeno v1 container: FNV-1a-64, auto/elf/bf16/fp32
 miniz/     vendored miniz 2.x split (deflate baseline for `b`, MIT)
 usecases/  the receipts — one reproducible benchmark per domain, all memcmp == 0
 docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)

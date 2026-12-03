@@ -84,6 +84,10 @@ argument) and from the per-dimension exponent metadata. It is a practical
 bound, not a bit-exact lossless skip guarantee for arbitrary inputs. The
 "0 false pruned" is measured against the chosen threshold.
 
+**Real checkpoint (Qwen3.5-4B-Base, real 4096-token KV cache):** 0 % of pages pruned in every
+layer, even with the oracle threshold; the bound is 52–74 logits loose. See
+[`usecases/real_ckpt/README.md`](../usecases/real_ckpt/README.md).
+
 ## E. LUT-ALU SiLU (implemented)
 
 SiLU evaluated directly from 4-bit codes: two `vpshufb` lookups give the low and
@@ -119,6 +123,11 @@ External results (8-core machine) from the two runs:
 Read it as a **ratio/speed trade-off**, not a free win: the bandwidth-aware
 router is faster but 6 to 12 points larger than the entropy router on dense
 and Adam tensors. All rows are `memcmp=OK`.
+
+**Real checkpoint (Qwen3.5-4B-Base, 193 bit-exact BF16 tensors plus the real KV cache):** every tile
+goes to v6-tANS. Weights reach 67.01 % without and 71.85 % with the per-tile tANS tables, against
+75.1 % for v7, and all 213 tensors pass memcmp. See
+[`usecases/real_ckpt/README.md`](../usecases/real_ckpt/README.md).
 
 ## G. Self-Speculative TriStream (external, not reimplemented)
 

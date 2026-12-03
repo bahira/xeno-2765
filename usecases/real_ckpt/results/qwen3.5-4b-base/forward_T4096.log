@@ -1,0 +1,35 @@
+input_layernorm[0] mean=0.139 -> x*(1+w)
+prompt tokens: 4096
+L00 linear_attention |x|max=      3.3 (tok 496, dim 0) med=0.010  down_in max/sd=  396.3  10.0s
+L01 linear_attention |x|max=      4.3 (tok 397, dim 0) med=0.017  down_in max/sd=  218.9  19.7s
+L02 linear_attention |x|max=      3.7 (tok 3957, dim 0) med=0.026  down_in max/sd=  230.3  29.3s
+L03 full_attention   |x|max=      5.1 (tok 496, dim 0) med=0.034  down_in max/sd=  206.4  37.9s
+L04 linear_attention |x|max=      5.3 (tok 1535, dim 0) med=0.041  down_in max/sd=  148.8  47.6s
+L05 linear_attention |x|max=      6.3 (tok 3701, dim 0) med=0.048  down_in max/sd=  123.1  57.3s
+L06 linear_attention |x|max=     24.7 (tok 0, dim 261) med=0.055  down_in max/sd=  857.2  67.0s
+L07 full_attention   |x|max=     17.6 (tok 0, dim 261) med=0.056  down_in max/sd=  170.0  74.9s
+L08 linear_attention |x|max=     17.4 (tok 0, dim 261) med=0.060  down_in max/sd=  169.6  84.4s
+L09 linear_attention |x|max=     17.4 (tok 0, dim 261) med=0.062  down_in max/sd=   96.2  93.9s
+L10 linear_attention |x|max=     23.0 (tok 0, dim 261) med=0.068  down_in max/sd=  131.3  103.3s
+L11 full_attention   |x|max=     22.0 (tok 0, dim 261) med=0.073  down_in max/sd=  119.6  111.4s
+L12 linear_attention |x|max=     21.3 (tok 0, dim 261) med=0.075  down_in max/sd=   98.6  121.1s
+L13 linear_attention |x|max=     21.0 (tok 0, dim 261) med=0.080  down_in max/sd=  101.1  130.6s
+L14 linear_attention |x|max=     21.6 (tok 0, dim 261) med=0.089  down_in max/sd=  121.3  140.4s
+L15 full_attention   |x|max=     17.5 (tok 0, dim 261) med=0.101  down_in max/sd=  107.5  148.9s
+L16 linear_attention |x|max=     15.8 (tok 0, dim 261) med=0.107  down_in max/sd=   68.3  158.7s
+L17 linear_attention |x|max=     14.9 (tok 0, dim 261) med=0.115  down_in max/sd=  127.0  168.7s
+L18 linear_attention |x|max=     32.7 (tok 0, dim 261) med=0.137  down_in max/sd=  515.1  178.5s
+L19 full_attention   |x|max=      9.6 (tok 3434, dim 0) med=0.170  down_in max/sd=  115.9  186.6s
+L20 linear_attention |x|max=     10.6 (tok 3297, dim 0) med=0.186  down_in max/sd=  180.6  196.5s
+L21 linear_attention |x|max=     11.7 (tok 3323, dim 0) med=0.206  down_in max/sd=  166.0  206.5s
+L22 linear_attention |x|max=     44.6 (tok 2, dim 0) med=0.236  down_in max/sd=  275.3  216.4s
+L23 full_attention   |x|max=     18.7 (tok 907, dim 0) med=0.263  down_in max/sd=  162.2  224.9s
+L24 linear_attention |x|max=     21.6 (tok 3323, dim 0) med=0.289  down_in max/sd=  155.4  234.9s
+L25 linear_attention |x|max=     25.9 (tok 3002, dim 0) med=0.309  down_in max/sd=  343.0  244.8s
+L26 linear_attention |x|max=    123.3 (tok 2, dim 0) med=0.337  down_in max/sd=  791.1  254.7s
+L27 full_attention   |x|max=     27.7 (tok 2037, dim 0) med=0.400  down_in max/sd=  400.9  263.1s
+L28 linear_attention |x|max=     36.4 (tok 2992, dim 0) med=0.465  down_in max/sd=  138.7  272.9s
+L29 linear_attention |x|max=     37.8 (tok 2068, dim 0) med=0.539  down_in max/sd=  163.9  283.0s
+L30 linear_attention |x|max=     37.9 (tok 2166, dim 0) med=0.637  down_in max/sd=  206.8  292.8s
+L31 full_attention   |x|max=    187.3 (tok 1443, dim 0) med=0.802  down_in max/sd=  233.5  300.8s
+EVAL {'T': 4096, 'eval_positions': 512, 'top1_acc': 0.56640625, 'ppl': 8.496410677641641, 'seconds': 307.85382175445557, 'norm': 'x*(1+w)'}

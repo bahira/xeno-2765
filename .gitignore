@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 *.xn27
+bench/
+osfs/win/xenofs.dll
+osfs/win/xenofs.exe

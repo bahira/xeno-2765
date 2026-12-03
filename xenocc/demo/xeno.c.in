@@ -1,0 +1,24 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <omp.h>
+#include "../../core/xeno_core.h"
+
+/*@XENO_TENSOR@*/
+
+int main(void) {
+    const int rows = @ROWS@, cols = @COLS@;
+    float *x = aligned_alloc(64, cols * 4), *y = aligned_alloc(64, rows * 4);
+    for (int c = 0; c < cols; c++) x[c] = sinf(0.01f * c);
+    double best = 1e9;
+    for (int rep = 0; rep < 10; rep++) {
+        double t = xeno_now_sec();
+        W_gemv(x, y);
+        double dt = xeno_now_sec() - t;
+        if (dt < best) best = dt;
+    }
+    double s = 0;
+    for (int i = 0; i < rows; i++) s += y[i] * (i % 7 + 1);
+    printf("XENO-CC      : %.3f ms  checksum=%.6f  (%zu B embedded)\n", best * 1e3, s, (size_t)(W_blob_end - W_blob));
+    return 0;
+}

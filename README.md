@@ -91,6 +91,48 @@ from the same 2C/4T i7 rig as the rest of this README, so they are lower than on
 | `xeno_3dgs` | 1M splats BF16 (32 MiB) | **75.11 %** vs gzip 79.46 % | v7, enc 0.20 / dec 1.13 GB/s |
 | `xeno_ar_bounds` | RoPE KV + Firewall residual | i.i.d. bound **65.91 %** vs AR(2) 56.28 %; median residual AR(2) 1.093e-2 → AR(4) 2.546e-4 | checks the "AR beats the i.i.d. bound" claims (paper: 64.12 %, 5.12e-4) |
 | `xeno_bcj` | x86 E8/E9 rel32 → abs32 | bijective, roundtrip OK | pre-filter for LZ, not a compressor |
+| `xeno_tristream` | 64 MiB BF16, 3 tiers | T0 cos 0.932 · T1 **0.999651** · T2 exact | 4/8/12-bit planes, fused GEMV |
+| `xeno_zram` | 8 MiB mixed AI+OS pages | **54.52 %** vs zlib -1 61.82 % | routes pages to v7 / Mode 5 / Mode 4 |
+
+`xeno_tristream` splits each BF16 weight into three 4-bit planes of a 12-bit code
+(sign+exp bits, exp bit+mantissa, mantissa low) and runs a fused GEMV per tier.
+On this 2C/4T rig only T0 beats raw in the best runs (memory-bound); at 64 MiB the
+decode is compute-bound, so T1/T2 are slower than raw BF16 despite reading 50/75 %
+of the bytes. The quality figures (T1 cos = 0.999651 vs the paper's 0.999654, T2
+bit-exact) reproduce; the throughput gains of the paper do not on 2 cores.
+
+`xeno_zram` composes existing engines over 32 KiB pages: BF16 weights and ReLU
+activations through XENO-SIMD v7 (75.1 % each), float32 signals through Mode 5
+(65.0 %), JSON logs through Mode 4 (2.9 %), for 54.52 % total against zlib -1 at
+61.82 %. A dual-plane (v6-style) path for the ReLU/sign plane would go lower; v7
+stores the sign+mantissa plane raw by design.
+
+## XENO-CC (`xenocc/`)
+
+A source-to-source pass: it profiles a static BF16 tensor at build time, packs it
+with XENO-SIMD v7, embeds the blob with `.incbin`, and lowers the consumer loop to
+`xeno_v7_gemv_blk` (decode fused into FMA, no weight materialization).
+
+```powershell
+gcc -O2 gen_tensor.c -o gen_tensor.exe -lm; .\gen_tensor.exe 12288 2048 demo\W.bf16
+gcc -O3 -mavx2 -mbmi2 -mfma -ffp-contract=off -fopenmp xeno_pack.c -o xeno_pack.exe -lm
+cd demo; python ..\xenocc.py xeno.c.in W.bf16 12288 2048 W xeno.c
+gcc -O3 -mavx2 -mbmi2 -mfma -ffp-contract=off -fopenmp xeno.c W_blob.c -o xeno.exe -lm
+```
+
+Measured here on the 48 MiB tensor (12288×2048):
+
+| Variant | ELF on disk | Latency | vs `gcc -O3` |
+|---|---:|---:|---:|
+| `NAIVE_O3` | 50 387 820 B (48.05 MiB) | 17.51 ms | 1.00× |
+| `HAND_AVX2_RAW` | 50 387 820 B | 3.49 ms | 5.02× |
+| **`XENO-CC`** | **37 865 248 B (36.11 MiB, 75.14 %)** | **10.73 ms** | **1.63×** |
+
+The size result reproduces exactly (−24.86 % ELF, the paper's −25 %). The speedup
+does not: the paper reports 4.90× vs `gcc -O3` and 1.62× vs hand AVX2 on 8 cores,
+while here XENO-CC is 1.63× vs `gcc -O3` but 0.33× of hand AVX2. On 2 cores the
+saved bandwidth no longer pays for the vpshufb decode; the checksums agree across
+the three variants.
 
 `xeno_gltf_anim` needs a real asset: download e.g. `CesiumMan.glb` from the Khronos
 glTF-Sample-Models repo, then `python extract_gltf_anim.py CesiumMan.glb CesiumMan.anim.f32`
@@ -115,6 +157,7 @@ core/      the engine — header-only C, zero deps
 cli/       xeno.c → bin/xeno.exe    c · d · t (roundtrip proof) · b (bench vs deflate) · i · p/u (BF16 v7)
 miniz/     vendored miniz 2.x split (deflate baseline for `b`, MIT)
 usecases/  the receipts — one reproducible benchmark per domain, all memcmp == 0
+xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
 osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it
            XNF2 (v7 BF16, auto-align) + XN2G (any file, chunked XN27) + statx/openat hooks
 osfs/asm/  v7 decoder in pure assembly — bit-exact vs C, NASM port for llm.asm/00-engine

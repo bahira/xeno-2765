@@ -13,3 +13,10 @@ usecases/part3/*.f32
 usecases/part3/*.idx
 usecases/part3/_*.raw
 usecases/part3/*.bcj
+xenocc/*.exe
+xenocc/demo/*.exe
+xenocc/demo/W.bf16
+xenocc/demo/W.xeno
+xenocc/demo/xeno.c
+xenocc/demo/W_xeno.h
+xenocc/demo/W_blob.c

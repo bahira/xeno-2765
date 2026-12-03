@@ -177,3 +177,4 @@ Build everything with one line:
 <i>Built empirically: every number in this README comes from a runnable script in this repo.<br/>
 Paper-grade write-ups available on request. — R. Abdel-Aal, 2026</i>
 </div>
+

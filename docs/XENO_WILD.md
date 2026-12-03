@@ -6,6 +6,10 @@ because they are large prototypes or need the 8-core reference machine.
 
 Status: **5 implemented here, 2 external**.
 
+> **TL;DR** · A–E are implemented and verified on this machine (Rowhammer bound,
+> Squiggle, Swarm-Sync, Attention pruning, LUT-ALU). F (Unified-4K) and G
+> (self-speculative) are external prototypes with their honest caveats.
+
 Build and run:
 
 ```

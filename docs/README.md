@@ -1,0 +1,17 @@
+# XENO documentation
+
+Every number in these notes comes from a module under `usecases/` or `osfs/`; when a
+figure is external, it is labelled as such and never mixed with a local measurement.
+
+| Doc | Contents |
+|---|---|
+| [XENO_WILD.md](XENO_WILD.md) | Rowhammer exponent bound, Squiggle, Swarm-Sync, Attention pruning and LUT-ALU (implemented); Unified-4K router and self-speculative (external) |
+| [XENO_SYSTEM.md](XENO_SYSTEM.md) | CLI SHA256 round-trips, trained draft acceptance, RoPE-KV + pruning at T=32768, the Windows lazy page store, and what is blocked |
+| [XENO_OS_llm_asm.md](XENO_OS_llm_asm.md) | the llm.asm loader integration math |
+
+**Status legend**
+
+- **implemented** — code in the repo, built and run on the 2C/4T i7 rig.
+- **external** — measured on the 8-core reference machine, not reproducible here.
+- **blocked** — needs a GPU, Linux, admin rights or real model data; tracked in the
+  [v0.5 milestone](https://github.com/bahira/xeno-2765/milestone/4).

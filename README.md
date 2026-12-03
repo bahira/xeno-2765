@@ -13,6 +13,8 @@ Bit-exact everywhere. `memcmp == 0`. No asterisks.
 
 ---
 
+> **At a glance** · 24 verified frontier modules · 5 engines · every number from a runnable script · `memcmp == 0` or it is not claimed.
+
 ## Why XENO
 
 Generic compressors see bytes. **XENO sees the physics of your data**: float exponent
@@ -64,7 +66,7 @@ not a fair fight. Oodle is proprietary with no public CLI, so it is not benchmar
 
 ## Part III frontier modules (`usecases/part3`)
 
-Sixteen standalone demos sharing `usecases/part3/xeno_common.h` (its own tANS-11 engine,
+Twenty-four standalone demos sharing `usecases/part3/xeno_common.h` (its own tANS-11 engine,
 separate from `core/xeno_core.h`). Build any of them with:
 `gcc -O3 -mavx2 -mbmi2 -mfma -ffp-contract=off -fopenmp <module>.c -o <module> -lm`
 
@@ -156,6 +158,14 @@ corpus-dependent: on these small Windows PE files zlib -9 moves by −0.25 % to 
 +0.05 % to +0.78 % (i.e. mostly neutral, sometimes worse); on a 1.24 MiB Linux `gcc-12` ELF it was
 lzma 31.29 % → BCJ+lzma 30.74 %. Use it on large ELF/machine-code streams, not blindly.
 
+## Documentation
+
+| Doc | Read it for |
+|---|---|
+| [`docs/XENO_WILD.md`](docs/XENO_WILD.md) | the seven "wild" prototypes: five verified here, two external, each with its honest scope |
+| [`docs/XENO_SYSTEM.md`](docs/XENO_SYSTEM.md) | CLI SHA256 round-trips, trained draft acceptance, RoPE-KV + pruning at T=32768, the Windows lazy page store, and what needs a GPU or Linux |
+| [`docs/XENO_OS_llm_asm.md`](docs/XENO_OS_llm_asm.md) | the llm.asm loader math (×1.33 disk/page-cache, honestly) |
+
 ## Layout
 
 ```
@@ -231,15 +241,21 @@ Build everything with one line:
 
 ## Roadmap
 
+Open work is tracked in the [v0.5 — hardware & robustness](https://github.com/bahira/xeno-2765/milestone/4) milestone.
+
 - [x] **XENO-OS v2** — `statx`/`openat(dirfd)` hooks, generic chunked container `XN2G`,
       packer overflow fix (ASAN-clean), 14/14 bit-exact test suite (`tests/osfs_test.sh`)
 - [x] **Pure-assembly v7 decoder** (`osfs/asm/`) — bit-exact vs C, NASM port for bare-metal
+- [x] **XENO-CC prototype** (`xenocc/`) — `.rodata` profiler, v7 packer, loop lowering (75.14 % ELF here)
+- [x] **BCJ x86_64 filter** (`usecases/part3/xeno_bcj.c`) and **Windows VFS port** (`CreateFileW` IAT hook)
+- [x] **Windows lazy page store** (`osfs/win/xeno_lazy.c`) — decode a 32 KiB page only when read
+- [ ] **Windows ProjFS VFS** ([#10](https://github.com/bahira/xeno-2765/issues/10)) — needs admin + `projectedfslib.h`
+- [ ] **GPU WGSL / Triton kernels** ([#11](https://github.com/bahira/xeno-2765/issues/11)) and **Unified-4K router** ([#12](https://github.com/bahira/xeno-2765/issues/12))
 - [ ] **llm.asm integration** — load XENO-packed BF16 GGUF in the 00-engine loader
       (×1.33 disk/page-cache; honest math in `docs/XENO_OS_llm_asm.md`)
 - [ ] `xeno_py` — pip wheel: `.npy` / `.safetensors` + 3-line VectorDB
-- [ ] `XenoLoader.js` — Three.js / WebGPU, 3DGS + glTF, progressive LOD (60 fps prototype done)
-- [ ] WebGPU/WGSL tANS kernel · Windows VFS port (`CreateFileW` shim)
-- [ ] Lazy-chunk VFS (decode on mmap-fault) for models larger than RAM
+- [ ] **Self-speculative with a trained model** ([#13](https://github.com/bahira/xeno-2765/issues/13)) · **real `.safetensors`** ([#14](https://github.com/bahira/xeno-2765/issues/14))
+- [ ] **Linux lazy VFS** (`userfaultfd`, [#18](https://github.com/bahira/xeno-2765/issues/18)) · **RoPE-KV rotation predictor** ([#16](https://github.com/bahira/xeno-2765/issues/16))
 - [ ] Public 3DGS / ScanNet / Mixamo corpus shoot-out vs Draco / Meshopt / Oodle
 
 ---

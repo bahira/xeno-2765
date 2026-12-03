@@ -3,6 +3,11 @@
 What can be built and measured on this 2C/4T Windows machine, and what cannot.
 Implemented in `usecases/part3/xeno_system.c`; build with the usual part3 flags.
 
+> **TL;DR** · CLI SHA256 round-trips verified. Trained draft: T0 68.8 %, T1 100 %.
+> RoPE-KV 73.39 % with 508/512 pages pruned on outlier KV. Windows lazy page store
+> tested (2 pages for a 64 KiB zone). ProjFS, GPU kernels and real models are
+> blocked and tracked in the v0.5 milestone.
+
 ## 0. CLI round-trip (verified)
 
 `bin/xeno.exe c` then `d` on real files, SHA256 before/after:

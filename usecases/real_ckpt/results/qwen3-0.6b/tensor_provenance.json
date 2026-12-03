@@ -1,0 +1,14 @@
+{
+ "model": "Qwen/Qwen3-0.6B (official, unmodified)",
+ "source": "github.com/lsb/Qwen3-0.6B @ trunk 3ac0686809782ad0c14e2ae9bd8f132c317473d7 : model.safetensors.part.00..71 (72 plain git blobs, 20 MiB each)",
+ "fetched_via": "GitHub contents API (application/vnd.github.raw); huggingface.co is not reachable from the sandbox",
+ "model_safetensors_bytes": 1503300328,
+ "model_safetensors_sha256": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b",
+ "official_hf_sha256": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b",
+ "sha256_match": true,
+ "tensors": 311,
+ "dtypes": {
+  "BF16": 311
+ },
+ "note": "every tensor is stored natively as BF16 in the official file; st_split.py writes the bytes verbatim (no conversion). lm_head.weight is byte-identical to embed_tokens (tied) and is counted once."
+}

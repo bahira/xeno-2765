@@ -1,0 +1,31 @@
+arch=qwen3 D=1024 L=28 heads=16/8 hd=128 theta=1e+06
+prompt tokens: 4096
+L00 |x|max=      5.7 (tok 4, dim 35) med=0.093  down_in max/sd=   86.8  3.1s
+L01 |x|max=      7.0 (tok 4, dim 35) med=0.121  down_in max/sd=  118.1  6.3s
+L02 |x|max=   6547.7 (tok 0, dim 35) med=0.150  down_in max/sd= 2203.1  9.4s
+L03 |x|max=   6546.9 (tok 0, dim 35) med=0.198  down_in max/sd=   88.8  12.4s
+L04 |x|max=   6546.5 (tok 0, dim 35) med=0.206  down_in max/sd=  136.9  15.6s
+L05 |x|max=   6546.4 (tok 0, dim 35) med=0.240  down_in max/sd=   91.1  18.6s
+L06 |x|max=   6544.6 (tok 0, dim 35) med=0.250  down_in max/sd=  114.6  21.7s
+L07 |x|max=   6542.8 (tok 0, dim 35) med=0.269  down_in max/sd=  372.8  24.8s
+L08 |x|max=   6539.0 (tok 0, dim 35) med=0.296  down_in max/sd=   86.6  27.9s
+L09 |x|max=   6533.3 (tok 0, dim 35) med=0.320  down_in max/sd=   73.9  30.9s
+L10 |x|max=   6531.8 (tok 0, dim 35) med=0.394  down_in max/sd=  233.7  34.1s
+L11 |x|max=   6528.5 (tok 0, dim 35) med=0.432  down_in max/sd=  168.1  37.0s
+L12 |x|max=   6526.2 (tok 0, dim 35) med=0.452  down_in max/sd=   58.1  40.1s
+L13 |x|max=   6523.9 (tok 0, dim 35) med=0.520  down_in max/sd=   64.7  43.2s
+L14 |x|max=   6519.8 (tok 0, dim 35) med=0.549  down_in max/sd=   99.9  46.5s
+L15 |x|max=   6518.5 (tok 0, dim 35) med=0.676  down_in max/sd=   56.8  49.7s
+L16 |x|max=   6517.0 (tok 0, dim 35) med=0.883  down_in max/sd=   60.3  52.7s
+L17 |x|max=   6518.3 (tok 0, dim 35) med=1.135  down_in max/sd=   85.5  55.6s
+L18 |x|max=   6522.9 (tok 0, dim 35) med=1.470  down_in max/sd=   75.2  58.6s
+L19 |x|max=   6532.6 (tok 0, dim 35) med=1.903  down_in max/sd=   68.6  61.5s
+L20 |x|max=   6538.7 (tok 0, dim 35) med=2.406  down_in max/sd=  110.0  64.5s
+L21 |x|max=   6546.5 (tok 0, dim 35) med=2.946  down_in max/sd=  101.2  67.5s
+L22 |x|max=   6551.0 (tok 0, dim 35) med=3.422  down_in max/sd=  160.3  70.8s
+L23 |x|max=   6557.5 (tok 0, dim 35) med=4.010  down_in max/sd=  146.4  74.0s
+L24 |x|max=   6562.4 (tok 0, dim 35) med=4.701  down_in max/sd=   97.1  77.2s
+L25 |x|max=   6564.2 (tok 0, dim 35) med=5.504  down_in max/sd=   79.6  80.4s
+L26 |x|max=   6315.7 (tok 0, dim 35) med=5.759  down_in max/sd=  308.9  83.5s
+L27 |x|max=   1165.6 (tok 0, dim 35) med=6.688  down_in max/sd=  231.6  86.6s
+EVAL {'T': 4096, 'eval_positions': 512, 'top1_acc': 0.498046875, 'ppl': 18.612842545090416, 'seconds': 88.23965287208557, 'arch': 'qwen3', 'lm_head': 'lm_head.weight'}

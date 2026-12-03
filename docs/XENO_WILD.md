@@ -85,7 +85,8 @@ bound, not a bit-exact lossless skip guarantee for arbitrary inputs. The
 "0 false pruned" is measured against the chosen threshold.
 
 **Real checkpoint (Qwen3.5-4B-Base, real 4096-token KV cache):** 0 % of pages pruned in every
-layer, even with the oracle threshold; the bound is 52–74 logits loose. See
+layer, even with the oracle threshold; the bound is 52–74 logits loose. Same on the official
+**Qwen3-0.6B** (SHA-256-verified BF16, all 28 layers): 0 % pruned, bound 42–85 logits loose. See
 [`usecases/real_ckpt/README.md`](../usecases/real_ckpt/README.md).
 
 ## E. LUT-ALU SiLU (implemented)
@@ -126,7 +127,9 @@ and Adam tensors. All rows are `memcmp=OK`.
 
 **Real checkpoint (Qwen3.5-4B-Base, 193 bit-exact BF16 tensors plus the real KV cache):** every tile
 goes to v6-tANS. Weights reach 67.01 % without and 71.85 % with the per-tile tANS tables, against
-75.1 % for v7, and all 213 tensors pass memcmp. See
+75.1 % for v7, and all 213 tensors pass memcmp. On the official **Qwen3-0.6B** (all 311 tensors
+native BF16): 67.25 % / 72.09 % on weights, 74.72 % on the K cache vs 75.4 % for v7, all 258 tensors
+memcmp OK. See
 [`usecases/real_ckpt/README.md`](../usecases/real_ckpt/README.md).
 
 ## G. Self-Speculative TriStream (external, not reimplemented)

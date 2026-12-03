@@ -1,0 +1,29 @@
+{
+ "gpl3_T256_last200": {
+  "T": 256,
+  "eval_positions": 200,
+  "top1_acc": 0.515,
+  "ppl": 15.775207381239937,
+  "seconds": 4.550224304199219,
+  "arch": "qwen3",
+  "lm_head": "lm_head.weight"
+ },
+ "repeated_text_T952_last150_induction": {
+  "T": 952,
+  "eval_positions": 150,
+  "top1_acc": 1.0,
+  "ppl": 1.004657834782585,
+  "seconds": 9.542299509048462,
+  "arch": "qwen3",
+  "lm_head": "lm_head.weight"
+ },
+ "capitals_T56_last40": {
+  "T": 56,
+  "eval_positions": 40,
+  "top1_acc": 0.875,
+  "ppl": 1.5572306525832817,
+  "seconds": 1.575793981552124,
+  "arch": "qwen3",
+  "lm_head": "lm_head.weight"
+ }
+}

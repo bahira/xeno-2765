@@ -1,4 +1,120 @@
-# Real checkpoint test: Unified-4K and Hölder KV pruning on Qwen3.5-4B-Base (BF16)
+# Real checkpoint tests: Unified-4K and Hölder KV pruning on real BF16 models
+
+Two real checkpoints, two real 4096-token forward passes, same tools:
+
+| model | params | weights tested | source check | forward check |
+|---|---:|---|---|---|
+| **Qwen/Qwen3-0.6B** (official, unmodified) | 0.6 B | all 311 tensors, native BF16 | file SHA-256 == official HF SHA-256 | induction 100 %, docs ppl 18.6 |
+| Qwen3.5-4B-Base fine-tune (YONEK0) | 4.85 B | 370/464 BF16-exact tensors | low-16-bit check per tensor | GPL-3 top-1 99 %, docs ppl 8.5 |
+
+Headline (both models agree):
+- **Unified-4K ≈ 72 % with tables** on weights (Qwen3-0.6B 72.09 %, Qwen3.5-4B 71.85 %) vs **75.1 % for the
+  repo's v7**: a real but small gain (×1.39 vs ×1.33), far from ×2. memcmp OK on every tensor.
+- **Hölder KV pruning: 0 % of pages pruned** on every layer of both models (28 + 8 layers); the bound is
+  40–85 logits too loose. Attention on a real prompt is not page-sparse.
+
+# Model 2 — Qwen/Qwen3-0.6B, official BF16 (`results/qwen3-0.6b/`)
+
+## Source: the official file, byte for byte
+
+huggingface.co is still blocked from the sandbox, but `github.com/lsb/Qwen3-0.6B` (branch `trunk`, commit
+`3ac0686`) mirrors the official repo with `model.safetensors` split into 72 plain git blobs of 20 MiB (no LFS).
+`gh_split_fetch.py` downloads them through the GitHub API, reassembles the file and checks it:
+
+```
+model.safetensors  1,503,300,328 bytes
+sha256 f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b   (= Qwen/Qwen3-0.6B on HF)
+```
+
+So these are **the original Qwen weights, not a fine-tune and not quantized**. All 311 tensors are stored
+natively as BF16; `st_split.py` copies their bytes verbatim (per-tensor SHA-256 in `tensor_sha256.txt`).
+`lm_head.weight` is byte-identical to `embed_tokens` (tied) and is benchmarked once.
+
+Architecture: 28 dense layers, d=1024, ff=3072, GQA 16 Q / 8 KV heads, head_dim=128, q/k-norm, RoPE θ=1e6.
+Every layer has a KV cache, so the Hölder test covers **all 28 layers**.
+
+## The forward pass is correct (`llama_forward.py`, `sanity_evals.json`)
+
+`llama_forward.py` is a generic NumPy forward for dense Llama-family models (llama / qwen2 / qwen3:
+optional QKV bias, optional q/k-norm, GQA, RoPE, SwiGLU, tied head). Validated here on qwen3; the qwen2
+QKV-bias path has only run on the rejected checkpoint below.
+
+| check | top-1 next token | perplexity |
+|---|---:|---:|
+| text repeated twice, 2nd copy (induction heads), 150 positions | **100 %** | 1.005 |
+| "The capital of France is Paris. … Russia is Moscow." | **87.5 %** | 1.56 |
+| GPL-3 text, 256 tokens | 51.5 % | 15.8 |
+| repo docs, 4096 tokens, last 512 positions | **49.8 %** | 18.6 |
+
+(The 4B model reached 56.6 % / ppl 8.5 on the same 4096-token prompt; a 0.6B model is expected to be weaker.)
+
+## Real activation outliers (`act_stats.json`)
+
+| | value |
+|---|---|
+| residual stream | **massive activation dim 35 at token 0 from L2 to L26: |x| ≈ 6 550** (median |x| 0.15–6.7) |
+| `down_proj` input, max/σ | **2 203 at L2** (kurtosis 3.8 M — the spike that writes the massive activation), 373 (L7), 309 (L26) |
+| K cache | max/σ up to 24, kurtosis up to 200 (L0) — larger K outliers than Qwen3.5 |
+| V cache | max/σ up to 45, kurtosis up to 57 |
+
+## Result 1 — Unified-4K (`u4k_results.json`), memcmp OK on all 258 tensors
+
+| group | tensors | ratio (reference) | + v6 tANS tables | v7 baseline (repo) | tiles |
+|---|---:|---:|---:|---:|---|
+| **down_proj** | 28 | 67.22 % | 72.05 % | 75.12–75.13 % | 100 % v6 |
+| gate_proj / up_proj | 56 | 67.27 / 67.21 % | 72.11 / 72.05 % | – | 100 % v6 |
+| q / k / v / o_proj | 112 | 67.27–67.56 % | 72.10–72.40 % | – | 100 % v6 |
+| embed (= tied lm_head, 64 M-weight sample) | 1 | 66.92 % | 71.74 % | – | 100 % v6 |
+| **all weights** | 197 | **67.25 %** | **72.09 %** | ≈ 75.1 % | 100 % v6 |
+| **KV cache K** (28 layers, T=4096) | 28 | 69.74 % | 74.72 % | 75.42 % (75.20–76.21) | 100 % v6 |
+| **KV cache V** | 28 | 67.58 % | 72.44 % | 75.14 % | 100 % v6 |
+| `down_proj` inputs (L0/2/7/14/27) | 5 | 70.06 % | 75.22 % | 75.3–78.35 % | 100 % v6 |
+
+- Same picture as on the 4B model: the router **never** uses Top7 or v7 tiles; v6-tANS everywhere.
+- Weights: Rmin (0-order entropy floor) 65.5–66.7 %, Top7 exponent coverage 96–97.3 %.
+- **K cache is harder here** (Top7 coverage 91.9 %, H(E) higher): with tables U4K is only 0.7 point better than v7.
+- The worst activation tile, `down_proj` input of L27, is a tie: 78.30 % (U4K + tables) vs 78.35 % (v7).
+- The massive outlier of L2 (max/σ 2 203) does not hurt: 73.94 % with tables. Extremes cost a few
+  exceptions; the ratio is driven by the exponent histogram.
+- Speed (median, measured while the Hölder job used the other core): encode 0.07 GB/s, decode 0.63 GB/s.
+
+## Result 2 — Hölder KV pruning, all 28 layers (`holder_eval.json`)
+
+Same protocol as below (64-token pages, 64 decode positions in the 2nd half, all 16 heads, 3 rules × 2 bounds).
+
+| layer | median slack holder | median slack minmax | pruned: holder (all rules) | pruned: minmax doc (oracle) | oracle pages for 99 % / 99.9 % mass |
+|---|---:|---:|---:|---:|---:|
+| L0 | 71.0 | 30.3 | **0 %** | 0 % | 46 % / 66 % |
+| L2 | 54.3 | 23.5 | **0 %** | 0 % | 69 % / 91 % |
+| L4 | 71.9 | 24.5 | **0 %** | 5.1 % | 33 % / 57 % |
+| L5 | 85.5 | 26.5 | **0 %** | 2.5 % | 18 % / 40 % |
+| L7 | 75.9 | 23.9 | **0 %** | 0.1 % | 43 % / 66 % |
+| L14 | 51.8 | 23.0 | **0 %** | 0 % | 58 % / 86 % |
+| L21 | 49.2 | 22.5 | **0 %** | 0 % | 56 % / 84 % |
+| L27 | 57.5 | 20.5 | **0 %** | 0 % | 29 % / 66 % |
+| **all 28** | 42–85 | 20–30 | **0 % everywhere** | 0–5.1 % (5 layers > 0) | 18–69 % / 40–91 % |
+
+- **Hölder (the XENO_WILD D bound) prunes 0 pages on all 28 layers, under every rule**, as on the 4B model.
+- The signed min-max bound with the *oracle* `gmax − 0.5` rule prunes up to 5.1 % (L4), but it drops up to
+  3.1 % of the attention mass (output error up to 3.4 %), so it is not certified; the safe and online
+  rules prune **0 %** on every layer.
+- Qwen3-0.6B attention is sparser than Qwen3.5-4B's (some layers need only 18–33 % of pages for 99 % of
+  the mass), so approximate top-k page selection has room here — but no certified bound finds it.
+
+## Reproduce
+
+```
+bash usecases/real_ckpt/run_qwen3_0.6b.sh   # ~2 min download, ~3 min forward + codecs, ~35 min Hölder (2 cores)
+```
+
+## Rejected candidate
+
+`github.com/cinuo/cognitive_chunking_for_soft_prompts` holds a full fine-tune of Qwen2.5-0.5B-Instruct in
+BF16 (1.3 GB, split blobs). It was downloaded and run, but it is a *soft-prompt compressor* (trained only through its hidden
+states; the LM head is unused): next-token perplexity is 1.5·10⁷ (top-1 1 %), and 10⁵–10¹⁰ with a logit lens on every layer.
+It is not a usable language model, so it was not used for the KV / activation tests.
+
+# Model 1 — Qwen3.5-4B-Base fine-tune (`results/qwen3.5-4b-base/`)
 
 This replaces the synthetic prototypes with **real BF16 weights and a real KV cache**:
 a real forward pass on a 4096-token prompt, with real activation outliers.
@@ -140,7 +256,7 @@ Honest reading:
 ## Reproduce
 
 ```
-bash usecases/real_ckpt/run_all.sh      # ~35 min on 2 cores / 4 GB, ~22 GB peak disk in /tmp/q35
+bash usecases/real_ckpt/run_all.sh      # Model 1: ~35 min on 2 cores / 4 GB, ~22 GB peak disk in /tmp/q35
 ```
 
 Files:
@@ -148,9 +264,10 @@ Files:
 - `qwen35_forward.py` — forward pass and dumps;
 - `holder_kv_eval.py` — the pruning evaluation;
 - `u4k_real.c` + `u4k_driver.py` — Unified-4K and statistics;
-- `v7_real.c` — the v7 baseline.
+- `v7_real.c` — the v7 baseline;
+- Model 2 only: `gh_split_fetch.py` (split-blob download + SHA-256 check), `st_split.py` (verbatim per-tensor split), `llama_forward.py` (dense Llama/Qwen2/Qwen3 forward), `run_qwen3_0.6b.sh`.
 
 Scope:
-- one model (Qwen3.5-4B-Base, not Qwen2.5 / Llama-3), one 4096-token prompt, 64 decode positions;
+- Model 1: one model (Qwen3.5-4B-Base), one 4096-token prompt, 64 decode positions;
 - the middle layers 8–19 of the forward pass come from the fine-tune;
 - the codec results cover only bit-exact BF16 tensors.

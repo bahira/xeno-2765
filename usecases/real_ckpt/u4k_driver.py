@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run u4k_real over every BF16-exact tensor of a checkpoint dump and aggregate by group.
 Usage: u4k_driver.py BIN WEIGHT_DIR OUT.json [--max_embed N] [--extra name=path ...]"""
-import glob, json, os, re, subprocess, sys, collections
+import filecmp, glob, json, os, re, subprocess, sys, collections
 binp, wdir, outp = sys.argv[1:4]
 max_embed = 64 << 20; extra = []
 a = sys.argv[4:]
@@ -20,6 +20,9 @@ for n, v in sorted(index.items()):
     g = group(n)
     if v['dtype'] != 'BF16' or g is None or v['shape'][0] * (v['shape'][1] if len(v['shape']) > 1 else 1) < 4096: continue
     if g == 'conv1d': continue
+    emb = os.path.join(wdir, 'model.embed_tokens.weight.bf16')
+    if n == 'lm_head.weight' and os.path.exists(emb) and filecmp.cmp(emb, os.path.join(wdir, n + '.bf16'), shallow=False):
+        print('skip lm_head.weight: byte-identical to embed_tokens (tied)', flush=True); continue
     jobs.append((g, n, os.path.join(wdir, n + '.bf16')))
 for e in extra:
     nm, p = e.split('=', 1); jobs.append((nm.split(':')[0], nm, p))

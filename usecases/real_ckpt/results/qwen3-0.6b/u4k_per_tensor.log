@@ -1,0 +1,497 @@
+skip lm_head.weight: byte-identical to embed_tokens (tied)
+model.embed_tokens.weight                                66.92% (+tables  71.74%) tiles=[0, 0, 16384] kurt=    3.1 max/sd=  10.7 OK
+model.layers.0.mlp.down_proj.weight                      67.03% (+tables  71.86%) tiles=[0, 0, 768] kurt=    3.6 max/sd=  15.9 OK
+model.layers.0.mlp.gate_proj.weight                      67.25% (+tables  72.09%) tiles=[0, 0, 768] kurt=    4.0 max/sd=  10.7 OK
+model.layers.0.mlp.up_proj.weight                        67.14% (+tables  71.97%) tiles=[0, 0, 768] kurt=    3.3 max/sd=  14.5 OK
+model.layers.0.self_attn.k_proj.weight                   67.20% (+tables  72.03%) tiles=[0, 0, 256] kurt=    5.8 max/sd=  14.2 OK
+model.layers.0.self_attn.o_proj.weight                   67.51% (+tables  72.36%) tiles=[0, 0, 512] kurt=    5.5 max/sd=  16.3 OK
+model.layers.0.self_attn.q_proj.weight                   67.24% (+tables  72.08%) tiles=[0, 0, 512] kurt=    6.8 max/sd=  20.6 OK
+model.layers.0.self_attn.v_proj.weight                   67.11% (+tables  71.94%) tiles=[0, 0, 256] kurt=    3.3 max/sd=   6.5 OK
+model.layers.1.mlp.down_proj.weight                      67.19% (+tables  72.02%) tiles=[0, 0, 768] kurt=    3.8 max/sd=  16.5 OK
+model.layers.1.mlp.gate_proj.weight                      67.13% (+tables  71.96%) tiles=[0, 0, 768] kurt=    3.5 max/sd=  10.0 OK
+model.layers.1.mlp.up_proj.weight                        67.18% (+tables  72.02%) tiles=[0, 0, 768] kurt=    3.7 max/sd=  12.6 OK
+model.layers.1.self_attn.k_proj.weight                   67.23% (+tables  72.07%) tiles=[0, 0, 256] kurt=    5.0 max/sd=  12.3 OK
+model.layers.1.self_attn.o_proj.weight                   67.21% (+tables  72.04%) tiles=[0, 0, 512] kurt=    3.7 max/sd=  10.7 OK
+model.layers.1.self_attn.q_proj.weight                   67.26% (+tables  72.10%) tiles=[0, 0, 512] kurt=    6.6 max/sd=  20.8 OK
+model.layers.1.self_attn.v_proj.weight                   67.13% (+tables  71.96%) tiles=[0, 0, 256] kurt=    3.3 max/sd=   7.1 OK
+model.layers.10.mlp.down_proj.weight                     67.37% (+tables  72.21%) tiles=[0, 0, 768] kurt=    4.4 max/sd=  16.4 OK
+model.layers.10.mlp.gate_proj.weight                     67.52% (+tables  72.37%) tiles=[0, 0, 768] kurt=    5.0 max/sd=  15.6 OK
+model.layers.10.mlp.up_proj.weight                       67.22% (+tables  72.05%) tiles=[0, 0, 768] kurt=    3.9 max/sd=  16.6 OK
+model.layers.10.self_attn.k_proj.weight                  67.28% (+tables  72.12%) tiles=[0, 0, 256] kurt=    4.3 max/sd=   9.6 OK
+model.layers.10.self_attn.o_proj.weight                  67.26% (+tables  72.09%) tiles=[0, 0, 512] kurt=    4.2 max/sd=  13.1 OK
+model.layers.10.self_attn.q_proj.weight                  67.25% (+tables  72.09%) tiles=[0, 0, 512] kurt=    5.3 max/sd=  12.0 OK
+model.layers.10.self_attn.v_proj.weight                  67.26% (+tables  72.09%) tiles=[0, 0, 256] kurt=    3.4 max/sd=   6.2 OK
+model.layers.11.mlp.down_proj.weight                     67.29% (+tables  72.13%) tiles=[0, 0, 768] kurt=    4.1 max/sd=  16.1 OK
+model.layers.11.mlp.gate_proj.weight                     67.31% (+tables  72.15%) tiles=[0, 0, 768] kurt=    4.8 max/sd=  16.3 OK
+model.layers.11.mlp.up_proj.weight                       67.19% (+tables  72.02%) tiles=[0, 0, 768] kurt=    3.6 max/sd=  10.8 OK
+model.layers.11.self_attn.k_proj.weight                  67.61% (+tables  72.46%) tiles=[0, 0, 256] kurt=    6.1 max/sd=  14.1 OK
+model.layers.11.self_attn.o_proj.weight                  67.58% (+tables  72.43%) tiles=[0, 0, 512] kurt=    8.5 max/sd=  16.9 OK
+model.layers.11.self_attn.q_proj.weight                  67.72% (+tables  72.57%) tiles=[0, 0, 512] kurt=    9.4 max/sd=  14.2 OK
+model.layers.11.self_attn.v_proj.weight                  67.63% (+tables  72.47%) tiles=[0, 0, 256] kurt=    4.0 max/sd=   8.4 OK
+model.layers.12.mlp.down_proj.weight                     67.26% (+tables  72.10%) tiles=[0, 0, 768] kurt=    4.2 max/sd=  19.6 OK
+model.layers.12.mlp.gate_proj.weight                     67.26% (+tables  72.10%) tiles=[0, 0, 768] kurt=    4.3 max/sd=  10.7 OK
+model.layers.12.mlp.up_proj.weight                       67.21% (+tables  72.05%) tiles=[0, 0, 768] kurt=    3.7 max/sd=  10.9 OK
+model.layers.12.self_attn.k_proj.weight                  67.39% (+tables  72.23%) tiles=[0, 0, 256] kurt=    5.1 max/sd=  14.5 OK
+model.layers.12.self_attn.o_proj.weight                  67.16% (+tables  71.99%) tiles=[0, 0, 512] kurt=    3.9 max/sd=  12.3 OK
+model.layers.12.self_attn.q_proj.weight                  67.46% (+tables  72.30%) tiles=[0, 0, 512] kurt=    7.1 max/sd=  12.2 OK
+model.layers.12.self_attn.v_proj.weight                  67.27% (+tables  72.10%) tiles=[0, 0, 256] kurt=    3.4 max/sd=   5.9 OK
+model.layers.13.mlp.down_proj.weight                     67.29% (+tables  72.13%) tiles=[0, 0, 768] kurt=    4.2 max/sd=  19.4 OK
+model.layers.13.mlp.gate_proj.weight                     67.35% (+tables  72.20%) tiles=[0, 0, 768] kurt=    5.1 max/sd=  17.9 OK
+model.layers.13.mlp.up_proj.weight                       67.25% (+tables  72.08%) tiles=[0, 0, 768] kurt=    3.7 max/sd=   9.4 OK
+model.layers.13.self_attn.k_proj.weight                  67.35% (+tables  72.19%) tiles=[0, 0, 256] kurt=    4.9 max/sd=  12.3 OK
+model.layers.13.self_attn.o_proj.weight                  67.23% (+tables  72.07%) tiles=[0, 0, 512] kurt=    4.1 max/sd=  11.1 OK
+model.layers.13.self_attn.q_proj.weight                  67.46% (+tables  72.30%) tiles=[0, 0, 512] kurt=    7.9 max/sd=  15.9 OK
+model.layers.13.self_attn.v_proj.weight                  67.26% (+tables  72.09%) tiles=[0, 0, 256] kurt=    3.4 max/sd=   5.9 OK
+model.layers.14.mlp.down_proj.weight                     67.32% (+tables  72.16%) tiles=[0, 0, 768] kurt=    4.2 max/sd=  14.7 OK
+model.layers.14.mlp.gate_proj.weight                     67.41% (+tables  72.26%) tiles=[0, 0, 768] kurt=    5.3 max/sd=  16.0 OK
+model.layers.14.mlp.up_proj.weight                       67.29% (+tables  72.13%) tiles=[0, 0, 768] kurt=    3.8 max/sd=  13.6 OK
+model.layers.14.self_attn.k_proj.weight                  67.35% (+tables  72.19%) tiles=[0, 0, 256] kurt=    6.2 max/sd=  14.2 OK
+model.layers.14.self_attn.o_proj.weight                  67.22% (+tables  72.05%) tiles=[0, 0, 512] kurt=    4.0 max/sd=  12.7 OK
+model.layers.14.self_attn.q_proj.weight                  67.50% (+tables  72.34%) tiles=[0, 0, 512] kurt=    6.9 max/sd=  12.2 OK
+model.layers.14.self_attn.v_proj.weight                  67.29% (+tables  72.12%) tiles=[0, 0, 256] kurt=    3.4 max/sd=   6.1 OK
+model.layers.15.mlp.down_proj.weight                     67.31% (+tables  72.15%) tiles=[0, 0, 768] kurt=    4.2 max/sd=  16.7 OK
+model.layers.15.mlp.gate_proj.weight                     67.45% (+tables  72.30%) tiles=[0, 0, 768] kurt=    6.3 max/sd=  19.4 OK
+model.layers.15.mlp.up_proj.weight                       67.32% (+tables  72.16%) tiles=[0, 0, 768] kurt=    3.9 max/sd=  12.8 OK
+model.layers.15.self_attn.k_proj.weight                  67.33% (+tables  72.17%) tiles=[0, 0, 256] kurt=    4.7 max/sd=  11.6 OK
+model.layers.15.self_attn.o_proj.weight                  67.28% (+tables  72.11%) tiles=[0, 0, 512] kurt=    4.1 max/sd=  14.0 OK
+model.layers.15.self_attn.q_proj.weight                  67.50% (+tables  72.34%) tiles=[0, 0, 512] kurt=    7.9 max/sd=  15.9 OK
+model.layers.15.self_attn.v_proj.weight                  67.41% (+tables  72.25%) tiles=[0, 0, 256] kurt=    4.0 max/sd=   9.7 OK
+model.layers.16.mlp.down_proj.weight                     67.35% (+tables  72.19%) tiles=[0, 0, 768] kurt=    5.1 max/sd=  20.1 OK
+model.layers.16.mlp.gate_proj.weight                     67.54% (+tables  72.39%) tiles=[0, 0, 768] kurt=    5.7 max/sd=  14.9 OK
+model.layers.16.mlp.up_proj.weight                       67.48% (+tables  72.32%) tiles=[0, 0, 768] kurt=    4.2 max/sd=  15.6 OK
+model.layers.16.self_attn.k_proj.weight                  67.39% (+tables  72.24%) tiles=[0, 0, 256] kurt=   13.7 max/sd=  34.8 OK
+model.layers.16.self_attn.o_proj.weight                  67.33% (+tables  72.17%) tiles=[0, 0, 512] kurt=    4.3 max/sd=  14.9 OK
+model.layers.16.self_attn.q_proj.weight                  67.68% (+tables  72.53%) tiles=[0, 0, 512] kurt=   10.1 max/sd=  13.9 OK
+model.layers.16.self_attn.v_proj.weight                  67.38% (+tables  72.22%) tiles=[0, 0, 256] kurt=    3.7 max/sd=   6.3 OK
+model.layers.17.mlp.down_proj.weight                     67.24% (+tables  72.08%) tiles=[0, 0, 768] kurt=    4.0 max/sd=  15.5 OK
+model.layers.17.mlp.gate_proj.weight                     67.47% (+tables  72.32%) tiles=[0, 0, 768] kurt=    6.1 max/sd=  14.3 OK
+model.layers.17.mlp.up_proj.weight                       67.36% (+tables  72.20%) tiles=[0, 0, 768] kurt=    3.8 max/sd=  11.0 OK
+model.layers.17.self_attn.k_proj.weight                  67.26% (+tables  72.10%) tiles=[0, 0, 256] kurt=    4.9 max/sd=  11.0 OK
+model.layers.17.self_attn.o_proj.weight                  67.36% (+tables  72.20%) tiles=[0, 0, 512] kurt=    4.3 max/sd=  11.7 OK
+model.layers.17.self_attn.q_proj.weight                  67.61% (+tables  72.46%) tiles=[0, 0, 512] kurt=    7.8 max/sd=  11.8 OK
+model.layers.17.self_attn.v_proj.weight                  67.42% (+tables  72.26%) tiles=[0, 0, 256] kurt=    3.8 max/sd=   7.4 OK
+model.layers.18.mlp.down_proj.weight                     67.29% (+tables  72.13%) tiles=[0, 0, 768] kurt=    4.1 max/sd=  18.1 OK
+model.layers.18.mlp.gate_proj.weight                     67.49% (+tables  72.34%) tiles=[0, 0, 768] kurt=    7.0 max/sd=  22.1 OK
+model.layers.18.mlp.up_proj.weight                       67.35% (+tables  72.19%) tiles=[0, 0, 768] kurt=    3.9 max/sd=  11.8 OK
+model.layers.18.self_attn.k_proj.weight                  67.35% (+tables  72.19%) tiles=[0, 0, 256] kurt=    5.8 max/sd=  17.4 OK
+model.layers.18.self_attn.o_proj.weight                  67.21% (+tables  72.05%) tiles=[0, 0, 512] kurt=    3.9 max/sd=  11.5 OK
+model.layers.18.self_attn.q_proj.weight                  67.64% (+tables  72.49%) tiles=[0, 0, 512] kurt=    9.4 max/sd=  13.7 OK
+model.layers.18.self_attn.v_proj.weight                  67.41% (+tables  72.25%) tiles=[0, 0, 256] kurt=    3.7 max/sd=   6.9 OK
+model.layers.19.mlp.down_proj.weight                     67.34% (+tables  72.18%) tiles=[0, 0, 768] kurt=    4.7 max/sd=  16.1 OK
+model.layers.19.mlp.gate_proj.weight                     67.45% (+tables  72.31%) tiles=[0, 0, 768] kurt=    6.5 max/sd=  16.3 OK
+model.layers.19.mlp.up_proj.weight                       67.38% (+tables  72.23%) tiles=[0, 0, 768] kurt=    4.6 max/sd=  21.2 OK
+model.layers.19.self_attn.k_proj.weight                  67.29% (+tables  72.13%) tiles=[0, 0, 256] kurt=    5.6 max/sd=  18.0 OK
+model.layers.19.self_attn.o_proj.weight                  67.26% (+tables  72.10%) tiles=[0, 0, 512] kurt=    4.0 max/sd=  12.3 OK
+model.layers.19.self_attn.q_proj.weight                  67.70% (+tables  72.55%) tiles=[0, 0, 512] kurt=   10.6 max/sd=  12.7 OK
+model.layers.19.self_attn.v_proj.weight                  67.56% (+tables  72.40%) tiles=[0, 0, 256] kurt=    4.5 max/sd=   7.9 OK
+model.layers.2.mlp.down_proj.weight                      67.19% (+tables  72.03%) tiles=[0, 0, 768] kurt=    4.8 max/sd=  24.6 OK
+model.layers.2.mlp.gate_proj.weight                      67.21% (+tables  72.05%) tiles=[0, 0, 768] kurt=    3.7 max/sd=  10.2 OK
+model.layers.2.mlp.up_proj.weight                        67.15% (+tables  71.98%) tiles=[0, 0, 768] kurt=    3.7 max/sd=  22.4 OK
+model.layers.2.self_attn.k_proj.weight                   67.32% (+tables  72.16%) tiles=[0, 0, 256] kurt=    4.9 max/sd=   9.2 OK
+model.layers.2.self_attn.o_proj.weight                   67.25% (+tables  72.09%) tiles=[0, 0, 512] kurt=    4.2 max/sd=  12.1 OK
+model.layers.2.self_attn.q_proj.weight                   67.40% (+tables  72.24%) tiles=[0, 0, 512] kurt=    6.8 max/sd=  17.2 OK
+model.layers.2.self_attn.v_proj.weight                   67.19% (+tables  72.02%) tiles=[0, 0, 256] kurt=    3.6 max/sd=   6.5 OK
+model.layers.20.mlp.down_proj.weight                     67.26% (+tables  72.10%) tiles=[0, 0, 768] kurt=    4.2 max/sd=  19.0 OK
+model.layers.20.mlp.gate_proj.weight                     67.35% (+tables  72.20%) tiles=[0, 0, 768] kurt=    5.6 max/sd=  21.8 OK
+model.layers.20.mlp.up_proj.weight                       67.29% (+tables  72.13%) tiles=[0, 0, 768] kurt=    3.9 max/sd=  16.1 OK
+model.layers.20.self_attn.k_proj.weight                  67.46% (+tables  72.30%) tiles=[0, 0, 256] kurt=    5.6 max/sd=  12.8 OK
+model.layers.20.self_attn.o_proj.weight                  67.36% (+tables  72.20%) tiles=[0, 0, 512] kurt=    4.3 max/sd=  14.6 OK
+model.layers.20.self_attn.q_proj.weight                  67.87% (+tables  72.73%) tiles=[0, 0, 512] kurt=   10.5 max/sd=  13.2 OK
+model.layers.20.self_attn.v_proj.weight                  67.67% (+tables  72.53%) tiles=[0, 0, 256] kurt=    4.8 max/sd=  10.0 OK
+model.layers.21.mlp.down_proj.weight                     67.20% (+tables  72.04%) tiles=[0, 0, 768] kurt=    4.0 max/sd=  19.9 OK
+model.layers.21.mlp.gate_proj.weight                     67.22% (+tables  72.06%) tiles=[0, 0, 768] kurt=    5.3 max/sd=  22.0 OK
+model.layers.21.mlp.up_proj.weight                       67.19% (+tables  72.03%) tiles=[0, 0, 768] kurt=    4.0 max/sd=  19.6 OK
+model.layers.21.self_attn.k_proj.weight                  67.55% (+tables  72.39%) tiles=[0, 0, 256] kurt=    8.5 max/sd=  24.8 OK
+model.layers.21.self_attn.o_proj.weight                  67.30% (+tables  72.15%) tiles=[0, 0, 512] kurt=    4.5 max/sd=  11.8 OK
+model.layers.21.self_attn.q_proj.weight                  67.81% (+tables  72.66%) tiles=[0, 0, 512] kurt=    9.1 max/sd=  11.9 OK
+model.layers.21.self_attn.v_proj.weight                  67.68% (+tables  72.53%) tiles=[0, 0, 256] kurt=    5.0 max/sd=   8.9 OK
+model.layers.22.mlp.down_proj.weight                     67.15% (+tables  71.99%) tiles=[0, 0, 768] kurt=    3.9 max/sd=  20.0 OK
+model.layers.22.mlp.gate_proj.weight                     67.15% (+tables  71.99%) tiles=[0, 0, 768] kurt=    4.8 max/sd=  23.5 OK
+model.layers.22.mlp.up_proj.weight                       67.16% (+tables  72.00%) tiles=[0, 0, 768] kurt=    3.6 max/sd=  18.8 OK
+model.layers.22.self_attn.k_proj.weight                  67.47% (+tables  72.31%) tiles=[0, 0, 256] kurt=    5.1 max/sd=  11.4 OK
+model.layers.22.self_attn.o_proj.weight                  67.24% (+tables  72.07%) tiles=[0, 0, 512] kurt=    3.8 max/sd=  12.5 OK
+model.layers.22.self_attn.q_proj.weight                  67.82% (+tables  72.67%) tiles=[0, 0, 512] kurt=    8.3 max/sd=  10.3 OK
+model.layers.22.self_attn.v_proj.weight                  67.68% (+tables  72.53%) tiles=[0, 0, 256] kurt=    4.2 max/sd=   8.4 OK
+model.layers.23.mlp.down_proj.weight                     67.12% (+tables  71.96%) tiles=[0, 0, 768] kurt=    4.0 max/sd=  21.5 OK
+model.layers.23.mlp.gate_proj.weight                     67.07% (+tables  71.90%) tiles=[0, 0, 768] kurt=    4.0 max/sd=  17.1 OK
+model.layers.23.mlp.up_proj.weight                       67.10% (+tables  71.94%) tiles=[0, 0, 768] kurt=    3.5 max/sd=  21.3 OK
+model.layers.23.self_attn.k_proj.weight                  67.49% (+tables  72.34%) tiles=[0, 0, 256] kurt=    5.4 max/sd=  11.2 OK
+model.layers.23.self_attn.o_proj.weight                  67.18% (+tables  72.01%) tiles=[0, 0, 512] kurt=    3.7 max/sd=  10.5 OK
+model.layers.23.self_attn.q_proj.weight                  67.63% (+tables  72.48%) tiles=[0, 0, 512] kurt=    7.9 max/sd=  12.6 OK
+model.layers.23.self_attn.v_proj.weight                  67.75% (+tables  72.61%) tiles=[0, 0, 256] kurt=    4.5 max/sd=  10.6 OK
+model.layers.24.mlp.down_proj.weight                     67.09% (+tables  71.93%) tiles=[0, 0, 768] kurt=    3.7 max/sd=  14.6 OK
+model.layers.24.mlp.gate_proj.weight                     67.06% (+tables  71.89%) tiles=[0, 0, 768] kurt=    4.0 max/sd=  21.0 OK
+model.layers.24.mlp.up_proj.weight                       67.12% (+tables  71.96%) tiles=[0, 0, 768] kurt=    3.4 max/sd=  13.3 OK
+model.layers.24.self_attn.k_proj.weight                  67.54% (+tables  72.39%) tiles=[0, 0, 256] kurt=    5.6 max/sd=   9.7 OK
+model.layers.24.self_attn.o_proj.weight                  67.13% (+tables  71.96%) tiles=[0, 0, 512] kurt=    3.6 max/sd=   9.5 OK
+model.layers.24.self_attn.q_proj.weight                  67.72% (+tables  72.57%) tiles=[0, 0, 512] kurt=    9.0 max/sd=  13.4 OK
+model.layers.24.self_attn.v_proj.weight                  67.78% (+tables  72.63%) tiles=[0, 0, 256] kurt=    4.0 max/sd=   7.3 OK
+model.layers.25.mlp.down_proj.weight                     67.05% (+tables  71.89%) tiles=[0, 0, 768] kurt=    3.5 max/sd=  18.4 OK
+model.layers.25.mlp.gate_proj.weight                     67.07% (+tables  71.91%) tiles=[0, 0, 768] kurt=    4.3 max/sd=  17.9 OK
+model.layers.25.mlp.up_proj.weight                       67.12% (+tables  71.96%) tiles=[0, 0, 768] kurt=    3.5 max/sd=  19.6 OK
+model.layers.25.self_attn.k_proj.weight                  67.63% (+tables  72.49%) tiles=[0, 0, 256] kurt=    5.1 max/sd=   8.5 OK
+model.layers.25.self_attn.o_proj.weight                  67.17% (+tables  72.00%) tiles=[0, 0, 512] kurt=    3.6 max/sd=   8.5 OK
+model.layers.25.self_attn.q_proj.weight                  68.08% (+tables  72.94%) tiles=[0, 0, 512] kurt=    8.6 max/sd=  11.9 OK
+model.layers.25.self_attn.v_proj.weight                  67.87% (+tables  72.73%) tiles=[0, 0, 256] kurt=    3.9 max/sd=   7.1 OK
+model.layers.26.mlp.down_proj.weight                     67.11% (+tables  71.94%) tiles=[0, 0, 768] kurt=    3.8 max/sd=  20.2 OK
+model.layers.26.mlp.gate_proj.weight                     67.10% (+tables  71.94%) tiles=[0, 0, 768] kurt=    7.9 max/sd=  38.0 OK
+model.layers.26.mlp.up_proj.weight                       67.15% (+tables  71.99%) tiles=[0, 0, 768] kurt=    5.1 max/sd=  32.2 OK
+model.layers.26.self_attn.k_proj.weight                  67.58% (+tables  72.43%) tiles=[0, 0, 256] kurt=    5.0 max/sd=  10.2 OK
+model.layers.26.self_attn.o_proj.weight                  67.39% (+tables  72.23%) tiles=[0, 0, 512] kurt=    4.9 max/sd=  14.4 OK
+model.layers.26.self_attn.q_proj.weight                  68.34% (+tables  73.21%) tiles=[0, 0, 512] kurt=    7.7 max/sd=   9.6 OK
+model.layers.26.self_attn.v_proj.weight                  67.55% (+tables  72.39%) tiles=[0, 0, 256] kurt=    3.6 max/sd=   6.5 OK
+model.layers.27.mlp.down_proj.weight                     67.25% (+tables  72.09%) tiles=[0, 0, 768] kurt=    4.5 max/sd=  20.6 OK
+model.layers.27.mlp.gate_proj.weight                     67.18% (+tables  72.02%) tiles=[0, 0, 768] kurt=   18.9 max/sd=  37.7 OK
+model.layers.27.mlp.up_proj.weight                       67.19% (+tables  72.03%) tiles=[0, 0, 768] kurt=   13.4 max/sd=  37.7 OK
+model.layers.27.self_attn.k_proj.weight                  67.14% (+tables  71.97%) tiles=[0, 0, 256] kurt=    4.9 max/sd=  24.0 OK
+model.layers.27.self_attn.o_proj.weight                  67.03% (+tables  71.85%) tiles=[0, 0, 512] kurt=    3.3 max/sd=  10.5 OK
+model.layers.27.self_attn.q_proj.weight                  67.23% (+tables  72.06%) tiles=[0, 0, 512] kurt=    5.5 max/sd=  13.9 OK
+model.layers.27.self_attn.v_proj.weight                  67.25% (+tables  72.08%) tiles=[0, 0, 256] kurt=    3.3 max/sd=   8.1 OK
+model.layers.3.mlp.down_proj.weight                      67.15% (+tables  71.98%) tiles=[0, 0, 768] kurt=    3.6 max/sd=  16.4 OK
+model.layers.3.mlp.gate_proj.weight                      67.17% (+tables  72.01%) tiles=[0, 0, 768] kurt=    3.6 max/sd=  12.0 OK
+model.layers.3.mlp.up_proj.weight                        67.14% (+tables  71.97%) tiles=[0, 0, 768] kurt=    3.5 max/sd=  12.1 OK
+model.layers.3.self_attn.k_proj.weight                   67.34% (+tables  72.18%) tiles=[0, 0, 256] kurt=    6.8 max/sd=  19.1 OK
+model.layers.3.self_attn.o_proj.weight                   67.21% (+tables  72.05%) tiles=[0, 0, 512] kurt=    3.8 max/sd=  10.3 OK
+model.layers.3.self_attn.q_proj.weight                   67.34% (+tables  72.18%) tiles=[0, 0, 512] kurt=    6.7 max/sd=  14.2 OK
+model.layers.3.self_attn.v_proj.weight                   67.23% (+tables  72.06%) tiles=[0, 0, 256] kurt=    3.7 max/sd=  12.8 OK
+model.layers.4.mlp.down_proj.weight                      67.17% (+tables  72.00%) tiles=[0, 0, 768] kurt=    3.7 max/sd=  16.1 OK
+model.layers.4.mlp.gate_proj.weight                      67.16% (+tables  72.00%) tiles=[0, 0, 768] kurt=    3.6 max/sd=  10.9 OK
+model.layers.4.mlp.up_proj.weight                        67.14% (+tables  71.97%) tiles=[0, 0, 768] kurt=    3.4 max/sd=  10.7 OK
+model.layers.4.self_attn.k_proj.weight                   67.30% (+tables  72.14%) tiles=[0, 0, 256] kurt=    5.9 max/sd=  13.4 OK
+model.layers.4.self_attn.o_proj.weight                   67.26% (+tables  72.10%) tiles=[0, 0, 512] kurt=    3.9 max/sd=  13.4 OK
+model.layers.4.self_attn.q_proj.weight                   67.28% (+tables  72.12%) tiles=[0, 0, 512] kurt=    5.4 max/sd=  18.5 OK
+model.layers.4.self_attn.v_proj.weight                   67.25% (+tables  72.09%) tiles=[0, 0, 256] kurt=    3.5 max/sd=   6.9 OK
+model.layers.5.mlp.down_proj.weight                      67.13% (+tables  71.96%) tiles=[0, 0, 768] kurt=    3.6 max/sd=  16.2 OK
+model.layers.5.mlp.gate_proj.weight                      67.19% (+tables  72.03%) tiles=[0, 0, 768] kurt=    3.7 max/sd=  16.6 OK
+model.layers.5.mlp.up_proj.weight                        67.13% (+tables  71.96%) tiles=[0, 0, 768] kurt=    3.5 max/sd=  14.1 OK
+model.layers.5.self_attn.k_proj.weight                   67.27% (+tables  72.11%) tiles=[0, 0, 256] kurt=    4.5 max/sd=  14.5 OK
+model.layers.5.self_attn.o_proj.weight                   67.32% (+tables  72.16%) tiles=[0, 0, 512] kurt=    4.8 max/sd=  22.1 OK
+model.layers.5.self_attn.q_proj.weight                   67.35% (+tables  72.19%) tiles=[0, 0, 512] kurt=    6.2 max/sd=  14.0 OK
+model.layers.5.self_attn.v_proj.weight                   67.34% (+tables  72.17%) tiles=[0, 0, 256] kurt=    3.8 max/sd=   7.4 OK
+model.layers.6.mlp.down_proj.weight                      67.18% (+tables  72.01%) tiles=[0, 0, 768] kurt=    3.9 max/sd=  28.1 OK
+model.layers.6.mlp.gate_proj.weight                      67.18% (+tables  72.02%) tiles=[0, 0, 768] kurt=    3.6 max/sd=   9.3 OK
+model.layers.6.mlp.up_proj.weight                        67.14% (+tables  71.97%) tiles=[0, 0, 768] kurt=    3.4 max/sd=  10.7 OK
+model.layers.6.self_attn.k_proj.weight                   67.28% (+tables  72.12%) tiles=[0, 0, 256] kurt=    7.0 max/sd=  18.3 OK
+model.layers.6.self_attn.o_proj.weight                   67.32% (+tables  72.15%) tiles=[0, 0, 512] kurt=    4.0 max/sd=  14.3 OK
+model.layers.6.self_attn.q_proj.weight                   67.47% (+tables  72.32%) tiles=[0, 0, 512] kurt=    9.3 max/sd=  14.4 OK
+model.layers.6.self_attn.v_proj.weight                   67.28% (+tables  72.12%) tiles=[0, 0, 256] kurt=    3.6 max/sd=   5.9 OK
+model.layers.7.mlp.down_proj.weight                      67.19% (+tables  72.02%) tiles=[0, 0, 768] kurt=    4.0 max/sd=  23.1 OK
+model.layers.7.mlp.gate_proj.weight                      67.24% (+tables  72.08%) tiles=[0, 0, 768] kurt=    3.7 max/sd=   9.8 OK
+model.layers.7.mlp.up_proj.weight                        67.16% (+tables  71.99%) tiles=[0, 0, 768] kurt=    3.6 max/sd=  11.1 OK
+model.layers.7.self_attn.k_proj.weight                   67.27% (+tables  72.11%) tiles=[0, 0, 256] kurt=    4.3 max/sd=  10.3 OK
+model.layers.7.self_attn.o_proj.weight                   67.15% (+tables  71.98%) tiles=[0, 0, 512] kurt=    3.7 max/sd=  13.2 OK
+model.layers.7.self_attn.q_proj.weight                   67.27% (+tables  72.11%) tiles=[0, 0, 512] kurt=    5.6 max/sd=  13.8 OK
+model.layers.7.self_attn.v_proj.weight                   67.30% (+tables  72.13%) tiles=[0, 0, 256] kurt=    3.6 max/sd=  18.3 OK
+model.layers.8.mlp.down_proj.weight                      67.22% (+tables  72.05%) tiles=[0, 0, 768] kurt=    3.8 max/sd=  15.1 OK
+model.layers.8.mlp.gate_proj.weight                      67.26% (+tables  72.10%) tiles=[0, 0, 768] kurt=    4.2 max/sd=  25.0 OK
+model.layers.8.mlp.up_proj.weight                        67.14% (+tables  71.97%) tiles=[0, 0, 768] kurt=    3.4 max/sd=  16.6 OK
+model.layers.8.self_attn.k_proj.weight                   67.39% (+tables  72.23%) tiles=[0, 0, 256] kurt=   10.1 max/sd=  24.9 OK
+model.layers.8.self_attn.o_proj.weight                   67.22% (+tables  72.05%) tiles=[0, 0, 512] kurt=    3.9 max/sd=  13.7 OK
+model.layers.8.self_attn.q_proj.weight                   67.46% (+tables  72.30%) tiles=[0, 0, 512] kurt=    6.8 max/sd=  11.2 OK
+model.layers.8.self_attn.v_proj.weight                   67.25% (+tables  72.08%) tiles=[0, 0, 256] kurt=    3.4 max/sd=   7.2 OK
+model.layers.9.mlp.down_proj.weight                      67.29% (+tables  72.12%) tiles=[0, 0, 768] kurt=    4.0 max/sd=  16.6 OK
+model.layers.9.mlp.gate_proj.weight                      67.36% (+tables  72.20%) tiles=[0, 0, 768] kurt=    4.3 max/sd=  13.4 OK
+model.layers.9.mlp.up_proj.weight                        67.17% (+tables  72.00%) tiles=[0, 0, 768] kurt=    3.5 max/sd=   9.5 OK
+model.layers.9.self_attn.k_proj.weight                   67.38% (+tables  72.22%) tiles=[0, 0, 256] kurt=    8.6 max/sd=  20.1 OK
+model.layers.9.self_attn.o_proj.weight                   67.35% (+tables  72.19%) tiles=[0, 0, 512] kurt=    4.8 max/sd=  14.0 OK
+model.layers.9.self_attn.q_proj.weight                   67.52% (+tables  72.36%) tiles=[0, 0, 512] kurt=    6.9 max/sd=  12.0 OK
+model.layers.9.self_attn.v_proj.weight                   67.43% (+tables  72.27%) tiles=[0, 0, 256] kurt=    3.9 max/sd=  12.9 OK
+KV-K:K_L00                                               69.80% (+tables  74.86%) tiles=[0, 0, 1024] kurt=  199.5 max/sd=  24.3 OK
+KV-K:K_L01                                               68.92% (+tables  73.93%) tiles=[0, 0, 1024] kurt=  159.2 max/sd=  19.1 OK
+KV-K:K_L02                                               69.44% (+tables  74.47%) tiles=[0, 0, 1024] kurt=  171.3 max/sd=  21.0 OK
+KV-K:K_L03                                               69.29% (+tables  74.29%) tiles=[0, 0, 1024] kurt=  165.8 max/sd=  19.6 OK
+KV-K:K_L04                                               69.46% (+tables  74.43%) tiles=[0, 0, 1024] kurt=   89.8 max/sd=  16.1 OK
+KV-K:K_L05                                               69.54% (+tables  74.52%) tiles=[0, 0, 1024] kurt=   65.2 max/sd=  15.1 OK
+KV-K:K_L06                                               70.05% (+tables  75.05%) tiles=[0, 0, 1024] kurt=  105.4 max/sd=  19.1 OK
+KV-K:K_L07                                               69.98% (+tables  74.97%) tiles=[0, 0, 1024] kurt=   73.4 max/sd=  15.2 OK
+KV-K:K_L08                                               69.02% (+tables  73.96%) tiles=[0, 0, 1024] kurt=   41.4 max/sd=  15.7 OK
+KV-K:K_L09                                               69.98% (+tables  74.95%) tiles=[0, 0, 1024] kurt=   35.6 max/sd=  15.3 OK
+KV-K:K_L10                                               69.87% (+tables  74.87%) tiles=[0, 0, 1024] kurt=   90.6 max/sd=  16.7 OK
+KV-K:K_L11                                               69.05% (+tables  73.97%) tiles=[0, 0, 1024] kurt=   11.7 max/sd=  18.2 OK
+KV-K:K_L12                                               68.98% (+tables  73.95%) tiles=[0, 0, 1024] kurt=  108.0 max/sd=  20.0 OK
+KV-K:K_L13                                               69.44% (+tables  74.35%) tiles=[0, 0, 1024] kurt=    7.5 max/sd=  12.4 OK
+KV-K:K_L14                                               69.73% (+tables  74.71%) tiles=[0, 0, 1024] kurt=   39.3 max/sd=  16.8 OK
+KV-K:K_L15                                               69.59% (+tables  74.57%) tiles=[0, 0, 1024] kurt=   74.9 max/sd=  17.4 OK
+KV-K:K_L16                                               70.02% (+tables  74.97%) tiles=[0, 0, 1024] kurt=   13.8 max/sd=  16.0 OK
+KV-K:K_L17                                               69.56% (+tables  74.53%) tiles=[0, 0, 1024] kurt=   72.5 max/sd=  17.8 OK
+KV-K:K_L18                                               69.95% (+tables  74.89%) tiles=[0, 0, 1024] kurt=    8.7 max/sd=  13.4 OK
+KV-K:K_L19                                               69.60% (+tables  74.54%) tiles=[0, 0, 1024] kurt=   14.1 max/sd=  13.5 OK
+KV-K:K_L20                                               69.65% (+tables  74.59%) tiles=[0, 0, 1024] kurt=   20.2 max/sd=  13.2 OK
+KV-K:K_L21                                               70.61% (+tables  75.61%) tiles=[0, 0, 1024] kurt=   46.5 max/sd=  18.2 OK
+KV-K:K_L22                                               70.14% (+tables  75.11%) tiles=[0, 0, 1024] kurt=   12.4 max/sd=  10.5 OK
+KV-K:K_L23                                               69.96% (+tables  74.90%) tiles=[0, 0, 1024] kurt=   17.4 max/sd=  13.9 OK
+KV-K:K_L24                                               71.41% (+tables  76.41%) tiles=[0, 0, 1024] kurt=   19.0 max/sd=  14.1 OK
+KV-K:K_L25                                               70.56% (+tables  75.52%) tiles=[0, 0, 1024] kurt=   14.4 max/sd=  13.4 OK
+KV-K:K_L26                                               70.01% (+tables  74.94%) tiles=[0, 0, 1024] kurt=   11.2 max/sd=  17.0 OK
+KV-K:K_L27                                               69.24% (+tables  74.20%) tiles=[0, 0, 1024] kurt=   64.2 max/sd=  16.2 OK
+KV-V:V_L00                                               68.53% (+tables  73.42%) tiles=[0, 0, 1024] kurt=   16.8 max/sd=  16.1 OK
+KV-V:V_L01                                               67.68% (+tables  72.54%) tiles=[0, 0, 1024] kurt=    5.6 max/sd=   8.5 OK
+KV-V:V_L02                                               67.68% (+tables  72.54%) tiles=[0, 0, 1024] kurt=    5.0 max/sd=  25.1 OK
+KV-V:V_L03                                               67.43% (+tables  72.30%) tiles=[0, 0, 1024] kurt=    5.6 max/sd=  10.7 OK
+KV-V:V_L04                                               67.37% (+tables  72.23%) tiles=[0, 0, 1024] kurt=    4.8 max/sd=   9.8 OK
+KV-V:V_L05                                               67.46% (+tables  72.32%) tiles=[0, 0, 1024] kurt=    4.9 max/sd=   8.4 OK
+KV-V:V_L06                                               67.50% (+tables  72.36%) tiles=[0, 0, 1024] kurt=    5.1 max/sd=  13.2 OK
+KV-V:V_L07                                               67.37% (+tables  72.23%) tiles=[0, 0, 1024] kurt=    5.4 max/sd=  12.6 OK
+KV-V:V_L08                                               67.43% (+tables  72.29%) tiles=[0, 0, 1024] kurt=   44.5 max/sd=  44.9 OK
+KV-V:V_L09                                               67.52% (+tables  72.38%) tiles=[0, 0, 1024] kurt=    5.4 max/sd=  11.4 OK
+KV-V:V_L10                                               67.50% (+tables  72.36%) tiles=[0, 0, 1024] kurt=    6.6 max/sd=  24.4 OK
+KV-V:V_L11                                               67.89% (+tables  72.76%) tiles=[0, 0, 1024] kurt=    8.7 max/sd=  24.3 OK
+KV-V:V_L12                                               67.75% (+tables  72.62%) tiles=[0, 0, 1024] kurt=   56.9 max/sd=  40.8 OK
+KV-V:V_L13                                               67.71% (+tables  72.57%) tiles=[0, 0, 1024] kurt=   45.7 max/sd=  34.8 OK
+KV-V:V_L14                                               67.50% (+tables  72.36%) tiles=[0, 0, 1024] kurt=   36.9 max/sd=  40.7 OK
+KV-V:V_L15                                               67.50% (+tables  72.35%) tiles=[0, 0, 1024] kurt=    5.3 max/sd=  10.0 OK
+KV-V:V_L16                                               67.57% (+tables  72.43%) tiles=[0, 0, 1024] kurt=    5.9 max/sd=  11.7 OK
+KV-V:V_L17                                               67.52% (+tables  72.37%) tiles=[0, 0, 1024] kurt=    5.3 max/sd=  10.5 OK
+KV-V:V_L18                                               67.49% (+tables  72.34%) tiles=[0, 0, 1024] kurt=    5.2 max/sd=  10.0 OK
+KV-V:V_L19                                               67.40% (+tables  72.25%) tiles=[0, 0, 1024] kurt=    4.4 max/sd=   8.7 OK
+KV-V:V_L20                                               67.56% (+tables  72.42%) tiles=[0, 0, 1024] kurt=    4.5 max/sd=   9.1 OK
+KV-V:V_L21                                               67.61% (+tables  72.47%) tiles=[0, 0, 1024] kurt=    5.5 max/sd=  11.5 OK
+KV-V:V_L22                                               67.41% (+tables  72.26%) tiles=[0, 0, 1024] kurt=    4.3 max/sd=   8.8 OK
+KV-V:V_L23                                               67.59% (+tables  72.45%) tiles=[0, 0, 1024] kurt=    5.5 max/sd=  12.4 OK
+KV-V:V_L24                                               67.57% (+tables  72.43%) tiles=[0, 0, 1024] kurt=    5.3 max/sd=  12.7 OK
+KV-V:V_L25                                               67.86% (+tables  72.73%) tiles=[0, 0, 1024] kurt=    6.1 max/sd=  12.1 OK
+KV-V:V_L26                                               67.49% (+tables  72.34%) tiles=[0, 0, 1024] kurt=    4.8 max/sd=  11.0 OK
+KV-V:V_L27                                               67.33% (+tables  72.18%) tiles=[0, 0, 1024] kurt=    4.5 max/sd=  12.5 OK
+ACT-down_in:ACT_down_in_L00                              69.45% (+tables  74.46%) tiles=[0, 0, 3072] kurt=  327.4 max/sd=  86.9 OK
+ACT-down_in:ACT_down_in_L02                              68.96% (+tables  73.94%) tiles=[0, 0, 3072] kurt=3770244.9 max/sd=2200.8 OK
+ACT-down_in:ACT_down_in_L07                              68.78% (+tables  73.75%) tiles=[0, 0, 3072] kurt= 3647.3 max/sd= 373.0 OK
+ACT-down_in:ACT_down_in_L14                              70.66% (+tables  75.67%) tiles=[0, 0, 3072] kurt=   71.9 max/sd=  99.8 OK
+ACT-down_in:ACT_down_in_L27                              72.47% (+tables  78.30%) tiles=[0, 0, 3072] kurt=  862.7 max/sd= 231.1 OK
+{
+ "ACT-down_in": {
+  "tensors": 5,
+  "weights": 62914560,
+  "ratio_pct": 70.06,
+  "ratio_with_v6_tables_pct": 75.22,
+  "tiles_top7_v7_v6": [
+   0,
+   0,
+   15360
+  ],
+  "memcmp_all_ok": true,
+  "H_E": 3.075,
+  "H_SM_given_E": 7.95,
+  "Rmin_pct": 68.91,
+  "top7_cov_pct": 90.603,
+  "top15_cov_pct": 99.3951,
+  "kurt_median": 862.7,
+  "kurt_max": 3770244.9,
+  "max_over_sd_max": 2200.8,
+  "weights_beyond_20sd": 12409
+ },
+ "KV-K": {
+  "tensors": 28,
+  "weights": 117440512,
+  "ratio_pct": 69.74,
+  "ratio_with_v6_tables_pct": 74.72,
+  "tiles_top7_v7_v6": [
+   0,
+   0,
+   28672
+  ],
+  "memcmp_all_ok": true,
+  "H_E": 3.006,
+  "H_SM_given_E": 7.946,
+  "Rmin_pct": 68.45,
+  "top7_cov_pct": 91.925,
+  "top15_cov_pct": 99.7772,
+  "kurt_median": 46.5,
+  "kurt_max": 199.5,
+  "max_over_sd_max": 24.3,
+  "weights_beyond_20sd": 1074
+ },
+ "KV-V": {
+  "tensors": 28,
+  "weights": 117440512,
+  "ratio_pct": 67.58,
+  "ratio_with_v6_tables_pct": 72.44,
+  "tiles_top7_v7_v6": [
+   0,
+   0,
+   28672
+  ],
+  "memcmp_all_ok": true,
+  "H_E": 2.667,
+  "H_SM_given_E": 7.934,
+  "Rmin_pct": 66.25,
+  "top7_cov_pct": 96.55,
+  "top15_cov_pct": 99.9655,
+  "kurt_median": 5.4,
+  "kurt_max": 56.9,
+  "max_over_sd_max": 44.9,
+  "weights_beyond_20sd": 881
+ },
+ "down_proj": {
+  "tensors": 28,
+  "weights": 88080384,
+  "ratio_pct": 67.22,
+  "ratio_with_v6_tables_pct": 72.05,
+  "tiles_top7_v7_v6": [
+   0,
+   0,
+   21504
+  ],
+  "memcmp_all_ok": true,
+  "H_E": 2.621,
+  "H_SM_given_E": 7.929,
+  "Rmin_pct": 65.94,
+  "top7_cov_pct": 96.781,
+  "top15_cov_pct": 99.9744,
+  "kurt_median": 4.0,
+  "kurt_max": 5.1,
+  "max_over_sd_max": 28.1,
+  "weights_beyond_20sd": 13
+ },
+ "embed/lm_head": {
+  "tensors": 1,
+  "weights": 67108864,
+  "ratio_pct": 66.92,
+  "ratio_with_v6_tables_pct": 71.74,
+  "tiles_top7_v7_v6": [
+   0,
+   0,
+   16384
+  ],
+  "memcmp_all_ok": true,
+  "H_E": 2.552,
+  "H_SM_given_E": 7.922,
+  "Rmin_pct": 65.46,
+  "top7_cov_pct": 97.344,
+  "top15_cov_pct": 99.9829,
+  "kurt_median": 3.1,
+  "kurt_max": 3.1,
+  "max_over_sd_max": 10.7,
+  "weights_beyond_20sd": 0
+ },
+ "gate_proj": {
+  "tensors": 28,
+  "weights": 88080384,
+  "ratio_pct": 67.27,
+  "ratio_with_v6_tables_pct": 72.11,
+  "tiles_top7_v7_v6": [
+   0,
+   0,
+   21504
+  ],
+  "memcmp_all_ok": true,
+  "H_E": 2.629,
+  "H_SM_given_E": 7.931,
+  "Rmin_pct": 66.0,
+  "top7_cov_pct": 96.914,
+  "top15_cov_pct": 99.9739,
+  "kurt_median": 4.8,
+  "kurt_max": 18.9,
+  "max_over_sd_max": 38.0,
+  "weights_beyond_20sd": 84
+ },
+ "k_proj": {
+  "tensors": 28,
+  "weights": 29360128,
+  "ratio_pct": 67.37,
+  "ratio_with_v6_tables_pct": 72.22,
+  "tiles_top7_v7_v6": [
+   0,
+   0,
+   7168
+  ],
+  "memcmp_all_ok": true,
+  "H_E": 2.683,
+  "H_SM_given_E": 7.934,
+  "Rmin_pct": 66.35,
+  "top7_cov_pct": 96.242,
+  "top15_cov_pct": 99.9663,
+  "kurt_median": 5.6,
+  "kurt_max": 13.7,
+  "max_over_sd_max": 34.8,
+  "weights_beyond_20sd": 23
+ },
+ "o_proj": {
+  "tensors": 28,
+  "weights": 58720256,
+  "ratio_pct": 67.27,
+  "ratio_with_v6_tables_pct": 72.1,
+  "tiles_top7_v7_v6": [
+   0,
+   0,
+   14336
+  ],
+  "memcmp_all_ok": true,
+  "H_E": 2.631,
+  "H_SM_given_E": 7.93,
+  "Rmin_pct": 66.01,
+  "top7_cov_pct": 96.671,
+  "top15_cov_pct": 99.9723,
+  "kurt_median": 4.0,
+  "kurt_max": 8.5,
+  "max_over_sd_max": 22.1,
+  "weights_beyond_20sd": 1
+ },
+ "q_proj": {
+  "tensors": 28,
+  "weights": 58720256,
+  "ratio_pct": 67.56,
+  "ratio_with_v6_tables_pct": 72.4,
+  "tiles_top7_v7_v6": [
+   0,
+   0,
+   14336
+  ],
+  "memcmp_all_ok": true,
+  "H_E": 2.727,
+  "H_SM_given_E": 7.939,
+  "Rmin_pct": 66.66,
+  "top7_cov_pct": 96.01,
+  "top15_cov_pct": 99.9624,
+  "kurt_median": 7.8,
+  "kurt_max": 10.6,
+  "max_over_sd_max": 20.8,
+  "weights_beyond_20sd": 2
+ },
+ "up_proj": {
+  "tensors": 28,
+  "weights": 88080384,
+  "ratio_pct": 67.21,
+  "ratio_with_v6_tables_pct": 72.05,
+  "tiles_top7_v7_v6": [
+   0,
+   0,
+   21504
+  ],
+  "memcmp_all_ok": true,
+  "H_E": 2.607,
+  "H_SM_given_E": 7.928,
+  "Rmin_pct": 65.85,
+  "top7_cov_pct": 96.865,
+  "top15_cov_pct": 99.9759,
+  "kurt_median": 3.7,
+  "kurt_max": 13.4,
+  "max_over_sd_max": 37.7,
+  "weights_beyond_20sd": 47
+ },
+ "v_proj": {
+  "tensors": 28,
+  "weights": 29360128,
+  "ratio_pct": 67.42,
+  "ratio_with_v6_tables_pct": 72.25,
+  "tiles_top7_v7_v6": [
+   0,
+   0,
+   7168
+  ],
+  "memcmp_all_ok": true,
+  "H_E": 2.643,
+  "H_SM_given_E": 7.928,
+  "Rmin_pct": 66.07,
+  "top7_cov_pct": 96.606,
+  "top15_cov_pct": 99.9758,
+  "kurt_median": 3.7,
+  "kurt_max": 5.0,
+  "max_over_sd_max": 18.3,
+  "weights_beyond_20sd": 0
+ },
+ "ALL_WEIGHTS": {
+  "ratio_pct": 67.25,
+  "ratio_with_v6_tables_pct": 72.09
+ }
+}
+EXIT 0

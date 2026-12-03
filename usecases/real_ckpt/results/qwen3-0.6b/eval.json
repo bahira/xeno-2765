@@ -1,0 +1,9 @@
+{
+ "T": 4096,
+ "eval_positions": 512,
+ "top1_acc": 0.498046875,
+ "ppl": 18.612842545090416,
+ "seconds": 88.23965287208557,
+ "arch": "qwen3",
+ "lm_head": "lm_head.weight"
+}

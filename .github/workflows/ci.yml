@@ -25,6 +25,13 @@ jobs:
           ./xeno p t.bf16 t.xv7 && ./xeno u t.xv7 t2.bf16 && cmp t.bf16 t2.bf16
       - name: Core v7 demo (32 MiB bit-exact)
         run: ./xeno_lib
+      - name: XENO-OS v2 (LD_PRELOAD VFS bit-exact, tous conteneurs)
+        run: bash tests/osfs_test.sh
+      - name: Décodeur v7 assembleur (bit-exact vs C intrinsics)
+        run: |
+          gcc -O2 -mavx2 -c osfs/asm/xeno_v7_dec_blk_asm.S -o /tmp/xeno_v7_asm.o
+          gcc -O2 -mavx2 -mbmi2 osfs/asm/test_v7_dec.c /tmp/xeno_v7_asm.o -o /tmp/test_v7_dec -lm
+          /tmp/test_v7_dec
 
   windows:
     runs-on: windows-latest

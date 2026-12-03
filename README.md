@@ -57,7 +57,9 @@ core/      the engine — header-only C, zero deps
 cli/       xeno.c → bin/xeno.exe    c · d · t (roundtrip proof) · b (bench vs deflate) · i · p/u (BF16 v7)
 miniz/     vendored miniz 2.x split (deflate baseline for `b`, MIT)
 usecases/  the receipts — one reproducible benchmark per domain, all memcmp == 0
-osfs/      XENO-OS: LD_PRELOAD transparent VFS — deleted the original, apps still read it
+osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it
+           XNF2 (v7 BF16, auto-align) + XN2G (any file, chunked XN27) + statx/openat hooks
+osfs/asm/  v7 decoder in pure assembly — bit-exact vs C, NASM port for llm.asm/00-engine
 video/     the showcase: lossless screen-video codec, 4.5× smaller than FFV1
 tests/     benches, guards, the asm-vs-intrinsics experiment
 data/      captured streams + FFV1 references (the evidence)
@@ -108,9 +110,15 @@ Build everything with one line:
 
 ## Roadmap
 
+- [x] **XENO-OS v2** — `statx`/`openat(dirfd)` hooks, generic chunked container `XN2G`,
+      packer overflow fix (ASAN-clean), 14/14 bit-exact test suite (`tests/osfs_test.sh`)
+- [x] **Pure-assembly v7 decoder** (`osfs/asm/`) — bit-exact vs C, NASM port for bare-metal
+- [ ] **llm.asm integration** — load XENO-packed BF16 GGUF in the 00-engine loader
+      (×1.33 disk/page-cache; honest math in `docs/XENO_OS_llm_asm.md`)
 - [ ] `xeno_py` — pip wheel: `.npy` / `.safetensors` + 3-line VectorDB
 - [ ] `XenoLoader.js` — Three.js / WebGPU, 3DGS + glTF, progressive LOD (60 fps prototype done)
 - [ ] WebGPU/WGSL tANS kernel · Windows VFS port (`CreateFileW` shim)
+- [ ] Lazy-chunk VFS (decode on mmap-fault) for models larger than RAM
 - [ ] Public 3DGS / ScanNet / Mixamo corpus shoot-out vs Draco / Meshopt / Oodle
 
 ---

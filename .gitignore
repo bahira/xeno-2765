@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 *.xn27
+*.so
+osfs/xenofs_pack
+osfs/asm/*.o

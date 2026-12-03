@@ -169,6 +169,7 @@ the three variants.
 | [`docs/XENO_OS_llm_asm.md`](docs/XENO_OS_llm_asm.md) | the llm.asm loader math (×1.33 disk/page-cache, honestly) |
 | [`integrations/llm.asm/`](integrations/llm.asm/README.md) | llm.asm 00-engine patch: XNF2 unwrap (NASM), BF16 GGUF loader, CLI inspect/vram-plan |
 | [`docs/XENO_OS_lazy.md`](docs/XENO_OS_lazy.md) | Linux lazy VFS: models larger than RAM, bounded residency, EIO/SIGBUS on corruption |
+| [`docs/XENO_CERTIFIED.md`](docs/XENO_CERTIFIED.md) | certified mantissa-plane decoding (25.9% of planes on Digits, 0 mismatches) and libm-free unitary RoPE rotation |
 | [`usecases/part3/external/README.md`](usecases/part3/external/README.md) | external reference sources from the Linux run, the per-feature split in `features/`, and what reproduces on this machine |
 
 ## Layout
@@ -231,6 +232,9 @@ LD_PRELOAD=./libxenofs.so sha256sum giant_model.bf16   # original deleted. still
 gcc -O2 -mavx2 -mbmi2 -mfma -shared -Icore -o xenofs.dll osfs\win\xenofs_win.c -lpsapi
 gcc -O2 -o xenofs.exe osfs\win\xenofs_launcher.c
 .\xenofs.exe C:\Python310\python.exe -c "print(open('model.bin','rb').read()[:8])"  # only model.bin.xn27 on disk
+# XNF2 (v7) is lazy: the container is mapped and ReadFile decodes only the requested
+# blocks into a mapped temp file (private commit stays flat; model larger than RAM)
+.\xenofs.exe C:\Python310\python.exe -c "print(open('model.bf16','rb').read()[:8])"  # only model.bf16.xeno on disk
 ```
 
 Build everything with one line:

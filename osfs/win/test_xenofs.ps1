@@ -23,5 +23,17 @@ $got = ($out | Select-Object -Last 1).Trim()
 "want $want"
 "got  $got"
 if ($got -ne $want) { Remove-Item _t -Recurse -Force; throw 'MISMATCH' }
+
+# XNF2 (v7 BF16): same transparent read through the hook
+$z = New-Object byte[] (4MB)
+[IO.File]::WriteAllBytes("$PSScriptRoot\_t\z.bin", $z)
+$want = (Get-FileHash _t\z.bin -Algorithm SHA256).Hash
+& ..\..\bin\xenofs_pack.exe _t\z.bin _t\z.bin.xeno -v7 | Out-Null
+Remove-Item _t\z.bin
+$out = & .\xenofs.exe C:\Python310\python.exe -c "import hashlib;print(hashlib.sha256(open('_t/z.bin','rb').read()).hexdigest().upper())"
+$got = ($out | Select-Object -Last 1).Trim()
+"want $want"
+"got  $got"
+if ($got -ne $want) { Remove-Item _t -Recurse -Force; throw 'MISMATCH (XNF2)' }
 Remove-Item _t -Recurse -Force
-'PASS: transparent read bit-exact through CreateFileW'
+'PASS: transparent read bit-exact through CreateFileW (XN27 + XNF2)'

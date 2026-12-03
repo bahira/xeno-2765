@@ -82,7 +82,9 @@ int main(int argc, char **argv) {
         // candidat v7 : meilleur shift 0/1, couverture LUT >= 0.88
         uint8_t lut[16], lut1[16];
         double c0 = ((nb % 2) == 0) ? lut_cov2(w, nb, 0, lut) : 0.0;
-        double c1 = ((nb % 2) == 1) ? lut_cov2(w, nb, 1, lut1) : lut_cov2(w, nb - 1, 1, lut1);
+        // shift=1 seulement si la taille est impaire : XNF2 ne stocke pas d'octet de queue isolé,
+        // (nb - shift) doit être pair (sinon le dernier octet serait perdu)
+        double c1 = ((nb % 2) == 1) ? lut_cov2(w, nb, 1, lut1) : 0.0;
         uint8_t shift = 0; double cov = c0;
         if (c1 > c0) { shift = 1; cov = c1; memcpy(lut, lut1, 16); }
         if (cov >= 0.88 && (nb - shift) >= (4u<<20)) {

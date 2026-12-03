@@ -1,0 +1,269 @@
+diff --git a/00-engine/kernels/sm86/dense/Makefile b/00-engine/kernels/sm86/dense/Makefile
+index 1d8a3ae..d1791db 100644
+--- a/00-engine/kernels/sm86/dense/Makefile
++++ b/00-engine/kernels/sm86/dense/Makefile
+@@ -18,7 +18,8 @@ OBJS := \
+ 	$(BUILD)/syscalls.o \
+ 	$(BUILD)/tokenizer.o \
+ 	$(BUILD)/pretok.o \
+-	$(BUILD)/math.o
++	$(BUILD)/math.o \
++	$(BUILD)/xeno_unwrap.o $(BUILD)/xeno_v7_dec.o
+ 
+ .PHONY: all clean test-hello test-gguf-cpu test-sampling
+ 
+@@ -60,6 +61,13 @@ $(BUILD)/pretok.o: $(SHARED)/pretok.asm $(SHARED)/unicode.inc | $(BUILD)
+ $(BUILD)/math.o: $(SHARED)/math.asm $(SHARED)/isa.inc | $(BUILD)
+ 	$(NASM) $(NASMFLAGS) -o $@ $<
+ 
++# XENO lossless BF16 containers (XNF2): https://github.com/bahira/xeno-2765
++$(BUILD)/xeno_unwrap.o: xeno/xeno_unwrap.asm | $(BUILD)
++	$(NASM) $(NASMFLAGS) -o $@ $<
++
++$(BUILD)/xeno_v7_dec.o: xeno/xeno_v7_dec_nasm.asm | $(BUILD)
++	$(NASM) $(NASMFLAGS) -o $@ $<
++
+ $(BUILD)/asm-llm-gpu: $(OBJS)
+ 	$(LD) $(LDFLAGS) -o $@ $(OBJS)
+ 	ls -lh $@
+@@ -67,7 +75,7 @@ $(BUILD)/asm-llm-gpu: $(OBJS)
+ $(BUILD)/test_gguf_loader.o: test_gguf_loader.asm $(SHARED)/constants.inc | $(BUILD)
+ 	$(NASM) $(NASMFLAGS) -o $@ $<
+ 
+-$(BUILD)/test_gguf_loader: $(BUILD)/test_gguf_loader.o $(BUILD)/math.o $(BUILD)/gguf_loader.o $(BUILD)/tokenizer_gguf.o $(BUILD)/tokenizer.o $(BUILD)/pretok.o $(BUILD)/syscalls.o
++$(BUILD)/test_gguf_loader: $(BUILD)/test_gguf_loader.o $(BUILD)/math.o $(BUILD)/gguf_loader.o $(BUILD)/tokenizer_gguf.o $(BUILD)/tokenizer.o $(BUILD)/pretok.o $(BUILD)/syscalls.o $(BUILD)/xeno_unwrap.o $(BUILD)/xeno_v7_dec.o
+ 	$(LD) $(LDFLAGS) -o $@ $^
+ 
+ test-gguf-cpu: $(BUILD)/test_gguf_loader
+diff --git a/00-engine/kernels/sm86/dense/gguf_consts.inc b/00-engine/kernels/sm86/dense/gguf_consts.inc
+index 45f5863..ebec2b9 100644
+--- a/00-engine/kernels/sm86/dense/gguf_consts.inc
++++ b/00-engine/kernels/sm86/dense/gguf_consts.inc
+@@ -6,6 +6,7 @@
+ %define GGML_Q8_0 8
+ %define GGML_Q4_K 12
+ %define GGML_Q6_K 14
++%define GGML_BF16 30
+ 
+ ; Native tensor view. ne[0] is the contiguous dimension.
+ struc gt
+diff --git a/00-engine/kernels/sm86/dense/gguf_loader.asm b/00-engine/kernels/sm86/dense/gguf_loader.asm
+index 6cac685..577cb40 100644
+--- a/00-engine/kernels/sm86/dense/gguf_loader.asm
++++ b/00-engine/kernels/sm86/dense/gguf_loader.asm
+@@ -98,6 +98,8 @@ gg_matrix_formats:
+     codec 256, 144, 256, 160, pack_q4k_row ; Q4_K
+     times gf_size db 0
+     codec 256, 210, 256, 210, pack_q6k_row ; Q6_K
++    times 15*gf_size db 0                  ; types 15..29: no codec
++    codec 1, 2, 32, 34, pack_bf16_row      ; BF16 (30): same runtime format as F16/F32
+ q4_lo6: dd 0x3f3f3f3f
+ q4_lo4: dd 0x0f0f0f0f
+ q4_hi2: dd 0x30303030
+@@ -617,7 +619,7 @@ plan:
+     je .vector
+     cmp dword [r14+gt.rank], 2
+     jne malformed
+-    cmp eax, GGML_Q6_K
++    cmp eax, GGML_BF16
+     ja unsupported
+     imul eax, gf_size
+     lea r8, [gg_matrix_formats]
+@@ -655,6 +657,8 @@ plan:
+     lea rdx, [rsi*4]
+     cmp eax, GGML_F16
+     je .vector_strides
++    cmp eax, GGML_BF16
++    je .vector_strides
+     cmp eax, GGML_F32
+     jne malformed
+     mov rcx, rdx
+@@ -785,8 +789,19 @@ gg_upload:
+     mov rcx, r15
+     cmp dword [rbx+gt.type], GGML_F16
+     je .half
++    cmp dword [rbx+gt.type], GGML_BF16
++    je .brain
+     rep movsd
+     jmp .norm_done
++.brain:                                    ; BF16 -> F32 is exact: high half-word
++    vpmovzxwd xmm0, [rsi]
++    vpslld xmm0, xmm0, 16
++    vmovups [rdi], xmm0
++    add rsi, 8
++    add rdi, 16
++    sub rcx, 4
++    jnz .brain
++    jmp .norm_done
+ .half:
+     vcvtph2ps xmm0, [rsi]
+     vmovups [rdi], xmm0
+@@ -847,7 +862,7 @@ pack_q8_row:
+ 
+ ; Floating matrices use the same runtime row format as interleaved Q8_0.
+ ; Input scales and zero blocks use the representable FP16 scale.
+-%macro FLOAT_ROW 1
++%macro FLOAT_ROW 2                         ; %1 = source bytes/element, %2 = f32 | f16 | bf16
+     lea r8, [rdi+r15]
+     mov rcx, r15
+     shr rcx, 5
+@@ -855,8 +870,11 @@ pack_q8_row:
+ %%block:
+     %assign j 0
+     %rep 4
+-        %if %1 == 2
++        %ifidn %2, f16
+             vcvtph2ps ymm %+ j, [rsi+j*16]
++        %elifidn %2, bf16
++            vpmovzxwd ymm %+ j, [rsi+j*16]   ; BF16 -> F32 is exact
++            vpslld ymm %+ j, ymm %+ j, 16
+         %else
+             vmovups ymm %+ j, [rsi+j*32]
+         %endif
+@@ -908,9 +926,11 @@ pack_q8_row:
+ %endmacro
+ 
+ pack_f32_row:
+-    FLOAT_ROW 4
++    FLOAT_ROW 4, f32
+ pack_f16_row:
+-    FLOAT_ROW 2
++    FLOAT_ROW 2, f16
++pack_bf16_row:
++    FLOAT_ROW 2, bf16
+ 
+ ; Lossless device rows put quant payloads and metadata in separate planes.
+ pack_q4k_row:
+diff --git a/00-engine/kernels/sm86/dense/gpu_model.asm b/00-engine/kernels/sm86/dense/gpu_model.asm
+index f7f51b7..b33aef2 100644
+--- a/00-engine/kernels/sm86/dense/gpu_model.asm
++++ b/00-engine/kernels/sm86/dense/gpu_model.asm
+@@ -36,6 +36,7 @@ extern sys_openat_ro
+ extern sys_close
+ extern sys_fstat
+ extern sys_mmap_file
++extern xeno_unwrap
+ extern sys_mmap_anon
+ extern sys_munmap
+ extern init_rope_freqs
+@@ -1139,6 +1140,17 @@ gpu_model_init:
+     test    r15, r15
+     js      .err_mmap
+ 
++    ; 1b. XENO XNF2 container (lossless v7 BF16): decode to anonymous memory.
++    ;     Any other file (GGUF, .asmbin) passes through unchanged.
++    mov     rdi, r15
++    mov     rsi, r14
++    xor     edx, edx                    ; decode everything
++    call    xeno_unwrap
++    test    rax, rax
++    js      .err_hdr
++    mov     r15, rax                    ; decoded image base
++    mov     r14, rdx                    ; decoded size
++
+     ; 2. Validate .asmbin v2 (FP16 scales required for our SM86 Q8_0 FP16-scale kernels!)
+     cmp     r14, 24
+     jb      .err_hdr
+diff --git a/00-engine/kernels/sm86/dense/test_gguf_loader.asm b/00-engine/kernels/sm86/dense/test_gguf_loader.asm
+index dd0e84f..c5b0c67 100644
+--- a/00-engine/kernels/sm86/dense/test_gguf_loader.asm
++++ b/00-engine/kernels/sm86/dense/test_gguf_loader.asm
+@@ -4,6 +4,7 @@ default rel
+ %include "constants.inc"
+ extern init_rope_freqs, compute_rope_cs
+ extern gg_parse, gg_upload, gg_weights_size
++extern xeno_unwrap
+ extern sys_openat_ro, sys_fstat, sys_mmap_file, sys_mmap_anon, sys_write_all
+ global _start, g_ctx, gpu_dma_copy
+ section .bss align=4096
+@@ -35,6 +36,15 @@ _start:
+     js      .fail
+     mov     rdi,rax
+     mov     rsi,rbp
++    xor     edx,edx
++    call    xeno_unwrap                 ; XNF2 -> decoded bytes, otherwise unchanged
++    test    rax,rax
++    js      .fail
++    mov     rbp,rdx
++    cmp     byte [r15],'u'              ; 'u': dump the unwrapped file image
++    je      .unwrapped
++    mov     rdi,rax
++    mov     rsi,rbp
+     call    gg_parse
+     test    eax,eax
+     jnz     .fail
+@@ -60,6 +70,12 @@ _start:
+ .success:
+     xor     edi,edi
+     jmp     .exit
++.unwrapped:
++    mov     edi,1
++    mov     rsi,rax
++    mov     rdx,rbp
++    call    sys_write_all
++    jmp     .success
+ .size:
+     mov     edi,1
+     lea     rsi,[gg_weights_size]
+diff --git a/00-engine/runtime/cli/Makefile b/00-engine/runtime/cli/Makefile
+index c0922e1..9cfcae2 100644
+--- a/00-engine/runtime/cli/Makefile
++++ b/00-engine/runtime/cli/Makefile
+@@ -16,7 +16,11 @@ $(BUILD)/syscalls.o: $(SHARED)/syscalls.asm $(SHARED)/constants.inc | $(BUILD)
+ 	$(NASM) $(ASMFLAGS) -o $@ $<
+ $(BUILD)/weight_layout.o: $(BASE)/gguf_loader.asm $(BASE)/gguf_consts.inc $(SHARED)/constants.inc | $(BUILD)
+ 	$(NASM) $(ASMFLAGS) -o $@ $<
+-$(BUILD)/llm-asm: $(addprefix $(BUILD)/,main.o syscalls.o weight_layout.o)
++$(BUILD)/xeno_unwrap.o: $(BASE)/xeno/xeno_unwrap.asm | $(BUILD)
++	$(NASM) $(ASMFLAGS) -o $@ $<
++$(BUILD)/xeno_v7_dec.o: $(BASE)/xeno/xeno_v7_dec_nasm.asm | $(BUILD)
++	$(NASM) $(ASMFLAGS) -o $@ $<
++$(BUILD)/llm-asm: $(addprefix $(BUILD)/,main.o syscalls.o weight_layout.o xeno_unwrap.o xeno_v7_dec.o)
+ 	$(LD) -static -nostdlib -z noexecstack -o $@ $^
+ test: all
+ 	PYTHONDONTWRITEBYTECODE=1 python3 tests/test_cli.py $(BUILD)/llm-asm
+diff --git a/00-engine/runtime/cli/gguf.inc b/00-engine/runtime/cli/gguf.inc
+index 678f1c9..5989be5 100644
+--- a/00-engine/runtime/cli/gguf.inc
++++ b/00-engine/runtime/cli/gguf.inc
+@@ -197,9 +197,19 @@ read_gguf:
+     call sys_mmap_file
+     test rax,rax
+     js file_error
++    ; XENO XNF2 container: decode only the leading blocks (header and tensor
++    ; directory). file_size is the original GGUF size and file_end bounds the
++    ; decoded prefix, so a header beyond it is a clean gguf_error.
++    mov rdi,rax
++    mov rsi,[file_size]
++    mov edx,XENO_HEAD_LIMIT
++    call xeno_unwrap
++    test rax,rax
++    js gguf_error
++    mov [file_size],rdx
+     mov [file_base],rax
+     mov r12,rax
+-    add rax,[file_size]
++    add rax,[xeno_unwrap_bytes]
+     jc gguf_error
+     mov [file_end],rax
+     mov rdi,rbx
+diff --git a/00-engine/runtime/cli/main.asm b/00-engine/runtime/cli/main.asm
+index 54f5a7f..0c9a215 100644
+--- a/00-engine/runtime/cli/main.asm
++++ b/00-engine/runtime/cli/main.asm
+@@ -6,6 +6,7 @@ default rel
+ extern sys_openat_ro, sys_close, sys_fstat, sys_mmap_file, sys_mmap_anon
+ extern str_len, str_eq, write_cstr, write_u64, sys_write_all, sys_clock_ns
+ extern gg_parse, gg_weights_size, gg_norm_offset, gg_layer_tensors
++extern xeno_unwrap, xeno_unwrap_bytes
+ %include "gguf_consts.inc"
+ 
+ %define RUN 0
+@@ -16,6 +17,7 @@ extern gg_parse, gg_weights_size, gg_norm_offset, gg_layer_tensors
+ %define SERVE 5
+ %define MAX_ARGS 512
+ %define MAX_CARDS 64
++%define XENO_HEAD_LIMIT (64 << 20)   ; XNF2: decoded prefix for inspect/vram-plan/run
+ section .rodata
+ commands: dq cmd_run,cmd_chat,cmd_inspect,cmd_plan,cmd_bench,cmd_serve
+ cmd_run: db 'run',0

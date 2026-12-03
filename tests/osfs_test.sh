@@ -12,11 +12,13 @@ trap 'rm -rf "$TD"' EXIT
 XP="$ROOT/osfs/libxenofs.so"
 PK="$ROOT/osfs/xenofs_pack"
 PASS=0; FAIL=0
-chk(){ if [ "$1" = "$2" ]; then PASS=$((PASS+1)); echo "  ✅ $3"; else FAIL=$((FAIL+1)); echo "  ❌ $3 (attendu=$1 obtenu=$2)"; fi }
+# CI : chaque échec devient aussi une annotation GitHub (lisible via l'API, sans le log brut)
+gha(){ [ -n "${GITHUB_ACTIONS:-}" ] && printf '::error title=%s::%s\n' "$(basename "$0")" "$(printf '%s' "$*" | head -c 900 | sed 's/%/%25/g' | tr '\n' ' ')"; return 0; }
+chk(){ if [ "$1" = "$2" ]; then PASS=$((PASS+1)); echo "  ✅ $3"; else FAIL=$((FAIL+1)); echo "  ❌ $3 (attendu=$1 obtenu=$2)"; gha "$3 (attendu=$1 obtenu=$2)"; fi }
 
 echo "== build =="
-gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp -shared -fPIC osfs/libxenofs.c -o "$XP" -ldl 2>/dev/null || { echo "❌ build libxenofs.so"; exit 1; }
-gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp osfs/xenofs_pack.c -o "$PK" -lm 2>/dev/null || { echo "❌ build xenofs_pack"; exit 1; }
+gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp -shared -fPIC osfs/libxenofs.c -o "$XP" -ldl 2>"$TD/cc.err" || { echo "❌ build libxenofs.so"; cat "$TD/cc.err"; gha "build libxenofs.so: $(grep -m3 error "$TD/cc.err")"; exit 1; }
+gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp osfs/xenofs_pack.c -o "$PK" -lm 2>"$TD/cc.err" || { echo "❌ build xenofs_pack"; cat "$TD/cc.err"; gha "build xenofs_pack: $(grep -m3 error "$TD/cc.err")"; exit 1; }
 cat > "$TD/probe.c" <<'EOF'
 #include <stdio.h>
 #include <fcntl.h>
@@ -109,6 +111,47 @@ gcc -O2 -mavx2 -mbmi2 -mfma cli/xeno.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c 
 HL=$(sha256sum README.md|cut -d' ' -f1)
 "$TD/xeno" c README.md "$TD/doc.md.xeno" >/dev/null
 chk "$HL" "$(LD_PRELOAD=$XP sha256sum "$TD/doc.md"|cut -d' ' -f1)" "XN27 mono sha256"
+
+echo "== XNF2 : taille paire décalée d'un octet (régression : dernier octet perdu) =="
+python3 - "$TD/even.bin" <<'PY'
+import struct, random, sys
+r = random.Random(3); n = 2_200_000
+# BF16 réalistes précédés d'un octet : l'alignement impair est le meilleur, mais la taille est PAIRE
+ws = b''.join(struct.pack('<H', (0x3c00 + int(r.gauss(0, 40))) & 0xffff) for _ in range(n))
+open(sys.argv[1], 'wb').write(b'\x07' + ws + b'\x99')
+PY
+HE=$(sha256sum "$TD/even.bin"|cut -d' ' -f1)
+"$PK" "$TD/even.bin" "$TD/even.bin.xeno" >/dev/null && mv "$TD/even.bin" "$TD/even.orig"
+chk "$HE" "$(LD_PRELOAD=$XP sha256sum "$TD/even.bin"|cut -d' ' -f1)" "taille paire : bit-exact (dernier octet conservé)"
+# conteneur d'un ancien packer : shift=1 + (orig - shift) impair -> refusé (EIO), jamais une donnée tronquée
+python3 - "$TD/even.bin.xeno" "$TD/old.bin.xeno" <<'PY'
+import struct, sys
+d = bytearray(open(sys.argv[1], 'rb').read())
+if d[:4] == b'XNF2': d[5] = 1 - d[5]          # inverse le shift -> parité (orig - shift) invalide
+else:                                         # XN2G : fabrique un entête XNF2 incohérent minimal
+    d = bytearray(b'XNF2' + bytes([2, 1, 0, 0]) + struct.pack('<QQ', 65536, 2) + bytes(64))
+open(sys.argv[2], 'wb').write(d)
+PY
+LD_PRELOAD=$XP cat "$TD/old.bin" >/dev/null 2>"$TD/old.err"; RC=$?
+chk "1:EIO" "$RC:$(grep -o 'Input/output error' "$TD/old.err" | head -1 | sed 's/Input\/output error/EIO/')" "XNF2 (orig-shift) impair -> EIO"
+
+echo "== sondes d'API (Rust std / uutils coreutils) =="
+cat > "$TD/statx_probe.c" <<'EOF'
+// Rust std détecte statx par statx(0, NULL, 0, STATX_ALL, NULL) et attend EFAULT (pas un crash)
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <errno.h>
+#include <stdio.h>
+#include <sys/stat.h>
+int main(void) {
+    int r = statx(0, NULL, 0, STATX_ALL, NULL); int e = errno;
+    struct statx sx; int r2 = statx(0, "", AT_EMPTY_PATH, STATX_SIZE, &sx);   // stdin, chemin vide
+    printf("%d:%s:%d\n", r, e == EFAULT ? "EFAULT" : "autre", r2);
+    return 0;
+}
+EOF
+gcc -O2 "$TD/statx_probe.c" -o "$TD/statx_probe" 2>/dev/null
+chk "-1:EFAULT:0" "$(LD_PRELOAD=$XP "$TD/statx_probe" < /dev/null)" "statx(0, NULL) -> EFAULT ; statx(fd, \"\", AT_EMPTY_PATH) ok"
 
 echo "== passthrough écriture =="
 LD_PRELOAD=$XP bash -c "echo probe > $TD/w.txt && cat $TD/w.txt" | grep -q probe && chk ok ok "O_CREAT/écriture intactes" || chk ok ko "O_CREAT/écriture intactes"

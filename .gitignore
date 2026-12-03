@@ -12,3 +12,4 @@ usecases/part3/*.glb
 usecases/part3/*.f32
 usecases/part3/*.idx
 usecases/part3/_*.raw
+usecases/part3/*.bcj

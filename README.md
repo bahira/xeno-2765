@@ -90,10 +90,17 @@ from the same 2C/4T i7 rig as the rest of this README, so they are lower than on
 | `xeno_heightmap` | 512² int32 terrain | **22.21 %** vs gzip 41.36 % | 2D MED + tANS-11 |
 | `xeno_3dgs` | 1M splats BF16 (32 MiB) | **75.11 %** vs gzip 79.46 % | v7, enc 0.20 / dec 1.13 GB/s |
 | `xeno_ar_bounds` | RoPE KV + Firewall residual | i.i.d. bound **65.91 %** vs AR(2) 56.28 %; median residual AR(2) 1.093e-2 → AR(4) 2.546e-4 | checks the "AR beats the i.i.d. bound" claims (paper: 64.12 %, 5.12e-4) |
+| `xeno_bcj` | x86 E8/E9 rel32 → abs32 | bijective, roundtrip OK | pre-filter for LZ, not a compressor |
 
 `xeno_gltf_anim` needs a real asset: download e.g. `CesiumMan.glb` from the Khronos
 glTF-Sample-Models repo, then `python extract_gltf_anim.py CesiumMan.glb CesiumMan.anim.f32`
 and run `xeno_gltf_anim CesiumMan.anim.f32 CesiumMan.anim.idx`.
+
+`xeno_bcj` is a bijective x86 filter (roundtrip `memcmp=OK` on `bin/xeno.exe`, `core/xeno_core.dll`,
+`osfs/win/xenofs.dll`). It is a pre-filter, so its gain shows only on the following LZ stage and is
+corpus-dependent: on these small Windows PE files zlib -9 moves by −0.25 % to +0.15 % and lzma by
++0.05 % to +0.78 % (i.e. mostly neutral, sometimes worse); on a 1.24 MiB Linux `gcc-12` ELF it was
+lzma 31.29 % → BCJ+lzma 30.74 %. Use it on large ELF/machine-code streams, not blindly.
 
 ## Layout
 

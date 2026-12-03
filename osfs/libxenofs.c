@@ -49,6 +49,7 @@ extern void __chk_fail(void) __attribute__((noreturn));
 #include <sys/stat.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <sys/sendfile.h>
 #ifdef __linux__
 #include <linux/stat.h>
 #include <linux/falloc.h>
@@ -202,6 +203,10 @@ static int (*real_stat)(const char *, struct stat *) = NULL;
 static int (*real_stat64)(const char *, struct stat64 *) = NULL;
 static int (*real_fstatat)(int, const char *, struct stat *, int) = NULL;
 static int (*real_statx)(int, const char *, int, unsigned int, struct statx *) = NULL;
+static ssize_t (*real_splice)(int, loff_t *, int, loff_t *, size_t, unsigned int) = NULL;
+static ssize_t (*real_sendfile)(int, int, off_t *, size_t) = NULL;
+static ssize_t (*real_sendfile64)(int, int, off64_t *, size_t) = NULL;
+static ssize_t (*real_copy_file_range)(int, off64_t *, int, off64_t *, size_t, unsigned int) = NULL;
 
 #define HOOK(f) if(!real_##f) real_##f = dlsym(RTLD_NEXT, #f);
 static void init_hooks(void) {
@@ -209,6 +214,7 @@ static void init_hooks(void) {
     HOOK(read) HOOK(pread64) HOOK(fdopen) HOOK(close) HOOK(mmap) HOOK(mmap64) HOOK(munmap)
     HOOK(dup) HOOK(dup2) HOOK(dup3) HOOK(fcntl)
     HOOK(stat) HOOK(stat64) HOOK(fstatat) HOOK(statx)
+    HOOK(splice) HOOK(sendfile) HOOK(sendfile64) HOOK(copy_file_range)
 }
 
 static uint64_t lazy_min(void) {
@@ -481,6 +487,7 @@ static uint8_t *slurp_xeno(const char *xpath, size_t *xsz) {
 }
 // lit seulement la taille virtuelle (pour stat)
 static uint64_t xeno_orig_size(const char *path) {
+    if (!path || !path[0]) return 0;       // statx(fd, NULL|"") : sonde Rust std / AT_EMPTY_PATH
     size_t plen = strlen(path);
     if (plen >= 5 && !strcmp(path + plen - 5, ".xeno")) return 0;
     char xpath[1024]; snprintf(xpath, sizeof xpath, "%s.xeno", path);
@@ -501,8 +508,9 @@ static uint64_t xeno_orig_size(const char *path) {
 // crée l'entrée + memfd (lazy : sans décodage ; eager : décodage complet). retourne fd memfd ou -1
 static void install_fault_handler(void);
 static int open_xeno(const char *path) {
+    if (!path || !path[0]) return -1;
     size_t plen = strlen(path);
-    if (!path || plen > 900 || (plen >= 5 && !strcmp(path + plen - 5, ".xeno"))) return -1;
+    if (plen > 900 || (plen >= 5 && !strcmp(path + plen - 5, ".xeno"))) return -1;
     char xpath[1024]; snprintf(xpath, sizeof xpath, "%s.xeno", path);
     size_t xsz; uint8_t *xbuf = slurp_xeno(xpath, &xsz);
     if (!xbuf) return -1;
@@ -757,6 +765,56 @@ ssize_t pread64(int fd, void *buf, size_t n, off_t off) {
     return lazy_pread(e, fd, buf, n, (uint64_t)off);
 }
 ssize_t pread(int fd, void *buf, size_t n, off_t off) { return pread64(fd, buf, n, off); }
+// Copies côté noyau depuis un fd lazy (uutils cat -> splice, GNU cat -> copy_file_range,
+// serveurs -> sendfile) : le noyau lirait directement les trous non décodés du memfd.
+// Émulation : décodage par lazy_pread puis write/pwrite vers la destination.
+// poff == NULL : position courante de fd_in (avancée) ; sinon *poff (fd_in non modifié).
+static ssize_t lazy_copy_out(entry_t *e, int fd_in, int64_t *poff, int fd_out, int64_t *poff_out, size_t len) {
+    int64_t cur = poff ? *poff : (int64_t)syscall(__NR_lseek, fd_in, 0, SEEK_CUR);
+    if (cur < 0) { errno = EINVAL; return -1; }
+    if ((uint64_t)cur >= e->orig || len == 0) return 0;
+    size_t n = len < (1u << 20) ? len : (1u << 20);
+    if (n > e->orig - (uint64_t)cur) n = (size_t)(e->orig - (uint64_t)cur);
+    char *buf = malloc(n);
+    if (!buf) { errno = ENOMEM; return -1; }
+    ssize_t r = lazy_pread(e, fd_in, buf, n, (uint64_t)cur);
+    if (r <= 0) { int se = errno; free(buf); errno = se; return r; }
+    size_t done = 0;
+    while (done < (size_t)r) {
+        ssize_t w = poff_out ? pwrite(fd_out, buf + done, (size_t)r - done, (off_t)(*poff_out + (int64_t)done))
+                             : write(fd_out, buf + done, (size_t)r - done);
+        if (w < 0) { if (errno == EINTR) continue; if (done == 0) { int se = errno; free(buf); errno = se; return -1; } break; }
+        done += (size_t)w;
+    }
+    free(buf);
+    if (poff) *poff = cur + (int64_t)done; else syscall(__NR_lseek, fd_in, (off_t)(cur + (int64_t)done), SEEK_SET);
+    if (poff_out) *poff_out += (int64_t)done;
+    return (ssize_t)done;
+}
+ssize_t splice(int fd_in, loff_t *off_in, int fd_out, loff_t *off_out, size_t len, unsigned int flags) {
+    init_hooks();
+    entry_t *e = tab_find(fd_in);
+    if (e && e->lazy) return lazy_copy_out(e, fd_in, (int64_t *)off_in, fd_out, (int64_t *)off_out, len);
+    if (!real_splice) return syscall(__NR_splice, fd_in, off_in, fd_out, off_out, len, flags);
+    return real_splice(fd_in, off_in, fd_out, off_out, len, flags);
+}
+ssize_t copy_file_range(int fd_in, off64_t *off_in, int fd_out, off64_t *off_out, size_t len, unsigned int flags) {
+    init_hooks();
+    entry_t *e = tab_find(fd_in);
+    if (e && e->lazy) return lazy_copy_out(e, fd_in, (int64_t *)off_in, fd_out, (int64_t *)off_out, len);
+    if (!real_copy_file_range) return syscall(__NR_copy_file_range, fd_in, off_in, fd_out, off_out, len, flags);
+    return real_copy_file_range(fd_in, off_in, fd_out, off_out, len, flags);
+}
+ssize_t sendfile64(int out_fd, int in_fd, off64_t *offset, size_t count) {
+    init_hooks();
+    entry_t *e = tab_find(in_fd);
+    if (e && e->lazy) return lazy_copy_out(e, in_fd, (int64_t *)offset, out_fd, NULL, count);
+    if (!real_sendfile64) return syscall(__NR_sendfile, out_fd, in_fd, offset, count);
+    return real_sendfile64(out_fd, in_fd, offset, count);
+}
+ssize_t sendfile(int out_fd, int in_fd, off_t *offset, size_t count) {
+    return sendfile64(out_fd, in_fd, (off64_t *)offset, count);
+}
 // variantes fortify (_FORTIFY_SOURCE) : python3 et plusieurs binaires modernes les utilisent
 ssize_t __pread64_chk(int fd, void *buf, size_t n, off_t off, size_t buflen) {
     if (n > buflen) __chk_fail();

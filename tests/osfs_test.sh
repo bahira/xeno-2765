@@ -135,6 +135,24 @@ PY
 LD_PRELOAD=$XP cat "$TD/old.bin" >/dev/null 2>"$TD/old.err"; RC=$?
 chk "1:EIO" "$RC:$(grep -o 'Input/output error' "$TD/old.err" | head -1 | sed 's/Input\/output error/EIO/')" "XNF2 (orig-shift) impair -> EIO"
 
+echo "== sondes d'API (Rust std / uutils coreutils) =="
+cat > "$TD/statx_probe.c" <<'EOF'
+// Rust std détecte statx par statx(0, NULL, 0, STATX_ALL, NULL) et attend EFAULT (pas un crash)
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <errno.h>
+#include <stdio.h>
+#include <sys/stat.h>
+int main(void) {
+    int r = statx(0, NULL, 0, STATX_ALL, NULL); int e = errno;
+    struct statx sx; int r2 = statx(0, "", AT_EMPTY_PATH, STATX_SIZE, &sx);   // stdin, chemin vide
+    printf("%d:%s:%d\n", r, e == EFAULT ? "EFAULT" : "autre", r2);
+    return 0;
+}
+EOF
+gcc -O2 "$TD/statx_probe.c" -o "$TD/statx_probe" 2>/dev/null
+chk "-1:EFAULT:0" "$(LD_PRELOAD=$XP "$TD/statx_probe" < /dev/null)" "statx(0, NULL) -> EFAULT ; statx(fd, \"\", AT_EMPTY_PATH) ok"
+
 echo "== passthrough écriture =="
 LD_PRELOAD=$XP bash -c "echo probe > $TD/w.txt && cat $TD/w.txt" | grep -q probe && chk ok ok "O_CREAT/écriture intactes" || chk ok ko "O_CREAT/écriture intactes"
 

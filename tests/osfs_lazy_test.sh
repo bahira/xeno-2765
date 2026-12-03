@@ -54,12 +54,45 @@ int main(int c, char **v) {
 }
 EOF
 gcc -O2 -I tests "$TD/stdio_getc.c" -o "$TD/stdio_getc" || { echo "❌ build stdio_getc"; exit 1; }
+cat > "$TD/kcopy.c" <<'EOF'
+// copies côté noyau depuis le fichier : splice (uutils cat), copy_file_range (GNU cat), sendfile
+// mode s|c|f : splice->pipe | copy_file_range->fichier | sendfile avec offset explicite
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/sendfile.h>
+#include "sha256mini.h"
+int main(int c, char **v) {
+    (void)c; int in = open(v[1], O_RDONLY); if (in < 0) { perror("open"); return 1; }
+    char m = v[2][0]; sha256_ctx h; sha256_init(&h); static uint8_t b[1 << 16]; ssize_t r;
+    if (m == 's') {                       // splice fd -> pipe, puis lecture du pipe
+        int p[2]; if (pipe(p)) return 2;
+        while ((r = splice(in, NULL, p[1], NULL, 1 << 16, 0)) > 0)
+            for (ssize_t got = 0; got < r; ) { ssize_t k = read(p[0], b, (size_t)(r - got)); if (k <= 0) return 3; sha256_update(&h, b, (size_t)k); got += k; }
+        if (r < 0) { perror("splice"); return 4; }
+    } else if (m == 'c' || m == 'f') {    // copy_file_range / sendfile(offset) -> fichier temporaire
+        char t[] = "/tmp/kcopyXXXXXX"; int o = mkstemp(t); unlink(t); off_t off = 0;
+        while ((r = (m == 'c') ? copy_file_range(in, NULL, o, NULL, 1 << 20, 0) : sendfile(o, in, &off, 1 << 20)) > 0) {}
+        if (r < 0) { perror("copy"); return 4; }
+        if (m == 'f' && lseek(in, 0, SEEK_CUR) != 0) return 5;   // offset explicite : position de in intacte
+        lseek(o, 0, SEEK_SET); while ((r = read(o, b, sizeof b)) > 0) sha256_update(&h, b, (size_t)r);
+    } else return 9;
+    uint8_t d[32]; char x[65]; sha256_final(&h, d); sha256_hex(d, x); puts(x); return 0;
+}
+EOF
+gcc -O2 -I tests "$TD/kcopy.c" -o "$TD/kcopy" || { echo "❌ build kcopy"; exit 1; }
 
 echo "== XN2G : lecture séquentielle par des apps tierces =="
 chk "$MT" "$(LD_PRELOAD=$XP sha256sum "$TD/m.bin" | cut -d' ' -f1)" "sha256sum (fopen -> flux fopencookie)"
 chk "$MT" "$(LD_PRELOAD=$XP cat "$TD/m.bin" | sha256sum | cut -d' ' -f1)" "cat (read)"
 chk "$MT" "$(LD_PRELOAD=$XP dd if="$TD/m.bin" bs=131072 2>/dev/null | sha256sum | cut -d' ' -f1)" "dd (dup2 + close du fd d'origine)"
 chk "$MT" "$(LD_PRELOAD=$XP "$TD/stdio_getc" "$TD/m.bin")" "stdio octet par octet (getc + fseek/ftell)"
+chk "$MT" "$(LD_PRELOAD=$XP "$TD/kcopy" "$TD/m.bin" s)" "splice -> pipe (uutils cat)"
+chk "$MT" "$(LD_PRELOAD=$XP "$TD/kcopy" "$TD/m.bin" c)" "copy_file_range -> fichier (GNU cat récent)"
+chk "$MT" "$(LD_PRELOAD=$XP "$TD/kcopy" "$TD/m.bin" f)" "sendfile (offset explicite, position intacte)"
 if [ "${BIG:-0}" = 1 ]; then echo "  ⏭  eager (XENO_OS_LAZY=0) non testé en BIG : matérialiser > RAM est impossible par construction"
 else chk "$MT" "$(XENO_OS_LAZY=0 LD_PRELOAD=$XP sha256sum "$TD/m.bin" | cut -d' ' -f1)" "eager (XENO_OS_LAZY=0) identique"; fi
 

@@ -28,10 +28,13 @@ jobs:
       - name: XENO-OS v2 (LD_PRELOAD VFS bit-exact, tous conteneurs)
         run: bash tests/osfs_test.sh
       - name: XENO-OS v2 rejoué en mode LAZY forcé (budget 1 Mio -> évictions permanentes)
+        if: success() || failure()
         run: XENO_OS_LAZY_MIN=0 XENO_OS_LAZY_WINDOW_MB=1 bash tests/osfs_test.sh
       - name: XENO-OS v3 LAZY (read/mmap/stdio, mémoire bornée, EIO/SIGBUS sur corruption)
+        if: success() || failure()
         run: bash tests/osfs_lazy_test.sh
       - name: Décodeur v7 assembleur (bit-exact vs C intrinsics)
+        if: success() || failure()
         run: |
           gcc -O2 -mavx2 -c osfs/asm/xeno_v7_dec_blk_asm.S -o /tmp/xeno_v7_asm.o
           gcc -O2 -mavx2 -mbmi2 osfs/asm/test_v7_dec.c /tmp/xeno_v7_asm.o -o /tmp/test_v7_dec -lm

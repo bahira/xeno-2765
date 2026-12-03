@@ -21,7 +21,9 @@ trap 'rm -rf "$TD"' EXIT
 XP="$ROOT/osfs/libxenofs.so"
 GP="$TD/genpack"
 PASS=0; FAIL=0
-chk(){ if [ "$1" = "$2" ]; then PASS=$((PASS+1)); echo "  ✅ $3"; else FAIL=$((FAIL+1)); echo "  ❌ $3 (attendu=$1 obtenu=$2)"; fi }
+# CI : chaque échec devient aussi une annotation GitHub (lisible via l'API, sans le log brut)
+gha(){ [ -n "${GITHUB_ACTIONS:-}" ] && printf '::error title=%s::%s\n' "$(basename "$0")" "$(printf '%s' "$*" | head -c 900 | sed 's/%/%25/g' | tr '\n' ' ')"; return 0; }
+chk(){ if [ "$1" = "$2" ]; then PASS=$((PASS+1)); echo "  ✅ $3"; else FAIL=$((FAIL+1)); echo "  ❌ $3 (attendu=$1 obtenu=$2)"; gha "$3 (attendu=$1 obtenu=$2)"; fi }
 
 if [ "${BIG:-0}" = 1 ]; then G_MIB=100; Z_MIB=4080; V_MIB=4400; else G_MIB=24; Z_MIB=104; V_MIB=64; fi
 

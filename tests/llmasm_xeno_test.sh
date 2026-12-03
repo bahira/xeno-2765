@@ -19,7 +19,9 @@ LLMASM_REV=cb3d23cc96f0e5e1274bc9c92691125b34b912f4
 FUZZ="${FUZZ:-600}"
 pass=0; fail=0
 ok()  { echo "  ✅ $1"; pass=$((pass+1)); }
-ko()  { echo "  ❌ $1"; fail=$((fail+1)); }
+# CI : chaque échec devient aussi une annotation GitHub (lisible via l'API, sans le log brut)
+gha(){ [ -n "${GITHUB_ACTIONS:-}" ] && printf '::error title=%s::%s\n' "$(basename "$0")" "$(printf '%s' "$*" | head -c 900 | sed 's/%/%25/g' | tr '\n' ' ')"; return 0; }
+ko()  { echo "  ❌ $1"; fail=$((fail+1)); gha "$1"; }
 step() { local name="$1"; shift; local log; log="$(mktemp)"
          if "$@" >"$log" 2>&1; then ok "$name — $(tail -1 "$log")"; else ko "$name"; tail -25 "$log" | sed 's/^/     /'; fi
          rm -f "$log"; }

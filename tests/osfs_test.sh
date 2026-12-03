@@ -12,11 +12,13 @@ trap 'rm -rf "$TD"' EXIT
 XP="$ROOT/osfs/libxenofs.so"
 PK="$ROOT/osfs/xenofs_pack"
 PASS=0; FAIL=0
-chk(){ if [ "$1" = "$2" ]; then PASS=$((PASS+1)); echo "  ✅ $3"; else FAIL=$((FAIL+1)); echo "  ❌ $3 (attendu=$1 obtenu=$2)"; fi }
+# CI : chaque échec devient aussi une annotation GitHub (lisible via l'API, sans le log brut)
+gha(){ [ -n "${GITHUB_ACTIONS:-}" ] && printf '::error title=%s::%s\n' "$(basename "$0")" "$(printf '%s' "$*" | head -c 900 | sed 's/%/%25/g' | tr '\n' ' ')"; return 0; }
+chk(){ if [ "$1" = "$2" ]; then PASS=$((PASS+1)); echo "  ✅ $3"; else FAIL=$((FAIL+1)); echo "  ❌ $3 (attendu=$1 obtenu=$2)"; gha "$3 (attendu=$1 obtenu=$2)"; fi }
 
 echo "== build =="
-gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp -shared -fPIC osfs/libxenofs.c -o "$XP" -ldl 2>/dev/null || { echo "❌ build libxenofs.so"; exit 1; }
-gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp osfs/xenofs_pack.c -o "$PK" -lm 2>/dev/null || { echo "❌ build xenofs_pack"; exit 1; }
+gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp -shared -fPIC osfs/libxenofs.c -o "$XP" -ldl 2>"$TD/cc.err" || { echo "❌ build libxenofs.so"; cat "$TD/cc.err"; gha "build libxenofs.so: $(grep -m3 error "$TD/cc.err")"; exit 1; }
+gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp osfs/xenofs_pack.c -o "$PK" -lm 2>"$TD/cc.err" || { echo "❌ build xenofs_pack"; cat "$TD/cc.err"; gha "build xenofs_pack: $(grep -m3 error "$TD/cc.err")"; exit 1; }
 cat > "$TD/probe.c" <<'EOF'
 #include <stdio.h>
 #include <fcntl.h>

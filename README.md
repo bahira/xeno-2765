@@ -13,7 +13,7 @@ Bit-exact everywhere. `memcmp == 0`. No asterisks.
 
 ---
 
-> **At a glance** · 24 verified frontier modules · 5 engines · every number from a runnable script · `memcmp == 0` or it is not claimed.
+> **At a glance** · 25 frontier modules (24 verified, 1 platform probe) · 5 engines · every number from a runnable script · `memcmp == 0` or it is not claimed.
 
 ## Why XENO
 
@@ -26,7 +26,7 @@ extraction, hand-written assembly where gcc gave up 1.25–1.61×).
 The contract is simple: **every single result below is verified bit-exact**. Lossless
 means lossless — reconstructed with `memcmp == 0`, not "visually identical".
 
-## Numbers (measured, not promised)
+## Numbers (this machine unless marked paper)
 
 | Domain | XENO | Reference | Verified |
 |---|---|---|---|
@@ -39,7 +39,7 @@ means lossless — reconstructed with `memcmp == 0`, not "visually identical".
 | 🛰️ Multi-sensor blackbox | **~25%** | IMU f32 + encoders + RGB + JSON, auto-routed | bit-exact ✅ |
 | 🐝 16 model variants (SWARM) | 512 → **100.8 MiB** (5.08×) | hot-swap in 0 ms @ 26.9 GB/s | bit-exact ✅ |
 | 🧬 Checkpoint deltas (Neural-Git) | step 50→51: **13.9%** (7.19×) | 10 model versions in the space of 1–3 | bit-exact ✅ |
-| ⚙️ ELF + 48 MiB `.rodata` (XENO-CC) | **−25%** size, up to **4.9×** vs `gcc -O3` | 1.62× vs hand-written AVX2 | outputs match ✅ |
+| ⚙️ ELF + 48 MiB `.rodata` (XENO-CC) | **−25%** size here · paper 4.9× vs `gcc -O3` | 1.63× vs `gcc -O3` here, 0.33× of hand AVX2 (paper 1.62×) | outputs match ✅ |
 
 Main validation rig: i7-7660U (2C/4T) Windows 11, MinGW gcc 15.2, Python 3.12.
 Second rig: 8-core Linux gcc 12.2 (paper numbers). Honest caveat: the GEMV speedups
@@ -66,7 +66,7 @@ not a fair fight. Oodle is proprietary with no public CLI, so it is not benchmar
 
 ## Part III frontier modules (`usecases/part3`)
 
-Twenty-four standalone demos sharing `usecases/part3/xeno_common.h` (its own tANS-11 engine,
+Twenty-five standalone demos sharing `usecases/part3/xeno_common.h` (its own tANS-11 engine,
 separate from `core/xeno_core.h`). Build any of them with:
 `gcc -O3 -mavx2 -mbmi2 -mfma -ffp-contract=off -fopenmp <module>.c -o <module> -lm`
 
@@ -107,7 +107,8 @@ bound, Squiggle/phase guard, Swarm-Sync delta, Attention pruning, LUT-ALU SiLU).
 `docs/XENO_WILD.md` documents those five with their honest scope, and the two
 external prototypes (Unified-4K router, self-speculative) with the measured
 numbers and caveats: the bandwidth-aware router trades 6–12 ratio points for
-speed, and self-speculative is 0.48–0.49× on CPU.
+speed, and self-speculative is 0.48–0.49× on CPU. The other external prototypes
+are stored under `usecases/part3/external/` and indexed in its README.
 
 `xeno_tristream` splits each BF16 weight into three 4-bit planes of a 12-bit code
 (sign+exp bits, exp bit+mantissa, mantissa low) and runs a fused GEMV per tier.
@@ -121,6 +122,16 @@ activations through XENO-SIMD v7 (75.1 % each), float32 signals through Mode 5
 (65.0 %), JSON logs through Mode 4 (2.9 %), for 54.52 % total against zlib -1 at
 61.82 %. A dual-plane (v6-style) path for the ReLU/sign plane would go lower; v7
 stores the sign+mantissa plane raw by design.
+
+`xeno_gltf_anim` needs a real asset: download e.g. `CesiumMan.glb` from the Khronos
+glTF-Sample-Models repo, then `python extract_gltf_anim.py CesiumMan.glb CesiumMan.anim.f32`
+and run `xeno_gltf_anim CesiumMan.anim.f32 CesiumMan.anim.idx`.
+
+`xeno_bcj` is a bijective x86 filter (roundtrip `memcmp=OK` on `bin/xeno.exe`, `core/xeno_core.dll`,
+`osfs/win/xenofs.dll`). It is a pre-filter, so its gain shows only on the following LZ stage and is
+corpus-dependent: on these small Windows PE files zlib -9 moves by −0.25 % to +0.15 % and lzma by
++0.05 % to +0.78 % (i.e. mostly neutral, sometimes worse); on a 1.24 MiB Linux `gcc-12` ELF it was
+lzma 31.29 % → BCJ+lzma 30.74 %. Use it on large ELF/machine-code streams, not blindly.
 
 ## XENO-CC (`xenocc/`)
 
@@ -149,16 +160,6 @@ while here XENO-CC is 1.63× vs `gcc -O3` but 0.33× of hand AVX2. On 2 cores th
 saved bandwidth no longer pays for the vpshufb decode; the checksums agree across
 the three variants.
 
-`xeno_gltf_anim` needs a real asset: download e.g. `CesiumMan.glb` from the Khronos
-glTF-Sample-Models repo, then `python extract_gltf_anim.py CesiumMan.glb CesiumMan.anim.f32`
-and run `xeno_gltf_anim CesiumMan.anim.f32 CesiumMan.anim.idx`.
-
-`xeno_bcj` is a bijective x86 filter (roundtrip `memcmp=OK` on `bin/xeno.exe`, `core/xeno_core.dll`,
-`osfs/win/xenofs.dll`). It is a pre-filter, so its gain shows only on the following LZ stage and is
-corpus-dependent: on these small Windows PE files zlib -9 moves by −0.25 % to +0.15 % and lzma by
-+0.05 % to +0.78 % (i.e. mostly neutral, sometimes worse); on a 1.24 MiB Linux `gcc-12` ELF it was
-lzma 31.29 % → BCJ+lzma 30.74 %. Use it on large ELF/machine-code streams, not blindly.
-
 ## Documentation
 
 | Doc | Read it for |
@@ -182,8 +183,8 @@ cli/       xeno.c → bin/xeno.exe    c · d · t (roundtrip proof) · b (bench 
            xeno_cli.c → bin/xeno_cli.exe  .xeno v1 container: FNV-1a-64, auto/elf/bf16/fp32
 miniz/     vendored miniz 2.x split (deflate baseline for `b`, MIT)
 usecases/  the receipts — one reproducible benchmark per domain, all memcmp == 0
-           part3/external/  reference sources not built here (see its README)
-                           features/  one documented file per prototype, for rework
+           part3/external/   reference sources not built here (see its README)
+             features/       one documented file per prototype, for rework
 docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
 osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it

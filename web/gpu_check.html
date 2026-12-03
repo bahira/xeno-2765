@@ -1,0 +1,107 @@
+<!doctype html>
+<html><meta charset="utf-8"><title>XENO WGSL check</title>
+<body><pre id=out>running...</pre>
+<script type="module">
+import { decodeXV7, BLK } from './xeno_decode.js';
+const log = (...a) => { document.getElementById('out').textContent += '\n' + a.join(' '); console.log(...a); };
+
+const resp = await fetch('./fixture.xv7');
+const buf = await resp.arrayBuffer();
+
+// --- reference: JS scalar T2 ---
+const js = decodeXV7(buf, 'T2');
+const nWords = js.length >> 1;
+
+if (!navigator.gpu) { log('NO_WEBGPU'); throw new Error('no webgpu'); }
+const adapter = await navigator.gpu.requestAdapter();
+const dev = await adapter.requestDevice();
+log('adapter', adapter.info?.vendor || 'ok', 'device ok');
+
+// strip 20-byte container header -> src words
+const body = new Uint8Array(buf, 20);
+const nBlocks = new DataView(buf).getUint32(16, true);
+// pad to a u32 multiple: block bytes are not 4-aligned (e.g. 65631), the tail record must survive
+const srcWords = Math.ceil(body.byteLength / 4);
+const src = new Uint32Array(srcWords);
+new Uint8Array(src.buffer).set(body);
+const dst = new Uint32Array(nBlocks * 8192);
+const excVal = new Uint32Array(nBlocks * 16384);
+const hasExc = new Uint32Array(nBlocks * 16384);
+
+const srcBuf = dev.createBuffer({ size: src.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+const dstBuf = dev.createBuffer({ size: dst.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+const excBuf = dev.createBuffer({ size: excVal.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+const hasBuf = dev.createBuffer({ size: hasExc.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+const cfgBuf = dev.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+dev.queue.writeBuffer(srcBuf, 0, src);
+dev.queue.writeBuffer(cfgBuf, 0, new Uint32Array([nBlocks, 0, 0, 0]));
+
+const wgsl = await (await fetch('./xeno.wgsl?v=' + Date.now())).text();
+const module_ = dev.createShaderModule({ code: wgsl });
+const common = [
+  { binding: 0, resource: { buffer: srcBuf } }, { binding: 1, resource: { buffer: dstBuf } },
+  { binding: 2, resource: { buffer: excBuf } }, { binding: 3, resource: { buffer: hasBuf } },
+  { binding: 4, resource: { buffer: cfgBuf } }];
+const bgl = dev.createBindGroupLayout({ entries: [
+  { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+  { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+  { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+  { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+  { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } }] });
+const mkPipe = ep => dev.createComputePipeline({ layout: dev.createPipelineLayout({ bindGroupLayouts: [bgl] }), compute: { module: module_, entryPoint: ep } });
+const pipeA = mkPipe('decodeMain');
+const pipeB = mkPipe('excScatter');
+const pipeC = mkPipe('excMerge');
+const bg = () => dev.createBindGroup({ layout: bgl, entries: common });
+
+const enc = dev.createCommandEncoder();
+const pass = enc.beginComputePass();
+pass.setPipeline(pipeA); pass.setBindGroup(0, bg(pipeA)); pass.dispatchWorkgroups(nBlocks * 32);
+pass.setPipeline(pipeB); pass.setBindGroup(0, bg(pipeB)); pass.dispatchWorkgroups(nBlocks * 32);
+pass.setPipeline(pipeC); pass.setBindGroup(0, bg(pipeC)); pass.dispatchWorkgroups(nBlocks * 32);
+pass.end();
+const readBuf = dev.createBuffer({ size: dst.byteLength, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+const readHas = dev.createBuffer({ size: hasExc.byteLength, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+const readExc = dev.createBuffer({ size: excVal.byteLength, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+enc.copyBufferToBuffer(dstBuf, 0, readBuf, 0, dst.byteLength);
+enc.copyBufferToBuffer(hasBuf, 0, readHas, 0, hasExc.byteLength);
+enc.copyBufferToBuffer(excBuf, 0, readExc, 0, excVal.byteLength);
+const t0 = performance.now();
+dev.queue.submit([enc.finish()]);
+await readBuf.mapAsync(GPUMapMode.READ);
+const gpuWords = new Uint32Array(readBuf.getMappedRange().slice(0));
+await readHas.mapAsync(GPUMapMode.READ);
+const hasExcRead = new Uint32Array(readHas.getMappedRange().slice(0));
+await readExc.mapAsync(GPUMapMode.READ);
+const excValRead = new Uint32Array(readExc.getMappedRange().slice(0));
+const dt = performance.now() - t0;
+
+// compare: GPU words -> f32 pairs vs JS f32
+let mism = 0, first = -1;
+const jsBits = new Uint32Array(js.buffer, 0, js.length & ~1);
+const jsWords = new Uint32Array(nWords);
+for (let i = 0; i < nWords; i++) { // pack f32 pair -> bf16 pair (truncate? no: our values ARE bf16-exact, hi 16 bits zero... they're full f32) 
+  jsWords[i] = (jsBits[2 * i] >>> 16) | ((jsBits[2 * i + 1] >>> 16) << 16);
+}
+for (let i = 0; i < nWords; i++) if (gpuWords[i] !== jsWords[i]) {
+  if (mism < 3) {
+    console.log('mism w', i, gpuWords[i].toString(16), jsWords[i].toString(16));
+    const block = (i / 8192) | 0, inBlk = i % 8192, e0 = inBlk * 2, elemBase = block * 16384;
+    const base = nBlocks * 8 + src[2 * block] + src[2 * block + 1] * 65536 * 65536;
+    const u8 = a => (src[a >> 2] >> ((a & 3) * 8)) & 255;
+    const nExc = u8(base + 16) | (u8(base + 17) << 8) | (u8(base + 18) << 16) | (u8(base + 19) << 24);
+    const eBase = base + (u8(base + 20) | (u8(base + 21) << 8) | (u8(base + 22) << 16) | (u8(base + 23) << 24));
+    const found = [];
+    for (let k = 0; k < nExc; k++) {
+      const a = eBase + k * 3, idx = u8(a) | (u8(a + 1) << 8);
+      if (idx === e0 || idx === e0 + 1) found.push([k, idx, u8(a + 2)]);
+    }
+    console.log('  block', block, 'e0', e0, 'nExc', nExc, 'records for e0/e1:', JSON.stringify(found),
+      'gpu hasExc', hasExcRead[elemBase + e0], hasExcRead[elemBase + e0 + 1],
+      'gpu excVal', excValRead[elemBase + e0]?.toString(16), excValRead[elemBase + e0 + 1]?.toString(16));
+  }
+  mism++; if (first < 0) first = i;
+}
+log(`words=${nWords} mism=${mism} wall=${dt.toFixed(1)}ms (${((nWords * 4) / 1e6 / (dt / 1000)).toFixed(2)} MB/s incl overhead)`);
+log(mism === 0 ? 'GPU_PASS bit-exact vs JS T2' : `GPU_FAIL first=${first}`);
+</script></body></html>

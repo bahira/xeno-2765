@@ -169,7 +169,7 @@ the three variants.
 | [`docs/XENO_OS_llm_asm.md`](docs/XENO_OS_llm_asm.md) | the llm.asm loader math (×1.33 disk/page-cache, honestly) |
 | [`integrations/llm.asm/`](integrations/llm.asm/README.md) | llm.asm 00-engine patch: XNF2 unwrap (NASM), BF16 GGUF loader, CLI inspect/vram-plan |
 | [`docs/XENO_OS_lazy.md`](docs/XENO_OS_lazy.md) | Linux lazy VFS: models larger than RAM, bounded residency, EIO/SIGBUS on corruption |
-| [`docs/XENO_CERTIFIED.md`](docs/XENO_CERTIFIED.md) | certified mantissa-plane decoding (25.9% of planes on Digits, 0 mismatches) and libm-free unitary RoPE rotation |
+| [`docs/XENO_CERTIFIED.md`](docs/XENO_CERTIFIED.md) | certified mantissa-plane decoding (25.9% of planes on Digits, per-weight exceptions 12.3%, 0 mismatches), real Qwen lm_head envelope sampling, and libm-free unitary RoPE rotation (C + NASM) |
 | [`usecases/part3/external/README.md`](usecases/part3/external/README.md) | external reference sources from the Linux run, the per-feature split in `features/`, and what reproduces on this machine |
 
 ## Layout

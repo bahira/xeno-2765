@@ -77,6 +77,46 @@ class Layer:
         viol[a] = False
         return a, slack, viol
 
+    def solve_exc(self, x):
+        """Per-weight exceptions: keep planes, but decode single weights to full precision.
+
+        The v7 container already stores a per-block exception list, so raising one
+        weight costs (TIERS - tier) bits instead of a whole plane (d bits). Greedy:
+        on the worst failing pair, decode the weight that removes the most error.
+        Returns (equivalent planes, exception count, decision).
+        """
+        dense = self.dense(x)
+        ax = np.abs(x)
+        d = ax.size
+        tiers = np.zeros(self.K, int)
+        exc = np.zeros((self.K, d), bool)
+        for _ in range(4 * self.K * d):
+            Wc = np.where(exc, self.Wf, self.Wt3[self.idx, tiers])
+            Ec = np.where(exc, 0.0, self.Et3[self.idx, tiers])
+            margins = Wc @ x + self.b
+            a = int(np.argmax(margins))
+            ea = Ec @ ax
+            slack = margins[a] - margins - (ea + ea[a])
+            slack[a] = np.inf
+            viol = np.where(self.idx < a, slack <= 0, slack < 0)
+            viol[a] = False
+            if not viol.any():
+                assert a == dense
+                bits = float((tiers * d).sum() + (exc.sum(1) * (TIERS - tiers)).sum())
+                return bits / d, int(exc.sum()), a
+            j = int(np.argmin(slack))
+            contrib = (Ec[a] + Ec[j]) * ax
+            i = int(np.argmax(contrib))
+            if contrib[i] > 0:
+                if Ec[a, i] >= Ec[j, i]:
+                    exc[a, i] = True
+                else:
+                    exc[j, i] = True
+            else:  # no error left to remove: raise planes
+                for c in (a, j):
+                    tiers[c] = min(tiers[c] + 1, TIERS)
+        raise RuntimeError("solve_exc did not converge")
+
     def solve(self, x, strategy):
         dense = self.dense(x)
         ax = np.abs(x)
@@ -146,6 +186,15 @@ def run(name, X, W, b, strategies=("uniform", "all", "pair", "pairgreedy", "smar
         print(f"{s:8s} mantissa planes {np.mean(planes):6.2f} / {full}  "
               f"({100*np.mean(planes)/full:5.1f}% of full)  mismatches {mism}  "
               f"mean tier/class {tier_mean.sum()/len(X)/L.K:.2f}")
+    planes, excs, mism = [], [], 0
+    for i, x in enumerate(X):
+        p, e, a = L.solve_exc(x)
+        planes.append(p)
+        excs.append(e)
+        mism += int(a != dense[i])
+    print(f"{'exc':8s} mantissa planes {np.mean(planes):6.2f} / {full}  "
+          f"({100*np.mean(planes)/full:5.1f}% of full)  mismatches {mism}  "
+          f"mean exceptions {np.mean(excs):.1f}")
 
 
 def main():

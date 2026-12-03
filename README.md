@@ -93,6 +93,7 @@ from the same 2C/4T i7 rig as the rest of this README, so they are lower than on
 | `xeno_bcj` | x86 E8/E9 rel32 → abs32 | bijective, roundtrip OK | pre-filter for LZ, not a compressor |
 | `xeno_tristream` | 64 MiB BF16, 3 tiers | T0 cos 0.932 · T1 **0.999651** · T2 exact | 4/8/12-bit planes, fused GEMV |
 | `xeno_zram` | 8 MiB mixed AI+OS pages | **54.52 %** vs zlib -1 61.82 % | routes pages to v7 / Mode 5 / Mode 4 |
+| `xeno_av_check` | WAV f32/s16 + 720p RGB24 | audio f32 **58.49 %** vs lzma 85.02 %; s16 **35.54 %**; video **15.48 %** vs lzma 15.89 % | checks the audio/video synthesis sheet |
 
 `xeno_tristream` splits each BF16 weight into three 4-bit planes of a 12-bit code
 (sign+exp bits, exp bit+mantissa, mantissa low) and runs a fused GEMV per tier.

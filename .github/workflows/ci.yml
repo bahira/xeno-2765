@@ -68,3 +68,28 @@ jobs:
           ./xeno.exe t README.md
           head -c 2000000 /dev/urandom > rnd.bin && ./xeno.exe t rnd.bin && ./xeno.exe b rnd.bin
           ./xeno.exe c README.md && ./xeno.exe d README.md.xn27 rt.md && cmp README.md rt.md
+
+  debug-osfs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: diag
+        run: |
+          set +e
+          note(){ printf '::error title=%s::%s\n' "$1" "$(printf '%s' "$2" | head -c 3500 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"; }
+          sudo apt-get install -y -qq gdb strace >/dev/null 2>&1
+          gcc -g -O1 -mavx2 -mbmi2 -mfma -fopenmp -shared -fPIC osfs/libxenofs.c -o /tmp/x.so -ldl
+          gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp osfs/xenofs_pack.c -o /tmp/pk -lm
+          head -c 2097152 /dev/urandom > /tmp/r.bin; sha256sum /tmp/r.bin; /tmp/pk /tmp/r.bin /tmp/r.bin.xeno; rm /tmp/r.bin
+          note env "$(sha256sum --version | head -1); $(ldd --version | head -1); $(ldd $(which sha256sum)); $(ldd $(which cat))"
+          for c in "sha256sum /tmp/r.bin" "cat /tmp/r.bin" "md5sum /tmp/r.bin" "wc -c /tmp/r.bin" "head -c 10 /tmp/r.bin" "python3 -c import\ hashlib;print(hashlib.sha256(open('/tmp/r.bin','rb').read()).hexdigest())"; do
+            out=$(LD_PRELOAD=/tmp/x.so bash -c "$c" 2>/tmp/err | sha256sum | cut -c1-16); rc=${PIPESTATUS[0]}
+            note "cmd" "$c => rc=$rc out-sha=$out stderr=$(head -c 400 /tmp/err)"
+          done
+          LD_PRELOAD=/tmp/x.so strace -f -o /tmp/tr sha256sum /tmp/r.bin >/dev/null 2>&1
+          note strace-sha256sum "$(grep -vE 'mprotect|brk|arch_prctl|set_tid|set_robust|rseq|prlimit|getrandom|futex' /tmp/tr | tail -45)"
+          LD_PRELOAD=/tmp/x.so strace -f -o /tmp/tr2 cat /tmp/r.bin >/dev/null 2>&1
+          note strace-cat "$(grep -vE 'mprotect|brk|arch_prctl|set_tid|set_robust|rseq|prlimit|getrandom|futex' /tmp/tr2 | tail -30)"
+          gdb -batch -ex 'set environment LD_PRELOAD=/tmp/x.so' -ex run -ex bt -ex 'info registers rip' -ex 'x/6i $pc' --args sha256sum /tmp/r.bin > /tmp/gdb 2>&1
+          note gdb-sha256sum "$(grep -vE '^\[|^Download|debuginfod|^$' /tmp/gdb | tail -40)"
+          exit 0

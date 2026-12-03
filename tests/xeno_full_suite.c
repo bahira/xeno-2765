@@ -399,10 +399,11 @@ static void decode_mode2_i32_ar(const uint8_t *in, size_t n_ints, int32_t *x_out
     }
 }
 
+static inline float canon_pred(float p) { return (!isfinite(p) || p == 0.0f) ? 0.0f : p; } // deterministic bits for NaN/Inf/-0.0 across loops
 static size_t encode_mode5_f32_ar(const float *x, size_t n_floats, uint8_t *out, uint8_t *work) {
     double s00=0,s01=0,s02=0,s11=0,s12=0,s22=0,r0=0,r1=0,r2=0;
     size_t fit_n=n_floats>8192?8192:n_floats;
-    for(size_t i=2;i<fit_n;i++){ double x1=x[i-1],x2=x[i-2],y=x[i]; s00+=x1*x1;s01+=x1*x2;s02+=x1;s11+=x2*x2;s12+=x2;s22+=1.0;r0+=x1*y;r1+=x2*y;r2+=y; }
+    for(size_t i=2;i<fit_n;i++){ double x1=x[i-1],x2=x[i-2],y=x[i]; if(!isfinite(x1)||!isfinite(x2)||!isfinite(y)) continue; s00+=x1*x1;s01+=x1*x2;s02+=x1;s11+=x2*x2;s12+=x2;s22+=1.0;r0+=x1*y;r1+=x2*y;r2+=y; }
     double A[3][4]={{s00+1e-9,s01,s02,r0},{s01,s11+1e-9,s12,r1},{s02,s12,s22+1e-9,r2}};
     for(int c=0;c<3;c++){int piv=c;for(int r=c+1;r<3;r++)if(fabs(A[r][c])>fabs(A[piv][c]))piv=r;for(int k=c;k<4;k++){double t=A[c][k];A[c][k]=A[piv][k];A[piv][k]=t;}for(int r=0;r<3;r++)if(r!=c){double f=A[r][c]/A[c][c];for(int k=c;k<4;k++)A[r][k]-=f*A[c][k];}}
     float a=(float)(A[0][3]/A[0][0]), b=(float)(A[1][3]/A[1][1]), c=(float)(A[2][3]/A[2][2]);
@@ -410,7 +411,7 @@ static size_t encode_mode5_f32_ar(const float *x, size_t n_floats, uint8_t *out,
     size_t res_n=n_floats-2, pad_n=(res_n+7)&~7ULL;
     uint8_t *lanes[4]={work, work+pad_n, work+2*pad_n, work+3*pad_n}, *scratch=work+4*pad_n;
     for(size_t i=2;i<n_floats;i++){
-        float pred=fmaf(a,x[i-1],fmaf(b,x[i-2],c));
+        float pred=canon_pred(fmaf(a,x[i-1],fmaf(b,x[i-2],c)));
         uint32_t zz=zigzag32((int32_t)((uint32_t)phi_f32(f32_to_u32(x[i]))-(uint32_t)phi_f32(f32_to_u32(pred))));
         size_t idx=i-2;
         lanes[0][idx]=zz&0xFF; lanes[1][idx]=(zz>>8)&0xFF; lanes[2][idx]=(zz>>16)&0xFF; lanes[3][idx]=(zz>>24)&0xFF;
@@ -428,7 +429,7 @@ static void decode_mode5_f32_ar(const uint8_t *in, size_t n_floats, float *x_out
     const uint32_t *psz=(const uint32_t*)(in+20); size_t pos=36;
     for(int p=0;p<4;p++){ tans10_decompress(in+pos,pad_n,lanes[p]); pos+=psz[p]; }
     for(size_t i=2;i<n_floats;i++){
-        float pred=fmaf(a,x_out[i-1],fmaf(b,x_out[i-2],c));
+        float pred=canon_pred(fmaf(a,x_out[i-1],fmaf(b,x_out[i-2],c)));
         size_t idx=i-2;
         uint32_t zz=(uint32_t)lanes[0][idx]|((uint32_t)lanes[1][idx]<<8)|((uint32_t)lanes[2][idx]<<16)|((uint32_t)lanes[3][idx]<<24);
         x_out[i]=u32_to_f32(inv_phi_f32((int32_t)((uint32_t)phi_f32(f32_to_u32(pred))+(uint32_t)unzigzag32(zz))));

@@ -8,3 +8,7 @@ bench/
 osfs/win/xenofs.dll
 osfs/win/xenofs.exe
 usecases/part3/*.exe
+usecases/part3/*.glb
+usecases/part3/*.f32
+usecases/part3/*.idx
+usecases/part3/_*.raw

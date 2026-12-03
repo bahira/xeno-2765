@@ -41,6 +41,7 @@ static inline uint32_t xeno_zz32(int32_t x) { return ((uint32_t)x<<1)^(uint32_t)
 static inline int32_t xeno_unzz32(uint32_t z) { return (int32_t)((z>>1)^(uint32_t)(-(int32_t)(z&1u))); }
 static inline uint16_t xeno_zz16(int16_t x) { return (uint16_t)(((uint16_t)x<<1)^(uint16_t)(x>>15)); }
 static inline int16_t xeno_unzz16(uint16_t z) { return (int16_t)((z>>1)^(uint16_t)(-(int16_t)(z&1u))); }
+static inline float xeno_canon_pred(float p) { return (!isfinite(p) || p == 0.0f) ? 0.0f : p; } // deterministic bits for NaN/Inf/-0.0
 
 // --- Shared tANS 11-bit 8-lanes Engine ---
 #define XENO_TLOG 11

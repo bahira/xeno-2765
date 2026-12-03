@@ -86,6 +86,13 @@ from the same 2C/4T i7 rig as the rest of this README, so they are lower than on
 | `xeno_gpu_cuda_simt` | 32-lane warp, CUDA + CPU ref | 72.46 % | exact ref OK |
 | `xeno_vfs_lazy` | userfaultfd / ProjFS | platform probe | Linux-only path |
 | `xeno_silicon_hls` | synthesizable tANS step | testbench OK | `II=1` model |
+| `xeno_gltf_anim` | glTF animation f32 | real CesiumMan **61.45 %** vs gzip 57.46 %; synthetic 448×3600 **24.19 %** vs gzip 91.71 % | per-channel AR(4), roundtrip OK |
+| `xeno_heightmap` | 512² int32 terrain | **22.21 %** vs gzip 41.36 % | 2D MED + tANS-11 |
+| `xeno_3dgs` | 1M splats BF16 (32 MiB) | **75.11 %** vs gzip 79.46 % | v7, enc 0.20 / dec 1.13 GB/s |
+
+`xeno_gltf_anim` needs a real asset: download e.g. `CesiumMan.glb` from the Khronos
+glTF-Sample-Models repo, then `python extract_gltf_anim.py CesiumMan.glb CesiumMan.anim.f32`
+and run `xeno_gltf_anim CesiumMan.anim.f32 CesiumMan.anim.idx`.
 
 ## Layout
 

@@ -20,6 +20,32 @@ from this repo. The verified versions of the other prototypes live in
 The four sources pass a **compile-only check** (`gcc -c`) with MinGW on the
 2C/4T Windows rig; they are not executed there.
 
+## Batch of 10 (Linux run, AVX2 / POSIX / Python ctypes)
+
+Kept as-is from the Linux 8-core run. `xeno.h` is the AVX2 v7 encoder/decoder
+header the first and third files include as `/tmp/xeno.h`.
+
+| File | Prototypes | Reported on that machine |
+|---|---|---|
+| `xeno.h` | AVX2 v7 encode/decode single-header | used by #1, #2, #8 |
+| `xeno_next_1234.c` | #1 Repo-Forge, #2 DDP-GradSync, #3 Adversarial-Voice-Shield, #4 Fractal-L1-tANS, ctypes entrypoint | #1 scalar 6.18 → AVX2 10.48 GB/s (1.69x); #2 75.05 %, 0.74x on simulated 10GbE (slower); #3 20/20 scrubbed, SNR 46.4 → 169.0 dB; #4 55.96 % → 31.34 % |
+| `xeno_next_56710.c` | #5 Bidirectional-tANS, #6 Piggyback-Telemetry, #7 KV-Semantic-Eviction, #10 Subbotin-8Way-SIMD | #5 recovery 54.4 % → 93.8 %; #6 60.53 %, SNR 151.1 dB, telemetry exact; #7 FIFO 0/10 vs ExpNorm 10/10; #10 decode 1.28x |
+| `xeno_next_89.c` | #8 Lazy-Safetensors, #9 3DGS-1M-Splat packer | #8 200/2048 pages touched, 69.2 us/fault; #9 28.00 → 20.44 MB (73.00 %), 7.75 GB/s |
+| `xeno_3dgs_webgpu.html` | WGSL Top7-3Bit 3DGS unpacker demo | shader compiled in a browser check, never run here |
+
+Checks done in this repo, with the sources left unmodified:
+
+- `xeno_next_56710.c` passes `gcc -c` with MinGW.
+- `xeno_next_1234.c` passes `gcc -c` only in a TEMP copy where the `/tmp/xeno.h`
+  include is repointed and a MinGW `aligned_alloc` shim is added.
+- `xeno_next_89.c` does **not** compile on Windows: `sys/mman.h`, `mmap`,
+  `sigaction` are POSIX-only. It is meant for Linux.
+- The HTML artifact needs a WebGPU browser; it is not run here.
+
+Honest scope: #2 is a loss on 10GbE (0.74x) and only wins on thin links or sparse
+gradients; #3's SNR gain is on a synthetic two-tone signal; #7's recall depends on
+the injected high-norm anchors; #8's per-fault latency includes OS signal cost.
+
 ## Reimplementations (written in this repo, not the originals)
 
 The original sources for these two were never made available as text. What is

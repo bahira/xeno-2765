@@ -166,6 +166,7 @@ lzma 31.29 % → BCJ+lzma 30.74 %. Use it on large ELF/machine-code streams, not
 | [`docs/XENO_WILD.md`](docs/XENO_WILD.md) | the seven "wild" prototypes: five verified here, two external, each with its honest scope |
 | [`docs/XENO_SYSTEM.md`](docs/XENO_SYSTEM.md) | CLI SHA256 round-trips, trained draft acceptance, RoPE-KV + pruning at T=32768, the Windows lazy page store, and what needs a GPU or Linux |
 | [`docs/XENO_OS_llm_asm.md`](docs/XENO_OS_llm_asm.md) | the llm.asm loader math (×1.33 disk/page-cache, honestly) |
+| [`usecases/part3/external/README.md`](usecases/part3/external/README.md) | external reference sources from the Linux run, the per-feature split in `features/`, and what reproduces on this machine |
 
 ## Layout
 
@@ -182,6 +183,7 @@ cli/       xeno.c → bin/xeno.exe    c · d · t (roundtrip proof) · b (bench 
 miniz/     vendored miniz 2.x split (deflate baseline for `b`, MIT)
 usecases/  the receipts — one reproducible benchmark per domain, all memcmp == 0
            part3/external/  reference sources not built here (see its README)
+                           features/  one documented file per prototype, for rework
 docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
 osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it

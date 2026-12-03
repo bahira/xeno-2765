@@ -1,0 +1,79 @@
+# XENO SYSTEM — system-level experiments
+
+What can be built and measured on this 2C/4T Windows machine, and what cannot.
+Implemented in `usecases/part3/xeno_system.c`; build with the usual part3 flags.
+
+## 0. CLI round-trip (verified)
+
+`bin/xeno.exe c` then `d` on real files, SHA256 before/after:
+
+```
+README.md         SHA256 OK   15,371 ->  7,542 B
+core/xeno_core.h  SHA256 OK   34,961 -> 10,047 B
+bin/xeno.exe      SHA256 OK  177,169 -> 84,414 B
+```
+
+The unified `.xeno` container with a CRC and a single Unified-4K router is not
+implemented as a new CLI: the existing `cli/xeno.c` already provides
+`c / d / t / b / i / p / u` with the `"XN27"` container. Adding a second format
+would break compatibility for no measured gain. The router is documented in
+`docs/XENO_WILD.md` (F) as a ratio/speed trade-off.
+
+## A. Draft acceptance with trained weights
+
+A softmax classifier (`D=16`, `V=32`) is trained with SGD on 32 synthetic
+prototypes, then its weights are quantized to BF16 and split into the 12-bit
+TriStream planes (T0 = sign + exponent MSBs, T1 = exponent LSB + mantissa MSBs,
+T2 = mantissa LSBs).
+
+```
+train_acc=97.7%  peak_p=0.938
+top-1 agreement vs exact: T0=68.8%  T1=100.0%  T2=100.0%
+```
+
+Reading: with genuinely peaked logits, T0 alone keeps ~69 % of the exact
+argmax, and T0+T1 is exact on this task. That is the acceptance a speculative
+decoder would see for K=1. It does **not** prove a >1.5x end-to-end speedup:
+the verify pass still costs a full exact forward, and on CPU the earlier
+prototype measured 0.48-0.49x. The model here is a one-layer classifier, not a
+Transformer, so the 100 % for T1 is optimistic for a real LLM.
+
+## B. RoPE-KV AR(2) + attention pruning at T=32768
+
+D=64, T=32768, KV in BF16 (4 MiB). AR(2) per RoPE coordinate (`c = 2cos(theta)`),
+phi + ZigZag, four byte planes, tANS-11 with one model per dimension.
+
+```
+KV ratio=73.39% (3,078,273 B)  Enc=39.5 MiB/s  memcmp=OK
+Pruned=508/512 pages (99.2%)  FalsePruned=0
+```
+
+Honest scope:
+
+- The 73.39 % is worse than the 56.28 % of `xeno_rope_kv`: the AR(2) recurrence
+  accumulates BF16 rounding over 32768 steps, and a rotation-form predictor
+  `(x cos - y sin, x sin + y cos)` would be tighter. Per-dimension models were
+  required (a single global model gave 92.88 %).
+- The pruning is measured on smooth KV with four injected outlier pages
+  (attention sinks) aligned with Q. On homogeneous KV the exponent bound pruned
+  **0/512** pages. The 99.2 % is therefore a property of outlier structure, not
+  of any KV cache. "FalsePruned=0" is measured against the threshold
+  `global_max - 0.5`, not against a bit-exact lossless guarantee.
+
+## C. LUT-ALU inside SwiGLU
+
+The SiLU activation is already measured standalone in `xeno_wild` (E):
+`vpshufb` LUT vs libm, 4.35 Gelems/s, max_bf16_err 3.83e-3. Fusing it into a
+SwiGLU FFN changes only the activation, not the GEMM, so the gain is the one
+already measured; no separate number is claimed here.
+
+## D. Not feasible on this machine
+
+- **WGSL / Triton / CUDA on a real GPU**: no WebGPU device and no NVIDIA GPU
+  here. The shader logic is checked in C (`xeno_top7_gemv_check`), not executed.
+- **Real `.safetensors` (Qwen2.5-0.5B, Llama-3.2-1B)**: no model files in the
+  repo and no network dependency in the build. The router is only exercised on
+  synthetic distributions.
+- **`userfaultfd` / XENO-VFS-Lazy**: Linux-only. `xeno_vfs_lazy` reports the
+  platform probe; the Windows equivalent is ProjFS, documented but not
+  implemented.

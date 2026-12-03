@@ -97,6 +97,7 @@ from the same 2C/4T i7 rig as the rest of this README, so they are lower than on
 | `xeno_ab_modes` | Mode 1 order, MED vs AR(5) | text H_k **68.2 → 6.0 %** (k=0→4); **AR(5) 22.26 %** vs MED 26.91 % | A/B of the sheet's variants |
 | `xeno_wild` | 5 wild prototypes | Rowhammer bound **0.0623**; Squiggle **12.57 %**; Swarm-Sync **17.85 % (5.60×)**; Attention **60/64** pages; LUT-ALU **63×** | see `docs/XENO_WILD.md` |
 | `xeno_top7_gemv_check` | WGSL Top7 GEMV logic | max\|dy\| **1.19e-7** (float), 2.21 % exceptions | mirrors `web/xeno_top7_gemv.wgsl` |
+| `xeno_system` | trained draft + RoPE-KV prune T=32768 | T0 **68.8 %** / T1 **100 %** agreement; KV **73.39 %**, **508/512** pages pruned | see `docs/XENO_SYSTEM.md` |
 
 `xeno_wild` implements five of the seven "wild" movements (Rowhammer exponent
 bound, Squiggle/phase guard, Swarm-Sync delta, Attention pruning, LUT-ALU SiLU).
@@ -168,7 +169,7 @@ core/      the engine — header-only C, zero deps
 cli/       xeno.c → bin/xeno.exe    c · d · t (roundtrip proof) · b (bench vs deflate) · i · p/u (BF16 v7)
 miniz/     vendored miniz 2.x split (deflate baseline for `b`, MIT)
 usecases/  the receipts — one reproducible benchmark per domain, all memcmp == 0
-docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD)
+docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
 osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it
            XNF2 (v7 BF16, auto-align) + XN2G (any file, chunked XN27) + statx/openat hooks

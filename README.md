@@ -181,6 +181,7 @@ cli/       xeno.c → bin/xeno.exe    c · d · t (roundtrip proof) · b (bench 
            xeno_cli.c → bin/xeno_cli.exe  .xeno v1 container: FNV-1a-64, auto/elf/bf16/fp32
 miniz/     vendored miniz 2.x split (deflate baseline for `b`, MIT)
 usecases/  the receipts — one reproducible benchmark per domain, all memcmp == 0
+           part3/external/  reference sources not built here (see its README)
 docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
 osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it

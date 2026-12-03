@@ -20,16 +20,33 @@ from this repo. The verified versions of the other prototypes live in
 The four sources pass a **compile-only check** (`gcc -c`) with MinGW on the
 2C/4T Windows rig; they are not executed there.
 
+## Reimplementations (written in this repo, not the originals)
+
+The original sources for these two were never made available as text. What is
+stored is a **reconstruction from the documented behaviour**, clearly not the
+external code and not expected to reproduce the paper numbers:
+
+| File | Reconstructs | Caveat |
+|---|---|---|
+| `reimpl/a1_a4_swiglu_lut.c` | A1/A4 trained SwiGLU + LUT-ALU SiLU + T0/T1 draft split | 2 layers instead of 6; SGD on a toy task |
+| `reimpl/unified4k_bw_aware.c` | BW-aware Unified-4K tile router | cost model only (no codec); decode-cost weights are estimates |
+
+Both run here (`gcc -O2 -ffp-contract=off ... -lm`). On this rig the A1/A4
+reimplementation gives `train_acc=100 %`, T0 `58.3 %`, T1 `100 %`; the BW-aware
+router reproduces the documented dense/Adam rows closely (73.13 % vs 73.18 %,
+78.39 % vs 78.25 %) but diverges on ReLU and Mixed, because the per-mode
+decode-cost weights are a guess.
+
 ## Still to be stored
 
 | Artifact | Status |
 |---|---|
-| A1/A4 trained SwiGLU + LUT-ALU (`xeno_a1_a4.c`) | source available in the run log; not yet added |
-| BW-aware Unified-4K (`bench_unified_bw_aware`) | in the second Linux batch; not yet extracted |
+| A1/A4 trained SwiGLU + LUT-ALU (`xeno_a1_a4.c`) | **original source unavailable**; a reimplementation is in `reimpl/` |
+| BW-aware Unified-4K (`bench_unified_bw_aware`) | **original source unavailable**; a reimplementation is in `reimpl/` |
 | A3 long-context 32K (`xeno_a3_longctx.c`) | **full source not available** (only its output and a patch were shared) |
 | Original CLI (`/tmp/xeno.c`) | superseded by `cli/xeno_cli.c` in this repo |
 
-If you have the missing sources, drop them here and update this table.
+If you have the missing originals, drop them here and update this table.
 
 ## Reported on the Linux run
 

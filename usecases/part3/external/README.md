@@ -46,6 +46,13 @@ Honest scope: #2 is a loss on 10GbE (0.74x) and only wins on thin links or spars
 gradients; #3's SNR gain is on a synthetic two-tone signal; #7's recall depends on
 the injected high-norm anchors; #8's per-fault latency includes OS signal cost.
 
+### Split per feature
+
+The same 10 prototypes are also split one-per-file under `features/`, each with
+its own `main`, minimal dependencies and a header documenting purpose, algorithm,
+reported result, honest scope, portability, build command and rework directions.
+See `features/README.md`. The original grouped files above are kept unchanged.
+
 ## Reimplementations (written in this repo, not the originals)
 
 The original sources for these two were never made available as text. What is

@@ -5,7 +5,7 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build (CLI + core demo + osfs)
         run: |
           gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp cli/xeno.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o xeno -lm -Wall
@@ -43,7 +43,7 @@ jobs:
   llm-asm:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: NASM
         run: sudo apt-get update -qq && sudo apt-get install -y -qq nasm
       - name: XENO dans llm.asm/00-engine (décodeur NASM, loader BF16/XNF2, CLI, non-régression upstream)
@@ -55,7 +55,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: msys2/setup-msys2@v2
         with:
           update: false

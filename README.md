@@ -110,6 +110,13 @@ gcc -O3 -march=native -mavx2 -fopenmp -shared -fPIC osfs/libxenofs.c -o libxenof
 LD_PRELOAD=./libxenofs.so sha256sum giant_model.bf16   # original deleted. still works.
 ```
 
+```powershell
+# Windows trick: same idea via a CreateFileW IAT hook + injected launcher (see osfs/win)
+gcc -O2 -mavx2 -mbmi2 -mfma -shared -Icore -o xenofs.dll osfs\win\xenofs_win.c -lpsapi
+gcc -O2 -o xenofs.exe osfs\win\xenofs_launcher.c
+.\xenofs.exe C:\Python310\python.exe -c "print(open('model.bin','rb').read()[:8])"  # only model.bin.xn27 on disk
+```
+
 Build everything with one line:
 `gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp <src.c> cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o <out> -lm`
 (CI runs the same with `-O2` + explicit `-mavx2 -mbmi2 -mfma` on Ubuntu and Windows/MinGW — see `.github/workflows/ci.yml`.)

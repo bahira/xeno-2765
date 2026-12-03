@@ -98,6 +98,7 @@ from the same 2C/4T i7 rig as the rest of this README, so they are lower than on
 | `xeno_av_check` | WAV f32/s16 + 720p RGB24 | audio f32 **58.49 %** vs lzma 85.02 %; s16 **35.54 %**; video **15.48 %** vs lzma 15.89 % | checks the audio/video synthesis sheet |
 | `xeno_ab_modes` | Mode 1 order, MED vs AR(5) | text H_k **68.2 → 6.0 %** (k=0→4); **AR(5) 22.26 %** vs MED 26.91 % | A/B of the sheet's variants |
 | `xeno_wild` | 5 wild prototypes | Rowhammer bound **0.0623**; Squiggle **12.57 %**; Swarm-Sync **17.85 % (5.60×)**; Attention **60/64** pages; LUT-ALU **63×** | see `docs/XENO_WILD.md` |
+| `xeno_wild2` | 7 wild prototypes | Self-Heal **10/10**; Helix **14.12 %**; MRI **32/32**; PDE **68.72 %**; BCI **12.03 %**; Split cos **0.022**; JIT **live** | see `docs/XENO_WILD.md` |
 | `xeno_top7_gemv_check` | WGSL Top7 GEMV logic | max\|dy\| **1.19e-7** (float), 2.21 % exceptions | mirrors `web/xeno_top7_gemv.wgsl` |
 | `xeno_system` | trained draft + RoPE-KV prune T=32768 | T0 **68.8 %** / T1 **100 %** agreement; KV **73.39 %**, **508/512** pages pruned | see `docs/XENO_SYSTEM.md` |
 

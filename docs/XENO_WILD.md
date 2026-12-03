@@ -158,3 +158,33 @@ bug. The external Python simulation on 16x64 reported max|dy| = 1.1e-16 with
 double accumulation and 28/1024 (2.73 %) exceptions. Real GPU timings remain
 unmeasured.
 
+## I. Second wild batch (`xeno_wild2`)
+
+Seven prototypes from the second batch, implemented and verified here:
+
+| # | Prototype | Measured here |
+|---|---|---|
+| 2 | Self-Healing BitStream (0 FEC) | **10/10 healed, 0 FP**, max err 2.98e-7 |
+| 3 | Helix-3D protein | **14.12 %** (3456/24480 B), loops **3/3**, memcmp OK |
+| 4 | Spectral-MRI | 24 KiB headers (0.15 %), backdoor **32/32**, 0 FP |
+| 6 | PDE-Shockwave | **68.72 %**, shocks **4/4**, memcmp OK |
+| 8 | BCI-Epilepsy-Guard | **12.03 %**, seizures **5/5**, memcmp OK |
+| 9 | Split-Inference | authorized cos **1.0**, server without key **0.022** |
+| 10 | JIT (Windows) | `VirtualAlloc`+`VirtualProtect`, live call **6×7=42** |
+
+Honest notes:
+
+- #10: the tANS-11 round-trip loses the two trailing NOP padding bytes for a
+  10-byte stream (they decode as 0); the 8 executable bytes are exact and the
+  code runs. A known short-stream edge case of the tANS-11 tail.
+- #9 stores the permutation and sign mask server-side and the 7-byte LUT
+  client-side; the unauthorized cosine is 0.022 on this synthetic matrix.
+- #4 flags tiles from header statistics (exception count, mean magnitude, LUT
+  shift) and is measured against injected poison, not real backdoors.
+
+Not reimplemented here (documented external): #1 Coprime-Cipher & Stego (needs a
+tANS with a parameterizable spread delta), #5 TimeTravel-Debugger (100-step
+reversible replay), #7 ZeroCopy-MoE. Their Linux numbers were 31.71 % cipher
+entropy with a wrong-key match of 21.37 %, 13.88 % replay at 445.9 MiB/s with
+NaN pinpointed at step 73, and 1.94x for Top-2 routing with a 2/2 match.
+

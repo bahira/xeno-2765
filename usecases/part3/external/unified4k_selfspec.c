@@ -10,6 +10,9 @@
 #include <math.h>
 #include <omp.h>
 #include <immintrin.h>
+#if defined(_WIN32)
+#define aligned_alloc(a, s) malloc(s)
+#endif
 
 static inline uint64_t xorshift64(uint64_t *s) {
     uint64_t x = *s; x ^= x << 13; x ^= x >> 7; x ^= x << 17; return *s = x;

@@ -20,3 +20,6 @@ xenocc/demo/W.xeno
 xenocc/demo/xeno.c
 xenocc/demo/W_xeno.h
 xenocc/demo/W_blob.c
+osfs/win/xeno_lazy_test.exe
+osfs/win/_lazy.raw
+osfs/win/_lazy.xlp

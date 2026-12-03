@@ -67,6 +67,23 @@ The SiLU activation is already measured standalone in `xeno_wild` (E):
 SwiGLU FFN changes only the activation, not the GEMM, so the gain is the one
 already measured; no separate number is claimed here.
 
+## E. Windows lazy page store (implemented)
+
+`osfs/win/xeno_lazy.c` (+ `test_xeno_lazy.c`): a `.xeno` payload split into 32 KiB
+pages, each compressed with the auto-router and decoded only when a read touches
+it. This is the user-mode half of a lazy VFS, testable without admin rights.
+
+```
+[XENO-Lazy 1048576 B, 32 KiB pages, 32 pages] container=1049144 B (100.05%)
+bad_reads=0 | pages decoded: after 64KiB zone=2, after 5000 random=32, after full=32 | full=OK
+```
+
+The 100.05 % is the test corpus (one third incompressible random bytes), not a
+ratio claim; the point is that only 2 pages were decoded while reads stayed in
+a 64 KiB zone. The ProjFS file-system layer is blocked here: no
+`projectedfslib.h` in MinGW, the feature cannot be queried without elevation,
+no ProjFS service, and no administrator rights (issue #10).
+
 ## D. Not feasible on this machine
 
 - **WGSL / Triton / CUDA on a real GPU**: no WebGPU device and no NVIDIA GPU
@@ -76,4 +93,5 @@ already measured; no separate number is claimed here.
   synthetic distributions.
 - **`userfaultfd` / XENO-VFS-Lazy**: Linux-only. `xeno_vfs_lazy` reports the
   platform probe; the Windows equivalent is ProjFS, documented but not
-  implemented.
+  implemented (issue #10), and the Linux lazy test is issue #18. The Windows
+  user-mode lazy page store above is implemented and tested.

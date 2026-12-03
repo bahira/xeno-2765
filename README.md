@@ -44,6 +44,24 @@ Second rig: 8-core Linux gcc 12.2 (paper numbers). Honest caveat: the GEMV speed
 (1.65×/1.38×) need bandwidth + cores — on 2 cores the ratios and exactness hold, the
 speedups shrink. We publish both.
 
+## Public-corpus shootout (reproducible)
+
+Same machine, public files: `xeno b <file>` for XENO vs miniz -9 (deflate),
+`npx gltfpack -cc` for Meshopt, `npx @gltf-transform/cli draco` for Draco.
+
+| Input | Raw | XENO (lossless) | deflate -9 | Draco | Meshopt |
+|---|---:|---:|---:|---:|---:|
+| tinyshakespeare.txt | 1,115,394 | **332,615** (29.8%) | 434,189 (38.9%) | – | – |
+| python310.dll | 4,445,648 | 4,155,087 (93.5%) | **1,983,603** (44.6%) | – | – |
+| Duck.glb | 120,484 | 115,972 (96.3%) | 100,261 (83.2%) | **35,176** | 44,384 |
+| DamagedHelmet.glb | 3,773,916 | 3,764,548 (99.7%) | 3,376,579 (89.5%) | **3,293,532** | 3,350,192 |
+
+Read it honestly: on text XENO is **1.31× smaller than deflate**; on dense x86 binaries
+and already-compressed glTF containers it loses badly (int32-AR mode is a poor pick
+there) though it stays bit-exact. Draco/Meshopt rows are **lossy** (quantized geometry)
+while XENO and deflate are lossless byte-stream codecs, so the .glb rows are context,
+not a fair fight. Oodle is proprietary with no public CLI, so it is not benchmarked here.
+
 ## Layout
 
 ```
@@ -92,6 +110,13 @@ assert (r == w).all()        # bit-exact, 75% the size
 # Linux trick: the OS itself reads .xeno files (see osfs/)
 gcc -O3 -march=native -mavx2 -fopenmp -shared -fPIC osfs/libxenofs.c -o libxenofs.so -ldl
 LD_PRELOAD=./libxenofs.so sha256sum giant_model.bf16   # original deleted. still works.
+```
+
+```powershell
+# Windows trick: same idea via a CreateFileW IAT hook + injected launcher (see osfs/win)
+gcc -O2 -mavx2 -mbmi2 -mfma -shared -Icore -o xenofs.dll osfs\win\xenofs_win.c -lpsapi
+gcc -O2 -o xenofs.exe osfs\win\xenofs_launcher.c
+.\xenofs.exe C:\Python310\python.exe -c "print(open('model.bin','rb').read()[:8])"  # only model.bin.xn27 on disk
 ```
 
 Build everything with one line:

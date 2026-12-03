@@ -32,8 +32,8 @@ means lossless — reconstructed with `memcmp == 0`, not "visually identical".
 | 🎥 Camera footage | 35.9%, decode >100 fps | x264rgb 3.0% (wins on pans — we say so) | bit-exact ✅ |
 | 🧠 BF16 AI weights (v7, `vpshufb`) | **75.11%** | decode 60–113 GB/s, GEMV directly on compressed weights | bit-exact ✅ |
 | 📡 Progressive inference | 1 file → 3 tiers: 4-bit **3.71×** · 8-bit 1.92× (cos 0.9997) · 12-bit exact | no second draft model, 0 B RAM | exact @ T2 ✅ |
-| 🦴 glTF skeletal animation f32 | **40.15%** | gzip -9: 91.9% → 2.3× smaller, zero foot-sliding | bit-exact ✅ |
-| 🏔️ Heightmaps int32 | **12.08%** | gzip -9: 42.8% → 3.5× smaller, 36× faster to encode | bit-exact ✅ |
+| 🦴 glTF skeletal animation f32 | **40.15%** (paper) · **24.19%** measured here on a 448×3600 synthetic, **61.45%** on real CesiumMan | gzip -9: 91.9% paper · 91.71% / 57.46% here → 2.3× smaller on paper, 3.79× on the synthetic here | bit-exact ✅ |
+| 🏔️ Heightmaps int32 | **12.08%** (paper) · **22.21%** measured here on 512² terrain | gzip -9: 42.8% paper · 41.36% here → 3.5× paper, 1.86× here | bit-exact ✅ |
 | 🛰️ Multi-sensor blackbox | **~25%** | IMU f32 + encoders + RGB + JSON, auto-routed | bit-exact ✅ |
 | 🐝 16 model variants (SWARM) | 512 → **100.8 MiB** (5.08×) | hot-swap in 0 ms @ 26.9 GB/s | bit-exact ✅ |
 | 🧬 Checkpoint deltas (Neural-Git) | step 50→51: **13.9%** (7.19×) | 10 model versions in the space of 1–3 | bit-exact ✅ |
@@ -64,7 +64,7 @@ not a fair fight. Oodle is proprietary with no public CLI, so it is not benchmar
 
 ## Part III frontier modules (`usecases/part3`)
 
-Twelve standalone demos sharing `usecases/part3/xeno_common.h` (its own tANS-11 engine,
+Sixteen standalone demos sharing `usecases/part3/xeno_common.h` (its own tANS-11 engine,
 separate from `core/xeno_core.h`). Build any of them with:
 `gcc -O3 -mavx2 -mbmi2 -mfma -ffp-contract=off -fopenmp <module>.c -o <module> -lm`
 
@@ -89,6 +89,7 @@ from the same 2C/4T i7 rig as the rest of this README, so they are lower than on
 | `xeno_gltf_anim` | glTF animation f32 | real CesiumMan **61.45 %** vs gzip 57.46 %; synthetic 448×3600 **24.19 %** vs gzip 91.71 % | per-channel AR(4), roundtrip OK |
 | `xeno_heightmap` | 512² int32 terrain | **22.21 %** vs gzip 41.36 % | 2D MED + tANS-11 |
 | `xeno_3dgs` | 1M splats BF16 (32 MiB) | **75.11 %** vs gzip 79.46 % | v7, enc 0.20 / dec 1.13 GB/s |
+| `xeno_ar_bounds` | RoPE KV + Firewall residual | i.i.d. bound **65.91 %** vs AR(2) 56.28 %; median residual AR(2) 1.093e-2 → AR(4) 2.546e-4 | checks the "AR beats the i.i.d. bound" claims (paper: 64.12 %, 5.12e-4) |
 
 `xeno_gltf_anim` needs a real asset: download e.g. `CesiumMan.glb` from the Khronos
 glTF-Sample-Models repo, then `python extract_gltf_anim.py CesiumMan.glb CesiumMan.anim.f32`

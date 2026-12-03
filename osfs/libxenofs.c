@@ -515,7 +515,10 @@ static int open_xeno(const char *path) {
         uint64_t nblk; memcpy(&nblk, xbuf+16, 8);
         memcpy(&e->orig, xbuf+8, 8);
         size_t tab = 24 + (size_t)nblk*8;
-        if (ver == 2 && shift <= 1 && nblk > 0 && xsz >= tab + 1 &&
+        // (orig - shift) doit être pair : un octet de queue isolé n'est pas représentable en XNF2
+        // (anciens packers : dernier octet perdu) -> conteneur refusé (EIO) plutôt qu'une donnée fausse
+        if (ver == 2 && shift <= 1 && nblk > 0 && nblk <= xsz / 8 && xsz >= tab + 1 &&
+            ((e->orig - shift) & 1) == 0 &&
             e->orig > shift + (nblk-1)*V7_BLK_BYTES && e->orig <= shift + nblk*V7_BLK_BYTES &&
             e->orig <= XNFS_MAX_ORIG) {
             e->kind = 1; e->n_units = nblk; e->unit_bytes = V7_BLK_BYTES; e->shift = shift; ok = 1;
@@ -538,7 +541,12 @@ static int open_xeno(const char *path) {
         if (xbuf[4] & 0x80) memcpy(&e->orig, xbuf+5, 8); else { uint32_t o; memcpy(&o, xbuf+5, 4); e->orig = o; }
         if (e->orig > 0 && e->orig <= XN27_MAX_MONO) { e->kind = 3; e->n_units = 1; e->unit_bytes = 0; ok = 1; }
     }
-    if (!ok || e->orig == 0) { real_munmap(xbuf, xsz); free(e); return -1; }
+    if (!ok || e->orig == 0) {
+        // magie XENO reconnue mais entête incohérent : conteneur corrompu -> EIO (pas « absent »)
+        int known = xsz >= 4 && (!memcmp(xbuf, XENO_MAGIC_V2, 4) || !memcmp(xbuf, XENO_MAGIC_GEN, 4) ||
+                                 !memcmp(xbuf, XENO_MAGIC_V1, 4) || !memcmp(xbuf, "XN27", 4));
+        real_munmap(xbuf, xsz); free(e); return known ? -EIO : -1;
+    }
 
     e->lazy = lazy_wanted() && (e->kind == 1 || e->kind == 2) && e->orig >= lazy_min();
     e->xbuf = xbuf; e->xsz = xsz;

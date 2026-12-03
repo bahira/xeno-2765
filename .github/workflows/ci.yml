@@ -37,6 +37,15 @@ jobs:
           gcc -O2 -mavx2 -mbmi2 osfs/asm/test_v7_dec.c /tmp/xeno_v7_asm.o -o /tmp/test_v7_dec -lm
           /tmp/test_v7_dec
 
+  llm-asm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: NASM
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nasm
+      - name: XENO dans llm.asm/00-engine (décodeur NASM, loader BF16/XNF2, CLI, non-régression upstream)
+        run: bash tests/llmasm_xeno_test.sh
+
   windows:
     runs-on: windows-latest
     defaults:

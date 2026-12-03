@@ -92,9 +92,11 @@ les codecs `pack_*_row` inchangés. Le format XNF2 est trivial à lire en NASM
 
 ## 5. Roadmap combinée suggérée
 
-1. `llm.asm` : intégrer `xeno_v7_dec_nasm.asm` au loader (`--weights-xeno`),
-   charger des GGUF BF16 packés (×1,33 disque/ISO/page-cache), garder VRAM identique.
-2. `llm.asm` : `vram-plan`/`inspect` lisent XNF2/XN2G (taille virtuelle = champ `orig`).
+1. ✅ `llm.asm` : `xeno_v7_dec_nasm.asm` + `xeno_unwrap.asm` dans le loader 00-engine
+   (détection automatique XNF2, pas de flag), type GGUF BF16 ajouté au loader natif —
+   voir `integrations/llm.asm/README.md` (`tests/llmasm_xeno_test.sh` 8/8).
+2. ✅ `llm.asm` : `vram-plan`/`inspect` lisent XNF2 (préfixe 64 MiB décodé, sortie identique au GGUF).
+   XN2G non porté en NASM.
 3. ✅ XENO-OS v3 : mode **lazy** (décodage à la demande, read + mmap-fault + stdio,
    budget de résidence borné) pour les modèles > RAM — voir `docs/XENO_OS_lazy.md`.
 4. GEMV-on-compressed côté `llm.asm` CPU (le runtime NASM a déjà les AVX2) :
@@ -108,7 +110,8 @@ gcc -O2 tests/gen_quant.c -o gen_quant -lm
 ./gen_quant f16 w_f16.bin && ./gen_quant q4_k w_q4k.bin
 gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp cli/xeno.c cli/miniz/*.c -o xeno -lm
 ./xeno b w_f16.bin && ./xeno b w_q4k.bin
-bash tests/osfs_test.sh                      # 14/14 bit-exact
+bash tests/osfs_test.sh                      # 16/16 bit-exact
+bash tests/llmasm_xeno_test.sh               # 8/8 (llm.asm + XENO, sans GPU)
 gcc -O2 -mavx2 -c osfs/asm/xeno_v7_dec_blk_asm.S -o x.o && \
 gcc -O2 -mavx2 -mbmi2 osfs/asm/test_v7_dec.c x.o -o t && ./t   # BIT-EXACT ✅
 ```

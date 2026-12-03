@@ -167,6 +167,7 @@ the three variants.
 | [`docs/XENO_WILD.md`](docs/XENO_WILD.md) | the seven "wild" prototypes: five verified here, two external, each with its honest scope |
 | [`docs/XENO_SYSTEM.md`](docs/XENO_SYSTEM.md) | CLI SHA256 round-trips, trained draft acceptance, RoPE-KV + pruning at T=32768, the Windows lazy page store, and what needs a GPU or Linux |
 | [`docs/XENO_OS_llm_asm.md`](docs/XENO_OS_llm_asm.md) | the llm.asm loader math (×1.33 disk/page-cache, honestly) |
+| [`integrations/llm.asm/`](integrations/llm.asm/README.md) | llm.asm 00-engine patch: XNF2 unwrap (NASM), BF16 GGUF loader, CLI inspect/vram-plan |
 | [`docs/XENO_OS_lazy.md`](docs/XENO_OS_lazy.md) | Linux lazy VFS: models larger than RAM, bounded residency, EIO/SIGBUS on corruption |
 | [`usecases/part3/external/README.md`](usecases/part3/external/README.md) | external reference sources from the Linux run, the per-feature split in `features/`, and what reproduces on this machine |
 
@@ -258,7 +259,8 @@ Open work is tracked in the [v0.5 — hardware & robustness](https://github.com/
 - [x] **Windows lazy page store** (`osfs/win/xeno_lazy.c`) — decode a 32 KiB page only when read
 - [ ] **Windows ProjFS VFS** ([#10](https://github.com/bahira/xeno-2765/issues/10)) — needs admin + `projectedfslib.h`
 - [ ] **GPU WGSL / Triton kernels** ([#11](https://github.com/bahira/xeno-2765/issues/11)) and **Unified-4K router** ([#12](https://github.com/bahira/xeno-2765/issues/12))
-- [ ] **llm.asm integration** — load XENO-packed BF16 GGUF in the 00-engine loader
+- [x] **llm.asm integration** — XNF2 + native BF16 GGUF in the 00-engine loader and `llm-asm` CLI,
+      pure NASM, byte-exact vs upstream F32 path — [`integrations/llm.asm/`](integrations/llm.asm/README.md)
       (×1.33 disk/page-cache; honest math in `docs/XENO_OS_llm_asm.md`)
 - [ ] `xeno_py` — pip wheel: `.npy` / `.safetensors` + 3-line VectorDB
 - [ ] **Self-speculative with a trained model** ([#13](https://github.com/bahira/xeno-2765/issues/13)) · **real `.safetensors`** ([#14](https://github.com/bahira/xeno-2765/issues/14))

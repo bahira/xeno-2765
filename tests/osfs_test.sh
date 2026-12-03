@@ -110,6 +110,29 @@ HL=$(sha256sum README.md|cut -d' ' -f1)
 "$TD/xeno" c README.md "$TD/doc.md.xeno" >/dev/null
 chk "$HL" "$(LD_PRELOAD=$XP sha256sum "$TD/doc.md"|cut -d' ' -f1)" "XN27 mono sha256"
 
+echo "== XNF2 : taille paire décalée d'un octet (régression : dernier octet perdu) =="
+python3 - "$TD/even.bin" <<'PY'
+import struct, random, sys
+r = random.Random(3); n = 2_200_000
+# BF16 réalistes précédés d'un octet : l'alignement impair est le meilleur, mais la taille est PAIRE
+ws = b''.join(struct.pack('<H', (0x3c00 + int(r.gauss(0, 40))) & 0xffff) for _ in range(n))
+open(sys.argv[1], 'wb').write(b'\x07' + ws + b'\x99')
+PY
+HE=$(sha256sum "$TD/even.bin"|cut -d' ' -f1)
+"$PK" "$TD/even.bin" "$TD/even.bin.xeno" >/dev/null && mv "$TD/even.bin" "$TD/even.orig"
+chk "$HE" "$(LD_PRELOAD=$XP sha256sum "$TD/even.bin"|cut -d' ' -f1)" "taille paire : bit-exact (dernier octet conservé)"
+# conteneur d'un ancien packer : shift=1 + (orig - shift) impair -> refusé (EIO), jamais une donnée tronquée
+python3 - "$TD/even.bin.xeno" "$TD/old.bin.xeno" <<'PY'
+import struct, sys
+d = bytearray(open(sys.argv[1], 'rb').read())
+if d[:4] == b'XNF2': d[5] = 1 - d[5]          # inverse le shift -> parité (orig - shift) invalide
+else:                                         # XN2G : fabrique un entête XNF2 incohérent minimal
+    d = bytearray(b'XNF2' + bytes([2, 1, 0, 0]) + struct.pack('<QQ', 65536, 2) + bytes(64))
+open(sys.argv[2], 'wb').write(d)
+PY
+LD_PRELOAD=$XP cat "$TD/old.bin" >/dev/null 2>"$TD/old.err"; RC=$?
+chk "1:EIO" "$RC:$(grep -o 'Input/output error' "$TD/old.err" | head -1 | sed 's/Input\/output error/EIO/')" "XNF2 (orig-shift) impair -> EIO"
+
 echo "== passthrough écriture =="
 LD_PRELOAD=$XP bash -c "echo probe > $TD/w.txt && cat $TD/w.txt" | grep -q probe && chk ok ok "O_CREAT/écriture intactes" || chk ok ko "O_CREAT/écriture intactes"
 

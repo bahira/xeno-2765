@@ -167,6 +167,7 @@ the three variants.
 | [`docs/XENO_WILD.md`](docs/XENO_WILD.md) | the seven "wild" prototypes: five verified here, two external, each with its honest scope |
 | [`docs/XENO_SYSTEM.md`](docs/XENO_SYSTEM.md) | CLI SHA256 round-trips, trained draft acceptance, RoPE-KV + pruning at T=32768, the Windows lazy page store, and what needs a GPU or Linux |
 | [`docs/XENO_OS_llm_asm.md`](docs/XENO_OS_llm_asm.md) | the llm.asm loader math (×1.33 disk/page-cache, honestly) |
+| [`docs/XENO_OS_lazy.md`](docs/XENO_OS_lazy.md) | Linux lazy VFS: models larger than RAM, bounded residency, EIO/SIGBUS on corruption |
 | [`usecases/part3/external/README.md`](usecases/part3/external/README.md) | external reference sources from the Linux run, the per-feature split in `features/`, and what reproduces on this machine |
 
 ## Layout
@@ -261,7 +262,9 @@ Open work is tracked in the [v0.5 — hardware & robustness](https://github.com/
       (×1.33 disk/page-cache; honest math in `docs/XENO_OS_llm_asm.md`)
 - [ ] `xeno_py` — pip wheel: `.npy` / `.safetensors` + 3-line VectorDB
 - [ ] **Self-speculative with a trained model** ([#13](https://github.com/bahira/xeno-2765/issues/13)) · **real `.safetensors`** ([#14](https://github.com/bahira/xeno-2765/issues/14))
-- [ ] **Linux lazy VFS** (`userfaultfd`, [#18](https://github.com/bahira/xeno-2765/issues/18)) · **RoPE-KV rotation predictor** ([#16](https://github.com/bahira/xeno-2765/issues/16))
+- [x] **Linux lazy VFS** (XENO-OS v3, [#18](https://github.com/bahira/xeno-2765/issues/18)) — read/mmap/stdio decode on demand with a bounded
+      residency budget; 4.4 GiB models bit-exact on 3.5 GiB RAM (`PROT_NONE`+`SIGSEGV`, no root) — [`docs/XENO_OS_lazy.md`](docs/XENO_OS_lazy.md)
+- [ ] **RoPE-KV rotation predictor** ([#16](https://github.com/bahira/xeno-2765/issues/16))
 - [ ] Public 3DGS / ScanNet / Mixamo corpus shoot-out vs Draco / Meshopt / Oodle
 
 ---

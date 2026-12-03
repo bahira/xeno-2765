@@ -95,8 +95,8 @@ les codecs `pack_*_row` inchangés. Le format XNF2 est trivial à lire en NASM
 1. `llm.asm` : intégrer `xeno_v7_dec_nasm.asm` au loader (`--weights-xeno`),
    charger des GGUF BF16 packés (×1,33 disque/ISO/page-cache), garder VRAM identique.
 2. `llm.asm` : `vram-plan`/`inspect` lisent XNF2/XN2G (taille virtuelle = champ `orig`).
-3. XENO-OS : mode **lazy-chunk** (décoder à la demande par mmap-fault) pour les
-   modèles > RAM — aujourd'hui le décodage est eager à l'`open`.
+3. ✅ XENO-OS v3 : mode **lazy** (décodage à la demande, read + mmap-fault + stdio,
+   budget de résidence borné) pour les modèles > RAM — voir `docs/XENO_OS_lazy.md`.
 4. GEMV-on-compressed côté `llm.asm` CPU (le runtime NASM a déjà les AVX2) :
    ×~1,65 sur la bande passante effectives sur poids BF16 — le vrai « presque ×2 ».
 5. VRAM compressée : noyaux SASS lisant le format v7 (projet de recherche).

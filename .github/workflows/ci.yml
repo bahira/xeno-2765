@@ -10,7 +10,7 @@ jobs:
         run: |
           gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp cli/xeno.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o xeno -lm -Wall
           gcc -O2 -mavx2 -mfma -fopenmp core/xeno_lib.c -o xeno_lib -lm -Wall
-          gcc -O2 -mavx2 -mfma -fopenmp -shared -fPIC osfs/libxenofs.c -o libxenofs.so -ldl -Wall
+          gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp -shared -fPIC osfs/libxenofs.c -o libxenofs.so -ldl -Wall
       - name: Roundtrip & CLI
         run: |
           ./xeno t README.md
@@ -27,6 +27,10 @@ jobs:
         run: ./xeno_lib
       - name: XENO-OS v2 (LD_PRELOAD VFS bit-exact, tous conteneurs)
         run: bash tests/osfs_test.sh
+      - name: XENO-OS v2 rejoué en mode LAZY forcé (budget 1 Mio -> évictions permanentes)
+        run: XENO_OS_LAZY_MIN=0 XENO_OS_LAZY_WINDOW_MB=1 bash tests/osfs_test.sh
+      - name: XENO-OS v3 LAZY (read/mmap/stdio, mémoire bornée, EIO/SIGBUS sur corruption)
+        run: bash tests/osfs_lazy_test.sh
       - name: Décodeur v7 assembleur (bit-exact vs C intrinsics)
         run: |
           gcc -O2 -mavx2 -c osfs/asm/xeno_v7_dec_blk_asm.S -o /tmp/xeno_v7_asm.o

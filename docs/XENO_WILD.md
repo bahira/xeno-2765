@@ -1,0 +1,136 @@
+# XENO WILD — prototypes
+
+Seven "wild" movements from the research program. Five are reimplemented and
+verified in `usecases/part3/xeno_wild.c` (build below); two are documented only,
+because they are large prototypes or need the 8-core reference machine.
+
+Status: **5 implemented here, 2 external**.
+
+Build and run:
+
+```
+gcc -O3 -mavx2 -mbmi2 -mfma -ffp-contract=off -fopenmp xeno_wild.c -o xeno_wild -lm
+./xeno_wild
+```
+
+## A. Rowhammer / SEU exponent bound (implemented)
+
+`Top7-3bit` stores an exponent code in 3 bits indexing a 7-entry table, so the
+reconstructed exponent can never leave that table, whatever a bit flip does.
+
+Measured here on 1M BF16 weights, 1000 random bit flips:
+
+```
+raw BF16 : NaN/Inf=0  |w|>1=73  max|w|=1.64e+37
+Top7-3bit: NaN/Inf=0  |w|>1=0   max|w|=0.0623  (structural bound 0.0623)
+```
+
+Honest scope: the bound is on the **exponent**. A flip in the sign/mantissa
+plane can still flip the sign or change the mantissa, and a flipped code that
+lands on the escape value is detectable (the exception table catches it) but is
+not "trapped" unless the decoder checks it. This is a bounded-magnitude
+property, not full integrity.
+
+## B. Squiggle / deepfake phase guard (implemented)
+
+AR(4) predictor on a float32 signal, monotone `phi` + ZigZag + tANS-11 on four
+byte planes, then a Z-score on the residual to flag anomalies.
+
+Measured here on 512 KiB, 6 injected spikes:
+
+```
+Ratio=12.57%  Enc=50.3 MiB/s  Dec=122.4 MiB/s  Anomalies=6/6 (FP=0)  memcmp=OK
+```
+
+Honest scope: the signal is a pure two-tone harmonic, so the residual is near
+the float noise floor and the Z-score is enormous. On real Nanopore squiggles
+or real audio the ratio and the detection margin would both be far smaller.
+The 6/6 with 0 FP is expected on a synthetic signal, not evidence for real data.
+
+## C. Swarm-Sync BF16 delta (implemented)
+
+`phi16` on each BF16 word, difference, ZigZag, two tANS-11 planes. This is the
+Neural-Git delta applied to a robot/drone swarm link.
+
+Measured here on 16 MiB, delta ~ N(0, 5e-5):
+
+```
+Ratio=17.85% (5.60x)  Enc=57.5 MiB/s  memcmp=OK
+```
+
+Honest scope: the delta is synthetic Gaussian, not a real SGD step. The ratio
+depends entirely on the delta magnitude; a larger learning rate moves it toward
+the full-weight ratio.
+
+## D. Attention pruning (implemented)
+
+Per page (64 tokens) and per dimension, store one byte: the max 8-bit exponent.
+That gives a Hölder upper bound `sum_d |Q_d| * 2^(e_d+1)` on any score in the
+page, at 128 B/page (0.78 % of the K page).
+
+Measured here on T=4096, D=128, 4 needle pages:
+
+```
+Pruned=60/64 pages (93.8%)  FalsePruned=0  metadata=128 B/page (0.78%)
+```
+
+Honest scope: the first version of the exact bound pruned **0/64** pages; the
+93.8 % comes from a tighter threshold (`global_max - 0.5`, a softmax-mass
+argument) and from the per-dimension exponent metadata. It is a practical
+bound, not a bit-exact lossless skip guarantee for arbitrary inputs. The
+"0 false pruned" is measured against the chosen threshold.
+
+## E. LUT-ALU SiLU (implemented)
+
+SiLU evaluated directly from 4-bit codes: two `vpshufb` lookups give the low and
+high byte of the BF16 result, unpacked to float32. No `expf` in the hot loop.
+
+Measured here on 16M elements:
+
+```
+libm expf = 243.95 ms
+vpshufb   = 3.85 ms  (4.35 Gelems/s, 63.32x)
+max_bf16_err = 3.83e-03 (4-bit input grid)
+```
+
+Honest scope: this is an **approximation**. The input is quantized to 16 levels
+and the LUT returns the BF16 of SiLU at those levels; the 3.8e-3 error is the
+BF16 rounding of the table, on top of the input quantization. The speedup is
+real for the approximation, not for exact SiLU.
+
+## F. Unified-4K tile router (external, not reimplemented)
+
+A 4096-weight tile router choosing between Top7-3bit, v7-4bit and v6-tANS.
+Not reimplemented here: it needs the three codecs plus a cost model.
+
+External results (8-core machine) from the two runs:
+
+| Distribution | Entropy router (v6) | Bandwidth-aware router |
+|---|---:|---:|
+| Dense N(0,0.02) | 66.88 % @ 3.29 GB/s | 73.18 % @ 18.95 GB/s |
+| Adam v >= 0 | 66.66 % @ 2.98 GB/s | 78.25 % @ 13.73 GB/s |
+| ReLU 50 % zero | 43.23 % @ 3.22 GB/s | 43.23 % @ 2.97 GB/s |
+| Mixed | 58.94 % @ 2.76 GB/s | 64.90 % @ 7.30 GB/s |
+
+Read it as a **ratio/speed trade-off**, not a free win: the bandwidth-aware
+router is faster but 6 to 12 points larger than the entropy router on dense
+and Adam tensors. All rows are `memcmp=OK`.
+
+## G. Self-Speculative TriStream (external, not reimplemented)
+
+Draft with T0 or T0+T1, verify K+1 tokens in one exact v7 GEMV pass. Not
+reimplemented here: it is a full mini Transformer.
+
+External results (8-core machine, 6-layer SwiGLU, 40 tokens, random weights):
+
+| Mode | Tokens vs raw | Latency |
+|---|---|---:|
+| Raw BF16 | reference | 8.91 ms/tok |
+| v7 exact | 100 % identical | 7.03 ms/tok (1.27x) |
+| Draft T0 verify | 100 % identical | 18.38 ms/tok (0.48x) |
+| Draft T0+T1 verify | 100 % identical | 18.26 ms/tok (0.49x) |
+
+Honest scope: on CPU with random weights, speculative decoding is **slower**
+(0.48-0.49x). Only the v7 exact path wins (1.27x). The idea needs a trained
+model (higher acceptance) and a compute-rich device where verifying K tokens
+costs one pass.

@@ -134,3 +134,23 @@ Honest scope: on CPU with random weights, speculative decoding is **slower**
 (0.48-0.49x). Only the v7 exact path wins (1.27x). The idea needs a trained
 model (higher acceptance) and a compute-rich device where verifying K tokens
 costs one pass.
+
+## H. WebGPU Top7 GEMV shader (logic verified, not GPU-executed)
+
+`web/xeno_top7_gemv.wgsl` is a two-pass compute shader: `gemv_top7_3bit`
+(64 threads per row, unaligned 24-bit code reads, Top7 LUT decode, workgroup
+reduction) and `patch_exceptions_csr` (CSR-ordered exception delta, no atomics).
+
+No WebGPU device exists in this environment, so the shader was **not run on a
+GPU**. Its bit logic is mirrored in C by `usecases/part3/xeno_top7_gemv_check.c`:
+
+```
+[Top7 GEMV WGSL logic M=64 K=256] exceptions=362/16384 (2.21%) | max|dy|=1.192e-07
+```
+
+Honest scope: the algorithm is exact (same weights, same delta pass); the
+1.19e-7 is float32 accumulation order against a double reference, not a shader
+bug. The external Python simulation on 16x64 reported max|dy| = 1.1e-16 with
+double accumulation and 28/1024 (2.73 %) exceptions. Real GPU timings remain
+unmeasured.
+

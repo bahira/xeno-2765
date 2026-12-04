@@ -143,3 +143,19 @@ sum/min/max matching the C reference:
 Two real bugs were found here: the stream offset in the bundle header (a sixth
 u64 was added) and the loop order (token-major, block-minor, which is the real
 pipeline order; the reference was corrected to match).
+### End-to-end generation
+
+After the last block, `xeno_tblock.s` runs softmax over the hidden state, samples
+a token with xorshift32 + inverse CDF (the same PRNG as `xeno_layer.s`), records
+it, and embeds it (`xbuf = E[token]`) for the next step, so the token loop is a
+real autoregressive generation. The emitted sequence matches the C reference:
+
+| T x d, H, dff, NB | asm tokens | C tokens |
+|---|---|---|
+| 8x32, H2, 64, 1 | 17 3 10 14 13 6 18 25 | same |
+| 8x32, H2, 64, 2 | 17 3 10 14 13 6 18 25 | same |
+| 8x32, H4, 64, 3 | 17 3 10 14 13 6 18 25 | same |
+| 6x64, H4, 128, 2 | 35 7 15 38 24 11 | same |
+
+A real bug was found here: the embedding-pointer arithmetic clobbered `rax`,
+which still held the LUT pointer, crashing before the first decode.

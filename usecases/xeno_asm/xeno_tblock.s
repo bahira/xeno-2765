@@ -91,7 +91,13 @@ _start:
     mov [rip + g2p], rcx
     lea rcx, [rcx + r14*4]
     mov [rip + b2p], rcx
-    lea rbx, [rcx + r14*4]          # esc_idx
+    lea rcx, [rcx + r14*4]
+    mov [rip + ep], rcx             # E (d x d floats)
+    mov rdx, r14
+    imul rdx, r14
+    shl rdx, 2
+    add rcx, rdx
+    mov rbx, rcx                   # esc_idx
     mov rcx, [rip + nescp]
     lea r9, [rbx + rcx*4]           # esc_e
 
@@ -109,6 +115,7 @@ _start:
     rep movsd
 
     mov qword ptr [rip + tcur], 0
+    mov dword ptr [rip + rng], 0x12345678
 .Ltok:
     mov rax, [rip + tcur]
     cmp rax, r13
@@ -393,63 +400,104 @@ _start:
     inc qword ptr [rip + bcur]
     jmp .Lblk
 .Lblkd:
+    # sample from xbuf: softmax, xorshift32, inverse CDF, then xbuf = E[token]
+    lea rsi, [rip + xbuf]
+    movss xmm6, [rsi]
+    mov ecx, 1
+.Smx:
+    cmp rcx, r14
+    jae .Smxd
+    movss xmm1, [rsi + rcx*4]
+    maxss xmm6, xmm1
+    inc rcx
+    jmp .Smx
+.Smxd:
+    xorps xmm7, xmm7
+    xor ecx, ecx
+.Sex:
+    cmp rcx, r14
+    jae .Sexd
+    movss xmm0, [rsi + rcx*4]
+    subss xmm0, xmm6
+    call expf_approx
+    movss [rsi + rcx*4], xmm0
+    addss xmm7, xmm0
+    inc rcx
+    jmp .Sex
+.Sexd:
+    mov eax, [rip + rng]
+    mov edx, eax
+    shl edx, 13
+    xor eax, edx
+    mov edx, eax
+    shr edx, 17
+    xor eax, edx
+    mov edx, eax
+    shl edx, 5
+    xor eax, edx
+    mov [rip + rng], eax
+    shr eax, 8
+    cvtsi2ss xmm0, eax
+    mulss xmm0, [rip + inv2p24]
+    mulss xmm0, xmm7
+    xor ecx, ecx
+    xorps xmm1, xmm1
+.Swalk:
+    movss xmm2, [rsi + rcx*4]
+    addss xmm1, xmm2
+    comiss xmm1, xmm0
+    jae .Sfound
+    inc rcx
+    cmp rcx, r14
+    jb .Swalk
+    dec rcx
+.Sfound:
+    lea rax, [rip + seq]
+    mov rdx, [rip + tcur]
+    mov [rax + rdx*8], rcx
+    mov rax, rcx
+    imul rax, r14
+    shl rax, 2
+    mov rdx, [rip + ep]
+    add rdx, rax
+    lea rdi, [rip + xbuf]
+    mov rsi, rdx
+    xor ecx, ecx
+.Scopy:
+    cmp rcx, r14
+    jae .Scopyd
+    mov eax, [rsi + rcx*4]
+    mov [rdi + rcx*4], eax
+    inc rcx
+    jmp .Scopy
+.Scopyd:
     inc qword ptr [rip + tcur]
     jmp .Ltok
 .Ltokdone:
 
-    # stats of xbuf
-    lea rsi, [rip + xbuf]
-    xorps xmm0, xmm0
-    movss xmm1, [rsi]
-    movaps xmm2, xmm1
-    xor edx, edx
-    xor ecx, ecx
-.Lst:
-    cmp rcx, r14
-    jae .Lstd
-    movss xmm3, [rsi + rcx*4]
-    addss xmm0, xmm3
-    comiss xmm3, xmm1
-    jae .Lsn
-    movaps xmm1, xmm3
-.Lsn:
-    comiss xmm3, xmm2
-    jbe .Lsx
-    movaps xmm2, xmm3
-    mov edx, ecx
-.Lsx:
-    inc rcx
-    jmp .Lst
-.Lstd:
-    movaps xmm4, xmm1
-    movaps xmm5, xmm2
-    lea rax, [rip + amax]
-    mov [rax], edx
-
+    # output the generated token sequence: T x 8 hex digits
     lea rdi, [rip + hexbuf]
-    movd eax, xmm0
+    xor r8, r8
+.Lseq:
+    cmp r8, r13
+    jae .Lseqd
+    lea rax, [rip + seq]
+    mov rax, [rax + r8*8]
     shl rax, 32
+    push r8
     mov ecx, 8
     call hex64
-    movd eax, xmm4
-    shl rax, 32
-    mov ecx, 8
-    call hex64
-    movd eax, xmm5
-    shl rax, 32
-    mov ecx, 8
-    call hex64
-    lea rax, [rip + amax]
-    mov eax, [rax]
-    shl rax, 32
-    mov ecx, 8
-    call hex64
-    mov byte ptr [rdi], 10
+    pop r8
+    inc r8
+    jmp .Lseq
+.Lseqd:    mov byte ptr [rdi], 10
     mov ecx, -11
     call GetStdHandle
     mov rcx, rax
     lea rdx, [rip + hexbuf]
-    mov r8d, 33
+    mov r8, r13
+    shl r8, 3
+    inc r8
     lea r9, [rip + written]
     mov qword ptr [rsp + 0x20], 0
     call WriteFile
@@ -689,9 +737,10 @@ c3:         .float 0.0555041086648216
 c4:         .float 0.0096181291076285
 c5:         .float 0.0013333558146428
 one:        .float 1.0
+inv2p24:    .float 5.960464477539063e-08
 eps:        .float 1e-5
 m1p702:     .float -1.702
-hexbuf:     .space 48
+hexbuf:     .space 512
 
 .section .bss
 .align 32
@@ -738,5 +787,8 @@ lnb:     .quad 0
 lno:     .quad 0
 streambase: .quad 0
 amax:    .quad 0
+rng:     .long 0
+ep:      .quad 0
+seq:     .space 2048
 written: .quad 0
 nread:   .quad 0

@@ -64,6 +64,8 @@ int main(int argc, char **argv) {
     float *x0 = malloc(D * 4);
     for (int i = 0; i < D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; x0[i] = (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
     float *g1 = malloc(D * 4), *b1 = malloc(D * 4), *g2 = malloc(D * 4), *b2 = malloc(D * 4);
+    float *E = malloc((size_t)D * D * 4);
+    for (int i = 0; i < D * D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; E[i] = (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
     for (int i = 0; i < D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; g1[i] = 0.5f + 0.5f * (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
     for (int i = 0; i < D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; b1[i] = 0.1f * (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
     for (int i = 0; i < D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; g2[i] = 0.5f + 0.5f * (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
@@ -76,6 +78,7 @@ int main(int argc, char **argv) {
     fwrite(L.exp_lut, 1, 16, o);
     fwrite(stream, 1, groups * 12, o);
     fwrite(x0, 4, D, o); fwrite(g1, 4, D, o); fwrite(b1, 4, D, o); fwrite(g2, 4, D, o); fwrite(b2, 4, D, o);
+    fwrite(E, 4, (size_t)D * D, o);
     fwrite(esc_idx, 4, nesc, o); fwrite(esc_e, 1, nesc, o);
     fclose(o);
 
@@ -85,7 +88,10 @@ int main(int argc, char **argv) {
     for (int i = 0; i < D; i++) x[i] = x0[i];
     double *Kc = calloc((size_t)NB * T * D, sizeof(double)), *Vc = calloc((size_t)NB * T * D, sizeof(double));
     double h[256], q[256], k[256], v[256], o2[256], g[256], p[256];
-    for (int t = 0; t < T; t++) for (int b = 0; b < NB; b++) {
+    uint32_t rng = 0x12345678u;
+    int seq[256];
+    for (int t = 0; t < T; t++) {
+    for (int b = 0; b < NB; b++) {
         // LN1
         double mean = 0, var = 0;
         for (int j = 0; j < D; j++) mean += x[j];
@@ -141,10 +147,25 @@ int main(int argc, char **argv) {
             x[r] += s;
         }
     }
-    double sum = 0, mn = 1e30, mx = -1e30; int amax = 0;
-    for (int i = 0; i < D; i++) { if (x[i] < mn) mn = x[i]; if (x[i] > mx) { mx = x[i]; amax = i; } sum += x[i]; }
+    // sample from the final hidden state, then embed the token for the next step
+    double mx = x[0];
+    for (int j = 1; j < D; j++) if (x[j] > mx) mx = x[j];
+    double e2[256], s2 = 0;
+    for (int j = 0; j < D; j++) { e2[j] = exp(x[j] - mx); s2 += e2[j]; }
+    double ps = 0;
+    for (int j = 0; j < D; j++) { e2[j] /= s2; ps += e2[j]; }
+    rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+    double u = (double)(rng >> 8) * (1.0 / 16777216.0);
+    double target = u * ps, acc = 0;
+    int tok = D - 1;
+    for (int j = 0; j < D; j++) { acc += e2[j]; if (acc >= target) { tok = j; break; } }
+    seq[t] = tok;
+    for (int j = 0; j < D; j++) x[j] = E[tok * D + j];
+    }
     printf("T=%d d=%d H=%d dff=%d NB=%d hd=%d nesc=%zu\n", T, D, H, DF, NB, hd, nesc);
-    printf("C: sum=%.9f min=%.9f max=%.9f argmax=%d\n", sum, mn, mx, amax);
-    free(bf0); free(stream); free(esc_idx); free(esc_e); free(x0); free(g1); free(b1); free(g2); free(b2);
+    printf("C tokens:");
+    for (int t = 0; t < T; t++) printf(" %d", seq[t]);
+    printf("\n");
+    free(bf0); free(stream); free(esc_idx); free(esc_e); free(x0); free(g1); free(b1); free(g2); free(b2); free(E);
     return 0;
 }

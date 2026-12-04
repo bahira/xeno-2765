@@ -20,6 +20,7 @@ figure is external, it is labelled as such and never mixed with a local measurem
 | [../usecases/xeno_plusultra/README.md](../usecases/xeno_plusultra/README.md) | plus-ultra experiments on the same engine, Windows + Linux build |
 | [../usecases/xeno_batch/README.md](../usecases/xeno_batch/README.md) | Batch E/F/G: 45 experiments (bucket math, tANS-GPR, VEH arena, W^X, FFT, ECG, Gray-Scott, JIT assembler); E/F Windows + Linux, G Linux-only |
 | [../usecases/xeno_suite/README.md](../usecases/xeno_suite/README.md) | integer-bucket GEMV library (rebuilt on Windows), XenoDB pushdown and Unified-4K lazy pager (Linux run, archived) |
+| [../usecases/xeno_frontiers/README.md](../usecases/xeno_frontiers/README.md) | 3D Euler CFD, SDR RFI canceller, compressed SDF raymarch, Qwen-shaped Transformer; rebuilt and re-run on Windows |
 | [../usecases/xeno_q6q8/README.md](../usecases/xeno_q6q8/README.md) | XENO-Q6 / XENO-Q8 weight format library (header-only C), Windows + Linux build |
 
 **Status legend**

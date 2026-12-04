@@ -30,7 +30,9 @@ int main(int argc, char **argv) {
     int H = argc > 4 ? atoi(argv[4]) : 2;
     int DF = argc > 5 ? atoi(argv[5]) : 64;
     int NB = argc > 6 ? atoi(argv[6]) : 2;
-    const char *out = argc > 7 ? argv[7] : "tblock.bin";
+    int P = argc > 7 ? atoi(argv[7]) : 2;
+    unsigned char prompt[256]; for (int i = 0; i < P && i < 256; i++) prompt[i] = (unsigned char)(('A' + i) % D);
+    const char *out = argc > 8 ? argv[8] : "tblock.bin";
     FILE *f = fopen(path, "rb");
     if (!f) { perror("open"); return 1; }
     fseek(f, 0, SEEK_END); size_t bytes = (size_t)ftell(f); fseek(f, 0, SEEK_SET);
@@ -73,12 +75,13 @@ int main(int argc, char **argv) {
 
     FILE *o = fopen(out, "wb");
     if (!o) { perror("out"); return 1; }
-    uint64_t tt = T, dd = D, hh = H, df = DF, nb = NB, ne = nesc;
-    fwrite(&tt, 8, 1, o); fwrite(&dd, 8, 1, o); fwrite(&hh, 8, 1, o); fwrite(&df, 8, 1, o); fwrite(&nb, 8, 1, o); fwrite(&ne, 8, 1, o);
+    uint64_t tt = T, dd = D, hh = H, df = DF, nb = NB, ne = nesc, pp = P;
+    fwrite(&tt, 8, 1, o); fwrite(&dd, 8, 1, o); fwrite(&hh, 8, 1, o); fwrite(&df, 8, 1, o); fwrite(&nb, 8, 1, o); fwrite(&ne, 8, 1, o); fwrite(&pp, 8, 1, o);
     fwrite(L.exp_lut, 1, 16, o);
     fwrite(stream, 1, groups * 12, o);
     fwrite(x0, 4, D, o); fwrite(g1, 4, (size_t)NB * D, o); fwrite(b1, 4, (size_t)NB * D, o); fwrite(g2, 4, (size_t)NB * D, o); fwrite(b2, 4, (size_t)NB * D, o);
     fwrite(E, 4, (size_t)D * D, o);
+    fwrite(prompt, 1, P, o);
     fwrite(esc_idx, 4, nesc, o); fwrite(esc_e, 1, nesc, o);
     fclose(o);
 
@@ -155,17 +158,20 @@ int main(int argc, char **argv) {
     for (int j = 0; j < D; j++) { e2[j] = exp(x[j] - mx); s2 += e2[j]; }
     double ps = 0;
     for (int j = 0; j < D; j++) { e2[j] /= s2; ps += e2[j]; }
+    int tok = D - 1;
+    if (t < P) { tok = prompt[t]; }
+    else {
     rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
     double u = (double)(rng >> 8) * (1.0 / 16777216.0);
     double target = u * ps, acc = 0;
-    int tok = D - 1;
     for (int j = 0; j < D; j++) { acc += e2[j]; if (acc >= target) { tok = j; break; } }
+    }
     seq[t] = tok;
     for (int j = 0; j < D; j++) x[j] = E[tok * D + j];
     }
     printf("T=%d d=%d H=%d dff=%d NB=%d hd=%d nesc=%zu\n", T, D, H, DF, NB, hd, nesc);
-    printf("C tokens:");
-    for (int t = 0; t < T; t++) printf(" %d", seq[t]);
+    printf("C text:");
+    for (int t = P; t < T; t++) printf("%02x", seq[t] & 0xFF);
     printf("\n");
     free(bf0); free(stream); free(esc_idx); free(esc_e); free(x0); free(g1); free(b1); free(g2); free(b2); free(E);
     return 0;

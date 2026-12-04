@@ -171,3 +171,21 @@ the per-block slices are really used.
 Two real bugs were found here: the LN-parameter offset computation clobbered
 `rax` (the LUT pointer) and the embedding pointer was computed from `b2p`
 instead of `lnbase`, shifting E by 3*d floats.
+### Byte-level tokenizer / detokenizer
+
+The generation loop is now text-in/text-out at the byte level: the bundle carries
+a prompt of P bytes (token id = byte for a 256-token vocabulary), the first P
+steps are a prefill (the token is embedded without sampling), and the generated
+tokens are emitted as bytes (2 hex digits each).
+
+| T x d, H, dff, NB, P | asm | C reference |
+|---|---|---|
+| 8x32, H2, 64, 1, 2 | 10030a0e0d06 | 10030a0e0d06 |
+| 8x32, H4, 64, 3, 4 | 0f020712 | 0f020712 |
+| 6x64, H4, 128, 2, 2 | 22050e21 | 22050e21 |
+| 6x256, H8, 512, 2, 3 | 861547 | 871644 |
+
+Honest limit: the last case flips by one token at the first sample (86 vs 87)
+because the asm softmax uses the polynomial float exp while the C uses libm's
+double exp, and the sampled value sits on a CDF boundary; the sequence then
+diverges. The other three cases match exactly.

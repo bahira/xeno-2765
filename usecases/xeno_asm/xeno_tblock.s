@@ -68,8 +68,10 @@ _start:
     mov [rip + nb], rax
     mov rax, [r12 + 40]
     mov [rip + nescp], rax
-    lea rax, [r12 + 48]
-    lea rdi, [r12 + 64]
+    mov rax, [r12 + 48]
+    mov [rip + plen], rax
+    lea rax, [r12 + 56]
+    lea rdi, [r12 + 72]
     mov [rip + streambase], rdi
     mov rcx, r14
     imul rcx, r14
@@ -104,6 +106,8 @@ _start:
     imul rdx, r14
     shl rdx, 2
     add rcx, rdx
+    mov [rip + promptp], rcx
+    add rcx, [rip + plen]
     mov rbx, rcx                   # esc_idx
     mov rcx, [rip + nescp]
     lea r9, [rbx + rcx*4]           # esc_e
@@ -428,6 +432,13 @@ _start:
     inc qword ptr [rip + bcur]
     jmp .Lblk
 .Lblkd:
+    mov rax, [rip + tcur]
+    cmp rax, [rip + plen]
+    jae .Ssample
+    mov rdx, [rip + promptp]
+    movzx rcx, byte ptr [rdx + rax]
+    jmp .Sembed
+.Ssample:
     # sample from xbuf: softmax, xorshift32, inverse CDF, then xbuf = E[token]
     lea rsi, [rip + xbuf]
     movss xmm6, [rsi]
@@ -480,6 +491,7 @@ _start:
     jb .Swalk
     dec rcx
 .Sfound:
+.Sembed:
     lea rax, [rip + seq]
     mov rdx, [rip + tcur]
     mov [rax + rdx*8], rcx
@@ -505,15 +517,15 @@ _start:
 
     # output the generated token sequence: T x 8 hex digits
     lea rdi, [rip + hexbuf]
-    xor r8, r8
+    mov r8, [rip + plen]
 .Lseq:
     cmp r8, r13
     jae .Lseqd
     lea rax, [rip + seq]
     mov rax, [rax + r8*8]
-    shl rax, 32
+    shl rax, 56
     push r8
-    mov ecx, 8
+    mov ecx, 2
     call hex64
     pop r8
     inc r8
@@ -524,7 +536,8 @@ _start:
     mov rcx, rax
     lea rdx, [rip + hexbuf]
     mov r8, r13
-    shl r8, 3
+    sub r8, [rip + plen]
+    shl r8, 1
     inc r8
     lea r9, [rip + written]
     mov qword ptr [rsp + 0x20], 0
@@ -786,6 +799,8 @@ nb:      .quad 0
 blockw:  .quad 0
 bwoff:   .quad 0
 lnbase:  .quad 0
+plen:    .quad 0
+promptp: .quad 0
 bcur:    .quad 0
 kbase:   .quad 0
 vbase:  .quad 0

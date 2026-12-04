@@ -58,7 +58,43 @@ Q8  bytes=4358144 (8.00 b/w)  cos=0.995779  max|err|=3.0469e-01
 
 Python on the same tensor: `Q6 cos=0.990750`, `Q8 cos=0.995779` (identical).
 
+## In-register GEMV (`ingemv.c`)
+
+A lossless in-register GEMV: the weights are decoded inside the FMA loop and
+never materialized. The stream is one interleaved buffer (per 8 weights: 4
+bytes of 4-bit exponent codes + 8 bytes of `M = sign|mant7`); escaped exponents
+are fixed in an exact second pass so the hot loop is branch-free. The decode is
+exact (`u32 = sign<<31 | exp<<23 | mant7<<16` is the BF16 value).
+
+Build and run:
+
+```
+gcc -O3 -mavx2 -mfma -ffp-contract=off ingemv.c -lm -o ingemv
+./ingemv weights.bf16 [scale]   # scale repeats the tensor to test larger sizes
+```
+
+Measured on this 4-core machine (real `down_proj` of Qwen2.5-0.5B, best of 31):
+
+| size | raw BF16 dot | compressed decode+MAC | ratio |
+|---|---|---|---|
+| 8.3 MiB (in cache) | 0.98 ms (4.4 Gweight/s) | 1.41 ms (3.1 Gweight/s) | 0.70× |
+| 66 MiB (out of cache) | 12.2 ms (2.8 Gweight/s) | 16.9 ms (2.1 Gweight/s) | 0.72× |
+| 533 MiB | ~130 ms (~2.1 Gweight/s) | ~200 ms (~1.4 Gweight/s) | ~0.7× |
+
+The dot product matches a double reference to ~1e-4 relative (the difference is
+float32 accumulation order), and the decoded weights are bit-exact vs BF16
+(verified: 0 mismatches over 4.36M weights).
+
+**Honest result:** on this CPU the compressed decode is *slower* than raw BF16
+(0.6-0.8×), because the decode is ALU-bound (~10 ops per 8 weights vs 3 for a
+raw BF16 convert + FMA) and the memory saved (25%) is smaller than the extra
+compute. It wins only when memory bandwidth is the bottleneck (large tensors on
+HBM, the GPU case in the paper), not on a CPU with fast caches. The fastest
+lossless path on CPU stays: decompress once with the tANS engine (780 MiB/s,
+the whole 942 MiB model in 1.2 s) and compute on raw BF16.
+
 ## Honest limits
+
 
 - The format is lossy: Q8 keeps 3 mantissa bits, Q6 keeps 1, both at the bucket
   midpoint. Per-tensor cosine on Qwen2.5-0.5B is ~0.99 (Q6) / ~0.995 (Q8).

@@ -155,22 +155,23 @@ reference; ratios and exactness are machine-independent.
 
 ## XENO non-LLM suite (`usecases/nonllm`)
 
-Fifteen non-LLM experiments (CFD, SIGINT, HFT, OLAP, MRI, seismology, audio,
-nanopore, smart grid, weather, game physics, hyperspectral, turbine, calcium
-imaging, real ELF OTA) sharing one tANS engine and the `phi32` transform. Same
-source builds on Linux and Windows (`#ifdef` shims for aligned alloc and
-`mmap`). Every result is `memcmp == 0` or an exact count, and every compression
-ratio is identical to the reference run:
+Twenty non-LLM experiments (CFD, SIGINT, HFT, OLAP, MRI, submarine DAS, GNSS,
+LiDAR, TRNG audit, microVM migration, seismology, audio, nanopore, smart grid,
+weather, game physics, hyperspectral, turbine, calcium imaging, real ELF OTA)
+sharing one tANS engine and the `phi32` transform. Same source builds on Linux
+and Windows (`#ifdef` shims for aligned alloc and `mmap`). Every result is
+`memcmp == 0` or an exact count, and every compression ratio matches the
+reference run:
 
 | Batch | Use cases | Highlights |
 |---|---|---|
 | `batch1.c` | #01–#05 | wavefield 77.17% + CFL radar; SDR RFI notch 126.9 dB, 6/6 LPI pulses; HFT 2.14 b/tick; SQL pushdown COUNT=302380 exact; MRI T0 cos 0.999571 |
+| `batch2.c` | #06–#10 | DAS fiber 14.36% + 40/40 FEC-free heal; GNSS 50/50 SEU heal; LiDAR 15 edges; TRNG MDL 98.473% pinpoints bpos=5; microVM 16 MiB → 5.14 MiB |
 | `batch3.c` | #11–#15 | seismo trigger lag 1 sample; audio SNR 162.7 dB + 15/15 glitches; nanopore 3.98%; PMU arc-fault 0.0 ms; weather 7.80% |
 | `batch4.c` | #16–#20 | game replay 6.62%; hyperspectral 3/3 hits; turbine spall 10/10 at −54 dB; calcium 12/12 spikes; ELF OTA 63.27% round-trip |
 
 Build lines, the full output and the port notes are in
-[`usecases/nonllm/README.md`](usecases/nonllm/README.md). UC #06–#10 are not in
-this tree because their source is not in the repository.
+[`usecases/nonllm/README.md`](usecases/nonllm/README.md).
 
 ## XENO-CC (`xenocc/`)
 

@@ -11,6 +11,7 @@ as the UC #20 target).
 
 ```
 gcc -O3 -mavx2 -mbmi2 -mfma -ffp-contract=off -fopenmp batch1.c -lm -o batch1
+gcc -O3 -mavx2 -mbmi2 -mfma -ffp-contract=off -fopenmp batch2.c -lm -o batch2
 gcc -O3 -mavx2 -mbmi2 -mfma -ffp-contract=off -fopenmp batch3.c -lm -o batch3
 gcc -O3 -mavx2 -mbmi2 -mfma -ffp-contract=off -fopenmp batch4.c -lm -o batch4
 ```
@@ -24,6 +25,13 @@ gcc -O3 -mavx2 -mbmi2 -mfma -ffp-contract=off -fopenmp batch4.c -lm -o batch4
 [UC #03 HFT L3 Orderbook] 1M ticks -> 260.8 KiB (26.71% | 2.14 b/tick) | TWAP AR(2) Q=13.1x (bg=0.17x) | memcmp==0: EXACT
 [UC #04 OLAP SQL Pushdown] 32.0 MiB -> 22.1 MiB | Raw Scan=27.09 ms vs Pushdown=17.17 ms (x1.58) | COUNT=302380 (EXACT)
 [UC #05 MRI k-Space TriStream] T0 (25%): cos=0.999571 | T2 (100%): memcmp==0 -> EXACT
+
+[BATCH 2  UC #06 -> #10]
+[UC #06 Submarine DAS Fiber] 512 KiB -> 73.51 KiB (14.36% | x6.97) | 0-FEC Heal=40/40 (FP=0, maxErr=5.36e-07) | memcmp==0: EXACT
+[UC #07 Astro GNSS Doppler] 256 KiB -> 20.44 KiB (7.98% | x12.53) | SEU Rad Heal=50/50 (maxErr=4.88e-04) | memcmp==0: EXACT
+[UC #08 3D LiDAR SLAM] 256 KiB -> 82.10 KiB (32.07% | x3.12) | MED Obstacle Edges=15 | memcmp==0: EXACT
+[UC #09 TRNG/Side-Channel ARC-2099] 64 KiB MDL=98.473% (<100% = Leak!) | Pinpointed Leaking Bit: bpos=5 (w=0.92 vs avg=0.19)
+[UC #10 MicroVM Migration vmovntdq] 16.0 MiB -> 5.14 MiB (32.13% | x3.11) | memcmp==0: EXACT
 
 [BATCH 3  UC #11 -> #15]
 [UC #11 Seismo P-Wave] 256 KiB -> 33.69 KiB (13.16% | x7.60) | Trigger=42001 (true=42000, lag=1, FP=0) | memcmp==0: EXACT
@@ -45,7 +53,9 @@ Every compression ratio, count and detection result is identical to the
 instead of x4.21 because the machine has 4 cores and the ground-truth scan is
 sequential. UC #20 targets the running executable on Windows (and
 `/usr/bin/gcc` on Linux), so its size and wrong-key match differ from the AI
-Studio run while the round-trip stays exact.
+Studio run while the round-trip stays exact. UC #08 compresses to 82.10 KiB
+instead of 82.12 because `sinf` differs by one ULP between msvcrt and glibc;
+the round-trip and the 15 detected edges are identical.
 
 ## Port notes that were real bugs
 
@@ -57,9 +67,4 @@ Studio run while the round-trip stays exact.
   samples; it now runs blind (predictor = 0 before t=4), as the other use cases
   already did, so `memcmp == 0` is a real round-trip.
 
-## Not in this tree
-
-UC #06 -> #10 (submarine DAS, GNSS Doppler, LiDAR SLAM, TRNG side-channel
-audit, microVM migration) were run in the earlier session, but their source is
-not in this repository or this conversation, so they are not reproduced here
-rather than re-invented with different numbers.
+All twenty use cases are in this tree (`batch1`–`batch4`).

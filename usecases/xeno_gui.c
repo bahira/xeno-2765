@@ -88,7 +88,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_CREATE:
-        SetTimer(h, 1, 1500, NULL);
+        SetTimer(h, 1, 4000, NULL);
         return 0;
     case WM_TIMER:
         KillTimer(h, 1);

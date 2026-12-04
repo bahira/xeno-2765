@@ -50,6 +50,14 @@ for (const tier of ['T0', 'T1', 'T2']) {
   rows.push([`XENO ${tier}`, xv7.length, ms, q]);
 }
 
+// reuse the output buffer across decodes: what a renderer does between frames
+const reuse = new Float32Array(n);
+for (const tier of ['T0', 'T1', 'T2']) {
+  decodeXV7(ab, tier, reuse);
+  const ms = time(() => decodeXV7(ab, tier, reuse));
+  rows.push([`XENO ${tier} +reuse`, xv7.length, ms, 'same']);
+}
+
 const bytes = (b) => (b / 1024).toFixed(0) + ' KiB';
 console.log(`point cloud: ${n} weights (${n / 3} points x vec3)\n`);
 console.log('path'.padEnd(18), 'disk'.padStart(9), 'decode'.padStart(9), 'MiB/s'.padStart(9), 'quality');

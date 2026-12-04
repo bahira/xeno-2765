@@ -26,20 +26,23 @@ node web/serve.mjs              # then open http://localhost:8124/xeno_points.ht
 ## Measured here (Node 24, this machine)
 
 Point cloud, 393216 BF16 weights (131072 points x vec3). Node numbers are CPU
-time (not wall time, the machine was loaded at 93%); browser numbers are wall
-time from the page bench, same conditions:
+time (not wall time, the machine was loaded); browser numbers are wall time from
+the page bench, same conditions:
 
 ```
 path                    disk    decode     MiB/s quality
-raw BF16 -> F32      768 KiB  ~1.9 ms      ~800 exact
-XENO T0              577 KiB  ~4.7 ms      ~320 cos 1.00000 maxErr 1.15e-4
-XENO T1              577 KiB  ~4.4 ms      ~340 exact
-XENO T2              577 KiB  ~5.3 ms      ~280 exact
+raw BF16 -> F32      768 KiB  ~2.2 ms      ~690 exact
+XENO T0              577 KiB  ~3.3 ms      ~460 cos 1.00000 maxErr 1.15e-4
+XENO T1              577 KiB  ~3.3 ms      ~460 exact
+XENO T2              577 KiB  ~3.1 ms      ~480 exact
+XENO T2 +reuse buf   577 KiB  ~2.2 ms      ~690 exact
 ```
 
-Honest read: XENO decode is ~0.4x the speed of a bulk BF16→F32 conversion, but
-the container is 75.1% of BF16 and 37.6% of F32 on disk. The win is size (and
-I/O), not decode speed.
+Honest read: with a reused output buffer, XENO T2 decode is now at parity with a
+bulk BF16→F32 conversion on this machine (both ~2.2 ms), while the container is
+75.1% of BF16 and 37.6% of F32 on disk. In the browser (wall time, no CPU-time
+API) the tiers run at ~0.7x the raw path. The win is size and I/O at equal decode
+cost, not a decode-speed win over a trivial conversion.
 
 ## Why is XENO slower to decode?
 
@@ -49,10 +52,20 @@ I/O), not decode speed.
   assembly, then an exception pass for T1/T2. That is real work per weight.
 - The JS decoder is scalar; the C decoder uses AVX2/BMI2, which is why the CLI
   is much faster than this JS path.
-- Each `decodeXV7` allocates a new 1.5 MiB Float32Array, so repeated decodes also
-  pay GC.
-- Fixed here: T0 used to run a useless per-element `Math.fround` loop, making it
-  *slower* than T1/T2. It is removed.
+- Each `decodeXV7` without an `out` buffer allocates a new 1.5 MiB Float32Array,
+  so repeated decodes also pay GC. Pass a buffer to reuse it.
+
+What was fixed/optimized here:
+
+- T0 used to run a useless per-element `Math.fround` loop, making it *slower*
+  than T1/T2. Removed.
+- Decode writes F32 bits straight into a `Uint32Array` view (no float conversion
+  per element), processes one 16-byte nibble group as 32 weights with a
+  branch-free fast path, expands the exponent LUT once per block, and accepts a
+  reusable output buffer. Result: ~1.9x faster than the first JS version with
+  reuse (measured A/B), now at parity with the raw conversion in Node.
+- A mantissa lookup table was tried and was *slower* (0.80x) than shifts here,
+  so it was dropped.
 - Benchmarks only became comparable after warming every tier first (JIT) and
   switching Node timing to CPU time; wall-clock runs under load varied 10x.
 

@@ -23,7 +23,7 @@ scene.add(new THREE.GridHelper(10, 10, 0x1f2937, 0x1f2937));
 
 const stats = document.getElementById('stats');
 const tiersEl = document.getElementById('tiers');
-let container, rawBf16, points, tier = 'T2', decodeMs = 0;
+let container, rawBf16, points, tier = 'T2', decodeMs = 0, outBuf = null;
 
 // native path (no XENO): BF16 -> F32 in bulk, the cheapest possible conversion
 function rawConvert(buf) {
@@ -48,7 +48,8 @@ function colorsFor(pos) {
 function show(t) {
   tier = t;
   const a = performance.now();
-  const w = decodeXV7(container, t);
+  const w = decodeXV7(container, t, outBuf);
+  outBuf = w;
   decodeMs = performance.now() - a;
   const pos = w.subarray(0, w.length - (w.length % 3));
   const geo = new THREE.BufferGeometry();
@@ -87,10 +88,11 @@ document.getElementById('bench').onclick = () => {
     const ms = med(runs);
     lines.push(`raw   ${ms.toFixed(2)} ms  ${mibs(ms)} MiB/s`);
   }
+  const buf = new Float32Array(outBuf.length); // reused across runs: no GC in the measurement
   for (const t of TIERS) {
-    decodeXV7(container, t);
+    decodeXV7(container, t, buf);
     const runs = [];
-    for (let i = 0; i < 7; i++) { const a = performance.now(); decodeXV7(container, t); runs.push(performance.now() - a); }
+    for (let i = 0; i < 7; i++) { const a = performance.now(); decodeXV7(container, t, buf); runs.push(performance.now() - a); }
     const ms = med(runs);
     lines.push(`${t}   ${ms.toFixed(2)} ms  ${mibs(ms)} MiB/s`);
   }

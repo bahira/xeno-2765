@@ -8,25 +8,27 @@
 entry:
     sub rsp, 40                ; shadow space + 16-byte alignment
     mov r8, rdx                ; SystemTable (caller-saved)
-    mov rax, [r8+0x48]         ; SystemTable->ConOut
+    mov rax, [r8+0x40]         ; SystemTable->ConOut
     mov rcx, rax              ; this = ConOut
     lea rdx, [rel banner]     ; CHAR16*
     call [rax+8]              ; ConOut->OutputString
     add rsp, 40
 %ifdef QEMU_TEST
-    ; also write to COM1 (visible under -serial stdio) then exit QEMU
-    lea rsi, [rel banner_ascii]
+    ; also write to COM1 (visible under -serial stdio) then exit QEMU.
+    ; Only volatile registers (rax, rdx, r9, r10) are touched.
+    lea r9, [rel banner_ascii]
 .ser:
-    lodsb
+    mov al, [r9]
+    inc r9
     test al, al
     jz .serdone
-    mov bl, al
+    mov r10b, al
 .wait:
     mov dx, 0x3fd
     in al, dx
     test al, 0x20
     jz .wait
-    mov al, bl
+    mov al, r10b
     mov dx, 0x3f8
     out dx, al
     jmp .ser

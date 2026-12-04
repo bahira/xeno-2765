@@ -56,9 +56,10 @@ qemu-system-x86_64 -machine q35 -m 256 \
   -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot -net none
 ```
 
-Note: the QEMU package installed on this machine does not start (`0xC0000135`,
-`STATUS_DLL_NOT_FOUND`) because it needs `SDL3.dll` but ships `SDL2.dll`; the boot
-step is therefore documented, not verified here.
+Note: this machine's QEMU needs `SDL3.dll`, which the package does not ship (it
+ships `SDL2.dll`). Drop the official `SDL3.dll` (libsdl-org release) in a folder
+prepended to `PATH` and QEMU starts. Verified boot:
+`XENO kernel ok` printed (ConOut + COM1) then `qemu exit=3` (isa-debug-exit).
 
 ## Files
 

@@ -55,6 +55,16 @@ Virtual pointer, 4 GiB logical through a plain `float*`:
 [3] peak RSS 188.1 MiB for 4096 MiB logical (x21.8)
 ```
 
+Scaled to 28 GiB logical (AVX2 build, `hyperion_avx2.exe virt 28`):
+
+```
+[1] 28.00 GiB compressed to 1316.75 MiB (4.59%) in 46.20 s
+[2] 2000 random derefs over 28.00 GiB: faults=2000 err=0 avg=246.6 us (LRU 16 MiB)
+[3] peak RSS 1316.7 MiB for 28672 MiB logical (x21.8)
+```
+
+Same container size as the AI Studio 28 GiB run (1316.75 MiB, 4.59%, x21.77).
+
 On Windows this is `VirtualAlloc(PAGE_NOACCESS)` + a vectored exception handler
 + LRU `MEM_DECOMMIT`; on Linux `mmap PROT_NONE` + `SIGSEGV` + `madvise`.
 

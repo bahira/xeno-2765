@@ -108,3 +108,22 @@ Verified against the double-precision C reference (real weights):
 A real bug was found here: the row stream pointer was computed once per row but
 `gemv_row` advances it, so every token after the first read the next row's
 weights. It is now recomputed per token. `d` must be a multiple of 32.
+## Full transformer block + token loop (xeno_tblock.s)
+
+Per token: `h=LN1(x)`, `q=Wq h`, `k=Wk h`, `v=Wv h` appended to a KV cache,
+per-head `softmax(q K^T / sqrt(hd)) V`, `x += Wo o`, `h=LN2(x)`,
+`g=W1 h`, `g=GELU(g)`, `x += W2 g`. The token loop runs T steps
+autoregressively with the KV cache.
+
+Verified against the double-precision C reference:
+
+| T x d, H, dff | asm sum / argmax | C sum / argmax |
+|---|---|---|
+| 4 x 32, H=2, 64 | -4.362427 / 19 | -4.362426391 / 19 |
+| 8 x 32, H=4, 64 | -4.280625 / 11 | -4.280624660 / 11 |
+| 1 x 64, H=4, 128 | -4.054842 / 19 | -4.054840817 / 19 |
+| 6 x 64, H=4, 128 | -2.923415 / 31 | -2.923416534 / 31 |
+
+A real bug was found here: `gemv_row` bounded the escape cursor by `r15`,
+which holds H in these kernels, so with `nesc > H` the remaining escapes were
+silently dropped. The bound is now `nesc` (fixed in `xeno_attn.s` too).

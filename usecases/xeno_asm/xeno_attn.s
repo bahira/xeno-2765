@@ -392,7 +392,7 @@ gemv_row:
     addss xmm0, [rip + tmp8 + 28]
 .gre:
     mov r11, [rip + cur]
-    cmp r11, r15
+    cmp r11, [rip + nescp]
     jae .gred
     mov edx, [rbx + r11*4]
     mov rax, [rip + rowbase]

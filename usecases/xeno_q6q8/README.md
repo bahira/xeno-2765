@@ -113,6 +113,13 @@ GiB/s. **The fastest lossless path on this CPU is the in-register kernel, not
 decompress-then-compute**: the tANS path is 3.3× slower end to end even using
 both cores.
 
+One more layout was measured: the full 8-bit exponent plane with no Top-15 LUT
+and no escape branch (16 b/w, no compression at all). It is exact (the dot
+matches raw BF16) but 0.63-0.72× raw, i.e. strictly dominated by the 12 b/w
+in-register kernel: the LUT + escape scheme costs nothing measurable and saves
+25%. The trade-off curve on this CPU is therefore 1.0× at 100% (raw), 0.64-0.77×
+at 75% (in-register), 0.15-0.19× at 67% (tANS): no point beats raw BF16.
+
 ### Bucket-factored integer GEMV (tried, rejected)
 
 The last plausible >1× path on CPU: group the products by the joint exponent

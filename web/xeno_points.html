@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>XENO points - Three.js</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e14; color: #d7dce5; font: 13px/1.4 system-ui, sans-serif; }
+  #ui { position: fixed; top: 10px; left: 10px; z-index: 2; background: #111827cc; padding: 10px 12px; border-radius: 8px; }
+  #ui button { background: #1f2937; color: #d7dce5; border: 1px solid #374151; border-radius: 5px; padding: 3px 9px; margin-right: 4px; cursor: pointer; }
+  #ui button.on { background: #2563eb; border-color: #2563eb; }
+  #stats { white-space: pre; margin-top: 8px; color: #9ca3af; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <b>XENO v7 · Three.js</b><br>
+  tier: <span id="tiers"></span><br>
+  <button id="bench">bench tiers</button>
+  <div id="stats">loading…</div>
+</div>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="./xeno_points.js"></script>
+</body>
+</html>

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>XENO points - Canvas2D</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e14; color: #d7dce5; font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
+  #ui { position: fixed; top: 10px; left: 10px; background: #111827cc; padding: 10px 12px; border-radius: 8px; z-index: 2; }
+  button { background: #1f2937; color: #d7dce5; border: 1px solid #374151; border-radius: 5px; padding: 3px 9px; margin-right: 4px; cursor: pointer; }
+  button.on { background: #2563eb; border-color: #2563eb; }
+  #stats { white-space: pre; margin-top: 8px; color: #9ca3af; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <b>XENO v7 · Canvas2D</b><br>
+  tier: <span id="tiers"></span>
+  <button id="bench">bench</button>
+  <div id="stats">loading…</div>
+</div>
+<canvas id="cv"></canvas>
+<script type="module">
+import { decodeXV7 } from './xeno_decode.js';
+
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const stats = document.getElementById('stats'), tiersEl = document.getElementById('tiers');
+const TIERS = ['T0', 'T1', 'T2'];
+let container, pos, tier = 'T2', decodeMs = 0, angle = 0;
+
+function resize() { cv.width = innerWidth; cv.height = innerHeight; }
+resize(); addEventListener('resize', resize);
+
+function show(t) {
+  tier = t;
+  const a = performance.now();
+  const w = decodeXV7(container, t);
+  decodeMs = performance.now() - a;
+  pos = w.subarray(0, w.length - (w.length % 3));
+  [...tiersEl.querySelectorAll('button')].forEach(b => b.classList.toggle('on', b.textContent === t));
+  update();
+}
+function update() {
+  const n = pos.length / 3;
+  stats.textContent = `tier ${tier}\ncontainer ${(container.byteLength / 1024).toFixed(0)} KiB\npoints ${n}\ndecode ${decodeMs.toFixed(2)} ms\n${(n * 12 / 1048576 / (decodeMs / 1000)).toFixed(0)} MiB/s out`;
+}
+for (const t of TIERS) { const b = document.createElement('button'); b.textContent = t; b.onclick = () => show(t); tiersEl.appendChild(b); }
+document.getElementById('bench').onclick = () => {
+  const med = a => [...a].sort((x, y) => x - y)[a.length >> 1], lines = [];
+  for (const t of TIERS) {
+    decodeXV7(container, t);
+    const runs = [];
+    for (let i = 0; i < 7; i++) { const a = performance.now(); decodeXV7(container, t); runs.push(performance.now() - a); }
+    lines.push(`${t} ${med(runs).toFixed(2)} ms`);
+  }
+  stats.textContent = lines.join('\n') + `\ndisk ${(container.byteLength / 1024).toFixed(0)} KiB`;
+};
+
+const COS = Math.cos, SIN = Math.sin;
+function frame() {
+  ctx.fillStyle = '#0b0e14'; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (pos) {
+    const cx = cv.width / 2, cy = cv.height / 2, s = Math.min(cv.width, cv.height) * 0.16;
+    const ca = COS(angle), sa = SIN(angle), cb = COS(0.5), sb = SIN(0.5);
+    for (let i = 0; i < pos.length; i += 3) {
+      const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+      const x1 = x * ca - z * sa, z1 = x * sa + z * ca;       // spin Y
+      const y1 = y * cb - z1 * sb, z2 = y * sb + z1 * cb;     // tilt X
+      const d = 6 / (6 + z2);
+      const px = cx + x1 * s * d, py = cy + y1 * s * d;
+      const l = Math.hypot(x, y, z) || 1;
+      ctx.fillStyle = `rgb(${(128 + 127 * x / l) | 0},${(128 + 127 * y / l) | 0},${(128 + 127 * z / l) | 0})`;
+      ctx.fillRect(px, py, 1.2, 1.2);
+    }
+  }
+  angle += 0.006;
+  requestAnimationFrame(frame);
+}
+
+fetch('./points.xv7').then(r => r.arrayBuffer()).then(buf => { container = buf; show('T2'); frame(); })
+  .catch(e => { stats.textContent = 'load failed: ' + e.message; });
+</script>
+</body>
+</html>

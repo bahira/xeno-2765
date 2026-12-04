@@ -1,0 +1,326 @@
+; kernel.asm - a real mini kernel: take over from UEFI, own GDT/IDT, PIT, keyboard.
+; Build: nasm -f bin kernel.asm -o kernel.efi
+; Boot (QEMU + OVMF, serial captured):
+;   qemu-system-x86_64 -machine q35 -m 256 \
+;     -drive if=pflash,format=raw,readonly=on,file=edk2-x86_64-code.fd \
+;     -drive if=pflash,format=raw,file=vars.fd \
+;     -drive format=raw,file=fat:rw:esp -nographic -monitor none \
+;     -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot -net none
+%include "efi_header.inc"
+
+%define MMAP_BUFSZ 131072
+
+entry:
+    mov r15, rdx                 ; SystemTable
+    mov r13, rcx                 ; ImageHandle
+    call serial_init
+    lea r9, [rel msg_boot]
+    call serial_puts
+    mov r14, [r15+0x60]          ; BootServices
+
+    ; GetMemoryMap then ExitBootServices, retry if the map changed
+    mov qword [rel mmap_size], MMAP_BUFSZ
+.map_retry:
+    sub rsp, 40
+    lea rax, [rel mmap_ver]
+    mov [rsp+32], rax
+    lea rcx, [rel mmap_size]
+    lea rdx, [rel mmap_buf]
+    lea r8,  [rel mmap_key]
+    lea r9,  [rel mmap_desc]
+    mov rax, [r14+0x38]          ; GetMemoryMap
+    call rax
+    add rsp, 40
+
+    sub rsp, 40
+    mov rcx, r13
+    mov rdx, [rel mmap_key]
+    mov rax, [r14+0xE8]          ; ExitBootServices
+    call rax
+    add rsp, 40
+    test rax, rax
+    jnz .map_retry
+
+    ; ---- UEFI is gone: we own the machine ----
+    cli
+    lea r9, [rel msg_ebs]
+    call serial_puts
+    call setup_gdt
+    call setup_idt
+    call setup_pic
+    call setup_pit
+    call vga_init
+    lea r9, [rel msg_alive]
+    call serial_puts
+    sti
+.loop:
+    hlt
+    jmp .loop
+
+; ------------------------------------------------------------------ helpers
+serial_init:
+    mov dx, 0x3f9
+    xor al, al
+    out dx, al
+    mov dx, 0x3fb
+    mov al, 0x80
+    out dx, al
+    mov dx, 0x3f8
+    mov al, 1
+    out dx, al
+    mov dx, 0x3f9
+    xor al, al
+    out dx, al
+    mov dx, 0x3fb
+    mov al, 0x03
+    out dx, al
+    mov dx, 0x3fa
+    mov al, 0xC7
+    out dx, al
+    ret
+
+serial_putc:                     ; al = char; clobbers rax, rdx, r10
+    mov r10b, al
+.wait:
+    mov dx, 0x3fd
+    in al, dx
+    test al, 0x20
+    jz .wait
+    mov al, r10b
+    mov dx, 0x3f8
+    out dx, al
+    ret
+
+serial_puts:                     ; r9 = 0-terminated string
+    push r9
+.next:
+    mov al, [r9]
+    test al, al
+    jz .done
+    call serial_putc
+    inc r9
+    jmp .next
+.done:
+    pop r9
+    ret
+
+hex_byte:                        ; al = byte; clobbers rax, r11, r10
+    mov r11b, al
+    shr al, 4
+    call hex_nib
+    mov al, r11b
+    and al, 0x0f
+    call hex_nib
+    ret
+hex_nib:
+    cmp al, 10
+    jb .num
+    add al, 'a'-10
+    jmp .out
+.num:
+    add al, '0'
+.out:
+    call serial_putc
+    ret
+
+; ------------------------------------------------------------------ GDT
+setup_gdt:
+    mov word [rel gdtr], gdt_end-gdt-1
+    lea rax, [rel gdt]
+    mov [rel gdtr+2], rax
+    lgdt [rel gdtr]
+    push 0x08
+    lea rax, [rel .reload]
+    push rax
+    retfq
+.reload:
+    mov ax, 0x10
+    mov ds, ax
+    mov es, ax
+    mov fs, ax
+    mov gs, ax
+    mov ss, ax
+    ret
+
+; ------------------------------------------------------------------ IDT
+set_gate:                        ; rdi = vector, rsi = handler
+    mov rax, rdi
+    shl rax, 4
+    lea rbx, [rel idt]
+    add rbx, rax
+    mov [rbx], si
+    mov word [rbx+2], 0x08
+    mov byte [rbx+4], 0
+    mov byte [rbx+5], 0x8E
+    mov rax, rsi
+    shr rax, 16
+    mov [rbx+6], ax
+    shr rax, 16
+    mov [rbx+8], eax
+    mov dword [rbx+12], 0
+    ret
+
+setup_idt:
+    xor rdi, rdi
+.fill:
+    lea rsi, [rel isr_default]
+    call set_gate
+    inc rdi
+    cmp rdi, 256
+    jb .fill
+    lea rsi, [rel isr_timer]
+    mov rdi, 32
+    call set_gate
+    lea rsi, [rel isr_kb]
+    mov rdi, 33
+    call set_gate
+    mov word [rel idtr], 4095
+    lea rax, [rel idt]
+    mov [rel idtr+2], rax
+    lidt [rel idtr]
+    ret
+
+isr_default:
+    lea r9, [rel msg_exc]
+    call serial_puts
+    cli
+.h:
+    hlt
+    jmp .h
+
+isr_timer:
+    push rax
+    push rdx
+    push r10
+    push r11
+    inc qword [rel ticks]
+    mov al, '.'
+    call serial_putc
+    mov rax, [rel ticks]
+    mov rdi, 0xB8000 + (2*80)*2
+    and al, 0x0f
+    cmp al, 10
+    jb .digit
+    add al, 'a'-10-'0'
+.digit:
+    add al, '0'
+    mov ah, 0x0E
+    mov [rdi], ax
+    mov al, 0x20
+    out 0x20, al
+    cmp qword [rel ticks], 30
+    jb .done
+    mov dx, 0x501
+    mov al, 1
+    out dx, al
+.done:
+    pop r11
+    pop r10
+    pop rdx
+    pop rax
+    iretq
+
+isr_kb:
+    push rax
+    push rdx
+    push r10
+    push r11
+    in al, 0x60
+    call hex_byte
+    mov al, 0x20
+    out 0x20, al
+    pop r11
+    pop r10
+    pop rdx
+    pop rax
+    iretq
+
+; ------------------------------------------------------------------ PIC + PIT
+setup_pic:
+    mov al, 0x11
+    out 0x20, al
+    out 0xA0, al
+    mov al, 0x20
+    out 0x21, al
+    mov al, 0x28
+    out 0xA1, al
+    mov al, 0x04
+    out 0x21, al
+    mov al, 0x02
+    out 0xA1, al
+    mov al, 0x01
+    out 0x21, al
+    out 0xA1, al
+    mov al, 0xFC                 ; enable IRQ0 (timer) + IRQ1 (keyboard)
+    out 0x21, al
+    mov al, 0xFF
+    out 0xA1, al
+    ret
+
+setup_pit:
+    mov al, 0x36
+    out 0x43, al
+    mov ax, 11932               ; ~100 Hz
+    out 0x40, al
+    mov al, ah
+    out 0x40, al
+    ret
+
+; ------------------------------------------------------------------ VGA text
+vga_init:
+    mov rdi, 0xB8000
+    mov rcx, 80*25
+    mov ax, 0x0720
+    rep stosw
+    lea rsi, [rel vga_banner]
+    mov rdi, 0xB8000
+.v:
+    lodsb
+    test al, al
+    jz .done
+    mov ah, 0x0F
+    mov [rdi], ax
+    add rdi, 2
+    jmp .v
+.done:
+    ret
+
+; ------------------------------------------------------------------ data
+align 4096, db 0
+reloc_page:
+    dd data_page,12
+    dw 0xa000,0
+align 4096, db 0
+data_page:
+    dq PREFERRED_BASE+entry
+
+msg_boot:  db 'XENO kernel: UEFI entry',13,10,0
+msg_ebs:   db 'XENO kernel: boot services exited',13,10,0
+msg_alive: db 'XENO kernel: interrupts on, hlt loop',13,10,0
+msg_exc:   db 13,10,'XENO kernel: EXCEPTION, halted',13,10,0
+vga_banner: db 'XENO OS - bare metal kernel',0
+
+gdt: dq 0
+     dq 0x00AF9A000000FFFF
+     dq 0x00CF92000000FFFF
+gdt_end:
+gdtr: dw 0
+      dq 0
+
+align 16
+idt: times 256*16 db 0
+idtr: dw 0
+      dq 0
+
+ticks: dq 0
+
+mmap_size: dq 0
+mmap_key:  dq 0
+mmap_desc: dq 0
+mmap_ver:  dd 0
+mmap_buf:  resb MMAP_BUFSZ
+
+align 512, db 0
+data_end:
+align 4096, db 0
+virtual_end:

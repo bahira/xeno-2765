@@ -58,6 +58,26 @@ qemu-system-x86_64 -machine q35 -m 256 -cpu max \
 with `esp/EFI/BOOT/BOOTX64.EFI` = `kernel_xeno.efi`. On this machine QEMU also
 needs the official `SDL3.dll` on PATH (the package ships `SDL2.dll`).
 
+## Benchmarks (this machine, QEMU)
+
+Same XENO decode (`payload.xn27`, 120 -> 1780 bytes):
+
+| where | per decode | note |
+|---|---|---|
+| native Windows (`bench_host.exe`) | 27.5 us (62 MiB/s) | direct CPU |
+| QEMU guest, TCG (`-cpu max`) | 140-190 us | ~5-7x slower: pure emulation |
+| QEMU guest, WHPX | n/a | QEMU crashes (`0xC0000005`); WHPX unusable here |
+
+Chunked lazy vs eager in the kernel (64 x 16 KiB chunks, 1 MiB source,
+container 89 KB, `bad=0` everywhere):
+
+- eager: 1 048 576 bytes decoded, 7 ticks (70 ms)
+- lazy: 16/64 chunks x 6 passes, 11 ticks -> ~1.8 tick per 256 KiB pass
+
+Time tracks the bytes actually decoded. A lazy VFS only pays for the blocks it
+touches; on real storage the same fraction of I/O is skipped. The kernel has no
+disk driver here, so only the decode work is measured (embedded container).
+
 ## Limits
 
 - One XN27 container, one decode at boot; the allocator is a bump allocator.

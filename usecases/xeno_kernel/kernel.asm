@@ -54,13 +54,16 @@ entry:
     call vga_init
     lea r9, [rel msg_alive]
     call serial_puts
+    sti
 %ifdef XENO_C
     extern xeno_run
     sub rsp, 40
     call xeno_run
     add rsp, 40
+    mov dx, 0x501
+    mov al, 1
+    out dx, al
 %endif
-    sti
 .loop:
     hlt
     jmp .loop
@@ -201,7 +204,10 @@ isr_timer:
     push rdx
     push r10
     push r11
+    push rdi
     inc qword [rel ticks]
+    cmp qword [rel bench], 0
+    jne .no_ui
     mov al, '.'
     call serial_putc
     mov rax, [rel ticks]
@@ -214,14 +220,15 @@ isr_timer:
     add al, '0'
     mov ah, 0x0E
     mov [rdi], ax
-    mov al, 0x20
-    out 0x20, al
     cmp qword [rel ticks], 30
-    jb .done
+    jb .no_ui
     mov dx, 0x501
     mov al, 1
     out dx, al
-.done:
+.no_ui:
+    mov al, 0x20
+    out 0x20, al
+    pop rdi
     pop r11
     pop r10
     pop rdx
@@ -450,7 +457,12 @@ idt: times 256*16 db 0
 idtr: dw 0
       dq 0
 
+%ifdef XENO_C
+global ticks
+global bench
+%endif
 ticks: dq 0
+bench: dq 0
 
 mmap_size: dq 0
 mmap_key:  dq 0

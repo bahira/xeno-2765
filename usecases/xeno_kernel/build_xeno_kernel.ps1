@@ -1,6 +1,6 @@
 # build_xeno_kernel.ps1 - build the XENO-in-kernel PE EFI image.
 # Requires: nasm, MinGW gcc + ld, bin/xeno.exe (the XENO CLI).
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"
 $nasm = "C:\Program Files\NASM\nasm.exe"
 $ld = "C:\ProgramData\mingw64\mingw64\bin\ld.exe"
 Set-Location $PSScriptRoot

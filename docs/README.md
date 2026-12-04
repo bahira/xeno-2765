@@ -8,6 +8,7 @@ figure is external, it is labelled as such and never mixed with a local measurem
 | [XENO_WILD.md](XENO_WILD.md) | Rowhammer exponent bound, Squiggle, Swarm-Sync, Attention pruning and LUT-ALU (implemented); Unified-4K router and self-speculative (external) |
 | [XENO_SYSTEM.md](XENO_SYSTEM.md) | CLI SHA256 round-trips, trained draft acceptance, RoPE-KV + pruning at T=32768, the Windows lazy page store, and what is blocked |
 | [XENO_OS_llm_asm.md](XENO_OS_llm_asm.md) | the llm.asm loader integration math |
+| [../usecases/hyperion/README.md](../usecases/hyperion/README.md) | compressed-domain systems experiments (Hyperion/Omega/Wave/Trinity), Windows + Linux build |
 
 **Status legend**
 

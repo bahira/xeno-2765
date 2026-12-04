@@ -133,6 +133,26 @@ corpus-dependent: on these small Windows PE files zlib -9 moves by −0.25 % to 
 +0.05 % to +0.78 % (i.e. mostly neutral, sometimes worse); on a 1.24 MiB Linux `gcc-12` ELF it was
 lzma 31.29 % → BCJ+lzma 30.74 %. Use it on large ELF/machine-code streams, not blindly.
 
+## XENO-HYPERION / OMEGA / WAVE / TRINITY (`usecases/hyperion`)
+
+Windows port (the Linux path is kept behind `#ifdef`) of the compressed-domain
+systems experiments. Every line below is `memcmp == 0` or an exact count.
+Build lines and full notes: [`usecases/hyperion/README.md`](usecases/hyperion/README.md).
+
+| Program | What it does | Result here |
+|---|---|---|
+| `hyperion synth` | 1-step RoPE predictor + 5-way tANS tile codec | 2.00 GiB → 94.05 MiB (**4.59%**, ×21.78), bit-exact, 11/11 anchors |
+| `hyperion virt 28` | plain `float*` over the compressed arena (VEH + LRU) | **28.00 GiB logical in 1316.7 MiB RSS** (×21.8), 2000 random reads, 0 errors |
+| `hyperion weights` | Top7-3Bit on real Qwen2.5-0.5B BF16 | **74.1–75.1%**, bit-exact; AVX2 in-register GEMV 6.44 GB/s, max err 2e-9 |
+| `omega` | JIT + stego/Rowhammer healing + ZeroCopy-MoE + time-travel debugger | 4/4 stages, Top-2 EXACT, NaN at Step#67[42424], replay bit-exact |
+| `wave` | 2D wave PDE solved on compressed tiles | 512² × 100 steps **bit-exact** vs naive; 12.00 GiB logical in 17.5 MiB RSS |
+| `trinity` | DNA storage/exec/heal, 4.29B-row OLAP, cloak | DNA exec 973, 40/40 mutations healed; 16.00 GiB → 1147.65 MiB (7.00%); 7.9993 b/B |
+
+Honest limits: the 4.59% ratio is a property of the smooth synthetic signal — on
+real weights the same RoPE predictor expands them (267%), and Top7-3Bit is the
+path that holds at ~75%. Throughput is lower here (4 cores) than on the 8-core
+reference; ratios and exactness are machine-independent.
+
 ## XENO-CC (`xenocc/`)
 
 A source-to-source pass: it profiles a static BF16 tensor at build time, packs it
@@ -171,6 +191,7 @@ the three variants.
 | [`docs/XENO_OS_lazy.md`](docs/XENO_OS_lazy.md) | Linux lazy VFS: models larger than RAM, bounded residency, EIO/SIGBUS on corruption |
 | [`docs/XENO_CERTIFIED.md`](docs/XENO_CERTIFIED.md) | certified mantissa-plane decoding (25.9% of planes on Digits, per-weight exceptions 12.3%, 0 mismatches), real Qwen lm_head envelope sampling, and libm-free unitary RoPE rotation (C + NASM) |
 | [`usecases/part3/external/README.md`](usecases/part3/external/README.md) | external reference sources from the Linux run, the per-feature split in `features/`, and what reproduces on this machine |
+| [`usecases/hyperion/README.md`](usecases/hyperion/README.md) | compressed-domain systems experiments (Hyperion/Omega/Wave/Trinity): synthetic container, 28 GiB virtual pointer, real Qwen weights, and the Windows/Linux port notes |
 
 ## Layout
 
@@ -188,6 +209,7 @@ miniz/     vendored miniz 2.x split (deflate baseline for `b`, MIT)
 usecases/  the receipts — one reproducible benchmark per domain, all memcmp == 0
            part3/external/   reference sources not built here (see its README)
              features/       one documented file per prototype, for rework
+           hyperion/         compressed-domain systems experiments (see its README)
 docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
 osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it

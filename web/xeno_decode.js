@@ -28,8 +28,6 @@ export function decodeBlock(u8, o, out, wStart, count, tier = 'T2') {
       const m = u8[sm + idx];
       out[wStart + idx] = bitsToF32(((m & 0x80) << 8) | (u8[e + 2] << 7) | (m & 0x7F));
     }
-  } else if (tier === 'T0') {
-    for (let i = 0; i < count; i++) out[wStart + i] = Math.fround(out[wStart + i]); // no-op keepaway
   }
 }
 

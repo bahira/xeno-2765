@@ -25,20 +25,36 @@ node web/serve.mjs              # then open http://localhost:8124/xeno_points.ht
 
 ## Measured here (Node 24, this machine)
 
-Point cloud, 393216 BF16 weights (131072 points x vec3):
+Point cloud, 393216 BF16 weights (131072 points x vec3). Node numbers are CPU
+time (not wall time, the machine was loaded at 93%); browser numbers are wall
+time from the page bench, same conditions:
 
 ```
 path                    disk    decode     MiB/s quality
-raw BF16 -> F32      768 KiB   1.06 ms      1419 exact
-XENO T0              577 KiB   2.98 ms       503 cos 1.00000 maxErr 1.15e-4
-XENO T1              577 KiB   2.89 ms       519 exact
-XENO T2              577 KiB   2.92 ms       513 exact
+raw BF16 -> F32      768 KiB  ~1.9 ms      ~800 exact
+XENO T0              577 KiB  ~4.7 ms      ~320 cos 1.00000 maxErr 1.15e-4
+XENO T1              577 KiB  ~4.4 ms      ~340 exact
+XENO T2              577 KiB  ~5.3 ms      ~280 exact
 ```
 
-Honest read: on an in-memory fixture XENO decode is ~0.35x the speed of a bulk
-BF16→F32 conversion, but the container is 75.1% of BF16 and 37.6% of F32 on disk.
-The win is size (and I/O), not decode speed; T0 gives a usable preview from the
-same bytes without the exception pass.
+Honest read: XENO decode is ~0.4x the speed of a bulk BF16→F32 conversion, but
+the container is 75.1% of BF16 and 37.6% of F32 on disk. The win is size (and
+I/O), not decode speed.
+
+## Why is XENO slower to decode?
+
+- Raw BF16→F32 is one shift per element over typed arrays (`u32[i] = u16[i] << 16`),
+  nearly memcpy speed.
+- XENO decodes entropy-coded blocks: LUT lookup, nibble extraction, mantissa
+  assembly, then an exception pass for T1/T2. That is real work per weight.
+- The JS decoder is scalar; the C decoder uses AVX2/BMI2, which is why the CLI
+  is much faster than this JS path.
+- Each `decodeXV7` allocates a new 1.5 MiB Float32Array, so repeated decodes also
+  pay GC.
+- Fixed here: T0 used to run a useless per-element `Math.fround` loop, making it
+  *slower* than T1/T2. It is removed.
+- Benchmarks only became comparable after warming every tier first (JIT) and
+  switching Node timing to CPU time; wall-clock runs under load varied 10x.
 
 ## Limits
 

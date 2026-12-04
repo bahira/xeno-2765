@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { decodeXV7 } from './xeno_decode.js';
 
 const URL_XV7 = './points.xv7';
+const URL_BF16 = './points.bf16';
 const TIERS = ['T0', 'T1', 'T2'];
 
 const scene = new THREE.Scene();
@@ -22,7 +23,14 @@ scene.add(new THREE.GridHelper(10, 10, 0x1f2937, 0x1f2937));
 
 const stats = document.getElementById('stats');
 const tiersEl = document.getElementById('tiers');
-let container, points, tier = 'T2', decodeMs = 0;
+let container, rawBf16, points, tier = 'T2', decodeMs = 0;
+
+// native path (no XENO): BF16 -> F32 in bulk, the cheapest possible conversion
+function rawConvert(buf) {
+  const u16 = new Uint16Array(buf), u32 = new Uint32Array(u16.length);
+  for (let i = 0; i < u16.length; i++) u32[i] = u16[i] << 16;
+  return new Float32Array(u32.buffer);
+}
 
 // colors by direction so the shape reads without lighting
 function colorsFor(pos) {
@@ -66,19 +74,34 @@ for (const t of TIERS) {
 }
 
 document.getElementById('bench').onclick = () => {
+  if (!container) return; // page still loading
   const med = a => [...a].sort((x, y) => x - y)[a.length >> 1];
+  const n = rawBf16 ? rawBf16.byteLength / 2 : 0;
+  const mibs = ms => n ? ((n * 4 / 1048576) / (ms / 1000)).toFixed(0) : '?';
   const lines = [];
+  if (rawBf16) rawConvert(rawBf16);
+  for (const t of TIERS) decodeXV7(container, t); // warm every path, fair JIT
+  if (rawBf16) {
+    const runs = [];
+    for (let i = 0; i < 7; i++) { const a = performance.now(); rawConvert(rawBf16); runs.push(performance.now() - a); }
+    const ms = med(runs);
+    lines.push(`raw   ${ms.toFixed(2)} ms  ${mibs(ms)} MiB/s`);
+  }
   for (const t of TIERS) {
     decodeXV7(container, t);
     const runs = [];
     for (let i = 0; i < 7; i++) { const a = performance.now(); decodeXV7(container, t); runs.push(performance.now() - a); }
-    lines.push(`${t} ${med(runs).toFixed(2)} ms`);
+    const ms = med(runs);
+    lines.push(`${t}   ${ms.toFixed(2)} ms  ${mibs(ms)} MiB/s`);
   }
-  stats.textContent = lines.join('\n') + `\ndisk ${(container.byteLength / 1024).toFixed(0)} KiB`;
+  stats.textContent = lines.join('\n') + `\ndisk xv7 ${(container.byteLength / 1024).toFixed(0)} KiB` + (rawBf16 ? ` / bf16 ${(rawBf16.byteLength / 1024).toFixed(0)} KiB` : '');
 };
 
-fetch(URL_XV7).then(r => r.arrayBuffer()).then(buf => {
-  container = buf;
+Promise.all([
+  fetch(URL_XV7).then(r => r.arrayBuffer()),
+  fetch(URL_BF16).then(r => r.arrayBuffer()).catch(() => null),
+]).then(([xv7, bf16]) => {
+  container = xv7; rawBf16 = bf16;
   show('T2');
 }).catch(e => { stats.textContent = 'load failed: ' + e.message; });
 

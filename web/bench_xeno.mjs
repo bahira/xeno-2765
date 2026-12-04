@@ -18,10 +18,17 @@ function bf16ToF32(buf) {
 const truth = bf16ToF32(bf16);
 
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
-function time(fn, reps = 9) {
+// CPU time, not wall time: stable even when other processes load the machine.
+// Windows CPU accounting is coarse (~16 ms), so time a batch and divide.
+function time(fn, reps = 7, batch = 50) {
   fn(); fn(); // warm-up
   const t = [];
-  for (let i = 0; i < reps; i++) { const a = performance.now(); fn(); t.push(performance.now() - a); }
+  for (let i = 0; i < reps; i++) {
+    const a = process.cpuUsage();
+    for (let k = 0; k < batch; k++) fn();
+    const d = process.cpuUsage(a);
+    t.push((d.user + d.system) / 1000 / batch);
+  }
   return median(t);
 }
 function cos(a, b) { let d = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return d / Math.sqrt(na * nb); }
@@ -29,6 +36,10 @@ function maxErr(a, b) { let m = 0; for (let i = 0; i < a.length; i++) m = Math.m
 function exact(a, b) { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
 
 const rows = [];
+// warm every path first so the JIT is hot for all of them, not just the last tier
+bf16ToF32(bf16);
+for (const t of ['T0', 'T1', 'T2']) decodeXV7(ab, t);
+
 // without XENO: read raw BF16, convert every weight to F32
 rows.push(['raw BF16 -> F32', bf16.length, time(() => bf16ToF32(bf16)), 'exact']);
 

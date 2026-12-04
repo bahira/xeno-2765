@@ -7,6 +7,8 @@ no libc, no runtime. Entry point only, kernel32 for file I/O, timing and exit.
 |---|---|
 | `xeno_gemv.s` | GAS Intel syntax, AVX2. Decodes the lossless stream (4-bit exponent codes + `M = sign\|mant7`) in registers, FMA dot, exact escape correction, prints `float bits (8 hex) \| elapsed ticks (16 hex) \| frequency (16 hex)`. |
 | `dump_stream.c` | Writes `bundle.bin` (`u64 n \| u32 nesc \| u32 pad \| u8 lut[16] \| stream \| x \| esc_idx \| esc_e`) and prints the C reference bits. |
+| `xeno_layer.s` | Full layer in assembly: multi-row matmul (row GEMV), softmax with a polynomial `exp` (no libm), argmax, categorical sampling (xorshift32 + inverse CDF). Prints `argmax \| sample \| sum \| p[sample]` as hex. |
+| `dump_layer.c` | Writes `layer.bin` for the layer kernel and prints the double-precision C reference. |
 
 ## Build and run
 
@@ -39,6 +41,24 @@ Speed on 69.7M weights (best of 3 asm runs, C best of 31):
 |---|---|---|
 | pure asm | 35.8 | 1.95 |
 | gcc -O3 C | 36.9 | 1.89 |
+
+## Full layer (`xeno_layer.s`)
+
+matmul (one GEMV per row, shared x) -> softmax (max subtract, polynomial `exp`,
+normalize) -> argmax -> categorical sampling. The `exp` is a degree-5 polynomial
+on `2^f` with the integer exponent rebuilt in the float bits (no libm, ~2e-6
+relative error). The sampler is xorshift32 with `u = (state >> 8) / 2^24` and an
+inverse-CDF walk.
+
+Verified against the double-precision C reference on real `down_proj` weights:
+
+| shape | argmax | sample | p[sample] asm | p[sample] C |
+|---|---|---|---|---|
+| 64x512 | 44 | 34 | 0.01484744 | 0.014847432 |
+| 128x1024 | 94 | 68 | 0.006457995 | 0.006457992 |
+
+The argmax and sampled index match exactly; the probability differs by ~5e-7
+relative (float `exp` approximation vs libm `exp`).
 
 ## Honest limits
 

@@ -1,0 +1,54 @@
+# XENO GEMV in pure x86-64 assembly (`usecases/xeno_asm`)
+
+The lossless XENO in-register GEMV rewritten in hand-written assembly: no CRT,
+no libc, no runtime. Entry point only, kernel32 for file I/O, timing and exit.
+
+| File | Role |
+|---|---|
+| `xeno_gemv.s` | GAS Intel syntax, AVX2. Decodes the lossless stream (4-bit exponent codes + `M = sign\|mant7`) in registers, FMA dot, exact escape correction, prints `float bits (8 hex) \| elapsed ticks (16 hex) \| frequency (16 hex)`. |
+| `dump_stream.c` | Writes `bundle.bin` (`u64 n \| u32 nesc \| u32 pad \| u8 lut[16] \| stream \| x \| esc_idx \| esc_e`) and prints the C reference bits. |
+
+## Build and run
+
+```
+gcc -c xeno_gemv.s -o xeno_gemv.o
+gcc -nostdlib -nostartfiles -o xeno_gemv xeno_gemv.o -lkernel32 \
+    -Wl,--entry=_start -Wl,--subsystem,console
+gcc -O3 -mavx2 -mfma -ffp-contract=off dump_stream.c -lm -o dump_stream
+./dump_stream weights.bf16 1 bundle.bin
+./xeno_gemv
+```
+
+No NASM was available on the build machine, so GNU as (GAS) is used; the
+machine code is the same. The PE has no CRT: only kernel32 is imported
+(`CreateFileA`, `ReadFile`, `VirtualAlloc`, `QueryPerformanceCounter`,
+`QueryPerformanceFrequency`, `GetStdHandle`, `WriteFile`, `ExitProcess`).
+
+## Verified here (real output)
+
+Bit-exact against the C AVX2 kernel (`ingemv.c`), same accumulation order:
+
+| tensor | asm bits | C bits |
+|---|---|---|
+| 4.36M weights (`down_proj`, scale 1) | `41b652b2` | `41b652b2` |
+| 69.7M weights (scale 16) | `c2bbfc9d` | `c2bbfc9d` |
+
+Speed on 69.7M weights (best of 3 asm runs, C best of 31):
+
+| kernel | ms per dot | Gweight/s |
+|---|---|---|
+| pure asm | 35.8 | 1.95 |
+| gcc -O3 C | 36.9 | 1.89 |
+
+## Honest limits
+
+- This is the GEMV compute kernel, not a full inference engine: no attention,
+  softmax, sampling or weight loading beyond one tensor. It is the same core the
+  C in-register kernel implements.
+- "No OS" is not literal: a PE runs under Windows. There is no CRT and no libc,
+  and kernel32 is the only dependency (the role syscalls play in llm.asm). A
+  truly OS-less UEFI/bare-metal variant was not built: this machine has no
+  QEMU/OVMF to test it.
+- Performance is at parity with gcc -O3 on this CPU (i7-7660U, 2 cores), not
+  above it: the decode is ALU-bound, as documented in `usecases/xeno_q6q8`.
+  Measurements are noisy under load.

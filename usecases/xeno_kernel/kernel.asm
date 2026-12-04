@@ -49,6 +49,7 @@ entry:
     call setup_idt
     call setup_pic
     call setup_pit
+    call setup_paging
     call vga_init
     lea r9, [rel msg_alive]
     call serial_puts
@@ -266,6 +267,119 @@ setup_pit:
     out 0x40, al
     ret
 
+; ------------------------------------------------------------------ paging
+; translate a virtual address to physical by walking the current page tables
+; rdi = virtual -> rax = physical (-1 on fault)
+translate:
+    mov rax, cr3
+    and rax, ~0xFFF
+    mov rbx, rdi
+    shr rbx, 39
+    and rbx, 0x1FF
+    mov rax, [rax + rbx*8]
+    test al, 1
+    jz .fail
+    and rax, ~0xFFF
+    mov rbx, rdi
+    shr rbx, 30
+    and rbx, 0x1FF
+    mov rax, [rax + rbx*8]
+    test al, 1
+    jz .fail
+    test rax, 0x80
+    jnz .is1g
+    and rax, ~0xFFF
+    mov rbx, rdi
+    shr rbx, 21
+    and rbx, 0x1FF
+    mov rax, [rax + rbx*8]
+    test al, 1
+    jz .fail
+    test rax, 0x80
+    jnz .is2m
+    and rax, ~0xFFF
+    mov rbx, rdi
+    shr rbx, 12
+    and rbx, 0x1FF
+    mov rax, [rax + rbx*8]
+    test al, 1
+    jz .fail
+    and rax, ~0xFFF
+    mov rbx, rdi
+    and rbx, 0xFFF
+    add rax, rbx
+    ret
+.is2m:
+    and rax, ~0x1FFFFF
+    mov rbx, rdi
+    and rbx, 0x1FFFFF
+    add rax, rbx
+    ret
+.is1g:
+    and rax, ~0x3FFFFFFF
+    mov rbx, rdi
+    and rbx, 0x3FFFFFFF
+    add rax, rbx
+    ret
+.fail:
+    mov rax, -1
+    ret
+
+setup_paging:
+    ; new PML4 = copy of the live one
+    mov rax, cr3
+    and rax, ~0xFFF
+    mov rsi, rax
+    lea rdi, [rel pml4_new]
+    mov rcx, 512
+    rep movsq
+    ; PDPT[0] -> PD
+    lea rax, [rel pd_new]
+    or rax, 3
+    lea rdi, [rel pdpt_new]
+    mov [rdi], rax
+    ; PD: 512 x 2 MiB identity pages (512 MiB)
+    lea rdi, [rel pd_new]
+    mov rax, 0x83
+    mov rcx, 512
+.fill:
+    mov [rdi], rax
+    add rdi, 8
+    add rax, 0x200000
+    loop .fill
+    ; PML4[1] -> PDPT  (virtual 0x8000000000 = 512 GiB)
+    lea rax, [rel pdpt_new]
+    or rax, 3
+    lea rdi, [rel pml4_new]
+    mov [rdi + 1*8], rax
+    ; load CR3 with the physical address of pml4_new
+    lea rdi, [rel pml4_new]
+    call translate
+    mov cr3, rax
+    ; verify identity: read the first code byte through alias+physical and
+    ; compare with the virtual read of the same byte
+    lea rdi, [rel entry]
+    call translate
+    cmp rax, -1
+    je .bad
+    mov rbx, rax
+    mov rdi, 0x8000000000
+    add rdi, rbx
+    mov al, [rdi]
+    lea rsi, [rel entry]
+    mov cl, [rsi]
+    cmp al, cl
+    jne .bad
+    mov rdi, 0xB8000 + (3*80)*2
+    mov word [rdi], 0x2F50          ; 'P' in the corner, visual proof
+    lea r9, [rel msg_paging_ok]
+    call serial_puts
+    ret
+.bad:
+    lea r9, [rel msg_paging_bad]
+    call serial_puts
+    ret
+
 ; ------------------------------------------------------------------ VGA text
 vga_init:
     mov rdi, 0xB8000
@@ -298,6 +412,8 @@ msg_boot:  db 'XENO kernel: UEFI entry',13,10,0
 msg_ebs:   db 'XENO kernel: boot services exited',13,10,0
 msg_alive: db 'XENO kernel: interrupts on, hlt loop',13,10,0
 msg_exc:   db 13,10,'XENO kernel: EXCEPTION, halted',13,10,0
+msg_paging_ok:  db 'XENO kernel: paging OK (new CR3, identity map at 0x8000000000)',13,10,0
+msg_paging_bad: db 'XENO kernel: paging FAILED',13,10,0
 vga_banner: db 'XENO OS - bare metal kernel',0
 
 gdt: dq 0
@@ -319,6 +435,11 @@ mmap_key:  dq 0
 mmap_desc: dq 0
 mmap_ver:  dd 0
 mmap_buf:  resb MMAP_BUFSZ
+
+align 4096, db 0
+pml4_new: times 4096 db 0
+pdpt_new: times 4096 db 0
+pd_new:   times 4096 db 0
 
 align 512, db 0
 data_end:

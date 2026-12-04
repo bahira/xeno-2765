@@ -79,11 +79,14 @@ _start:
     imul rdx, r14
     shl rdx, 1                     # 2 d dff
     add rcx, rdx
+    mov [rip + blockw], rcx
+    imul rcx, [rip + nb]
     lea rcx, [rcx + rcx*2]
-    shr rcx, 1                     # stream bytes = n*3/2
+    shr rcx, 1                     # stream bytes = NB*n*3/2
     lea rsi, [rdi + rcx]
     mov [rip + x0p], rsi
     lea rcx, [rsi + r14*4]
+    mov [rip + lnbase], rcx
     mov [rip + g1p], rcx
     lea rcx, [rcx + r14*4]
     mov [rip + b1p], rcx
@@ -91,7 +94,11 @@ _start:
     mov [rip + g2p], rcx
     lea rcx, [rcx + r14*4]
     mov [rip + b2p], rcx
-    lea rcx, [rcx + r14*4]
+    mov rdx, [rip + nb]
+    imul rdx, r14
+    shl rdx, 4                     # NB*4*d*4 bytes of LN params
+    mov rcx, [rip + lnbase]
+    add rcx, rdx
     mov [rip + ep], rcx             # E (d x d floats)
     mov rdx, r14
     imul rdx, r14
@@ -134,6 +141,21 @@ _start:
     lea rdx, [rip + vcache]
     lea rdx, [rdx + rcx*4]
     mov [rip + vbase], rdx
+    mov rdx, [rip + bcur]
+    imul rdx, [rip + blockw]
+    mov [rip + bwoff], rdx
+    mov rdx, [rip + bcur]
+    imul rdx, r14
+    shl rdx, 4
+    mov rax, [rip + lnbase]
+    add rax, rdx
+    mov [rip + g1p], rax
+    lea rcx, [rax + r14*4]
+    mov [rip + b1p], rcx
+    lea rcx, [rcx + r14*4]
+    mov [rip + g2p], rcx
+    lea rcx, [rcx + r14*4]
+    mov [rip + b2p], rcx
 
     # LN1
     lea rax, [rip + xbuf]
@@ -150,7 +172,8 @@ _start:
     mov rax, r14
     mov [rip + rows], rax
     mov [rip + len], rax
-    mov qword ptr [rip + wbase], 0
+    mov rax, [rip + bwoff]
+    mov [rip + wbase], rax
     lea rax, [rip + qbuf]
     mov [rip + outp], rax
     lea rsi, [rip + hbuf]
@@ -158,6 +181,7 @@ _start:
 
     # k = Wk h -> kcache[t]
     mov rax, [rip + d2]
+    add rax, [rip + bwoff]
     mov [rip + wbase], rax
     mov rax, [rip + kbase]
     mov rcx, [rip + tcur]
@@ -170,6 +194,7 @@ _start:
     # v = Wv h -> vcache[t]
     mov rax, [rip + d2]
     add rax, rax
+    add rax, [rip + bwoff]
     mov [rip + wbase], rax
     mov rax, [rip + vbase]
     mov rcx, [rip + tcur]
@@ -306,6 +331,7 @@ _start:
     # x += Wo o
     mov rax, [rip + d2]
     lea rax, [rax + rax*2]
+    add rax, [rip + bwoff]
     mov [rip + wbase], rax
     mov rax, r14
     mov [rip + rows], rax
@@ -341,6 +367,7 @@ _start:
     # g = W1 h
     mov rax, [rip + d2]
     shl rax, 2
+    add rax, [rip + bwoff]
     mov [rip + wbase], rax
     mov rax, [rip + dffv]
     mov [rip + rows], rax
@@ -375,6 +402,7 @@ _start:
     mov rdx, [rip + dffv]
     imul rdx, r14
     add rax, rdx
+    add rax, [rip + bwoff]
     mov [rip + wbase], rax
     mov rax, r14
     mov [rip + rows], rax
@@ -755,6 +783,9 @@ sbuf:    .space 4096
 kcache:  .space 32768
 vcache:  .space 32768
 nb:      .quad 0
+blockw:  .quad 0
+bwoff:   .quad 0
+lnbase:  .quad 0
 bcur:    .quad 0
 kbase:   .quad 0
 vbase:  .quad 0

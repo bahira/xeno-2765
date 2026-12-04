@@ -159,3 +159,15 @@ real autoregressive generation. The emitted sequence matches the C reference:
 
 A real bug was found here: the embedding-pointer arithmetic clobbered `rax`,
 which still held the LUT pointer, crashing before the first decode.
+### Per-layer weights
+
+Each block now has its own weight slice and its own LayerNorm parameters
+(`bw = b * (4 d^2 + 2 d*dff)` for the stream, `b * 4 d` floats for LN), instead
+of a weight-tied stack. Verified against the C reference: at d=64 the generated
+sequence changes with NB (35 7 15 38 25 8 for NB=1, 35 7 15 38 24 11 for NB=2,
+35 7 15 38 25 9 for NB=3) and the asm matches the C in every case, which shows
+the per-block slices are really used.
+
+Two real bugs were found here: the LN-parameter offset computation clobbered
+`rax` (the LUT pointer) and the embedding pointer was computed from `b2p`
+instead of `lnbase`, shifting E by 3*d floats.

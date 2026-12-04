@@ -38,7 +38,7 @@ int main(int argc, char **argv) {
     uint16_t *bf0 = malloc(n0 * 2);
     if (fread(bf0, 2, n0, f) != n0) return 1;
     fclose(f);
-    size_t n = (size_t)(4 * D * D + 2 * D * DF);
+    size_t n = (size_t)NB * (4 * D * D + 2 * D * DF);
     if (n > n0) { fprintf(stderr, "tensor too small\n"); return 1; }
     uint16_t *bf = bf0;
 
@@ -63,13 +63,13 @@ int main(int argc, char **argv) {
     uint64_t rs = 0x1234567ULL;
     float *x0 = malloc(D * 4);
     for (int i = 0; i < D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; x0[i] = (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
-    float *g1 = malloc(D * 4), *b1 = malloc(D * 4), *g2 = malloc(D * 4), *b2 = malloc(D * 4);
+    float *g1 = malloc((size_t)NB * D * 4), *b1 = malloc((size_t)NB * D * 4), *g2 = malloc((size_t)NB * D * 4), *b2 = malloc((size_t)NB * D * 4);
     float *E = malloc((size_t)D * D * 4);
     for (int i = 0; i < D * D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; E[i] = (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
-    for (int i = 0; i < D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; g1[i] = 0.5f + 0.5f * (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
-    for (int i = 0; i < D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; b1[i] = 0.1f * (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
-    for (int i = 0; i < D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; g2[i] = 0.5f + 0.5f * (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
-    for (int i = 0; i < D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; b2[i] = 0.1f * (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
+    for (int i = 0; i < NB * D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; g1[i] = 0.5f + 0.5f * (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
+    for (int i = 0; i < NB * D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; b1[i] = 0.1f * (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
+    for (int i = 0; i < NB * D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; g2[i] = 0.5f + 0.5f * (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
+    for (int i = 0; i < NB * D; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; b2[i] = 0.1f * (float)((int64_t)(rs >> 40) - (1 << 23)) / (float)(1 << 23); }
 
     FILE *o = fopen(out, "wb");
     if (!o) { perror("out"); return 1; }
@@ -77,7 +77,7 @@ int main(int argc, char **argv) {
     fwrite(&tt, 8, 1, o); fwrite(&dd, 8, 1, o); fwrite(&hh, 8, 1, o); fwrite(&df, 8, 1, o); fwrite(&nb, 8, 1, o); fwrite(&ne, 8, 1, o);
     fwrite(L.exp_lut, 1, 16, o);
     fwrite(stream, 1, groups * 12, o);
-    fwrite(x0, 4, D, o); fwrite(g1, 4, D, o); fwrite(b1, 4, D, o); fwrite(g2, 4, D, o); fwrite(b2, 4, D, o);
+    fwrite(x0, 4, D, o); fwrite(g1, 4, (size_t)NB * D, o); fwrite(b1, 4, (size_t)NB * D, o); fwrite(g2, 4, (size_t)NB * D, o); fwrite(b2, 4, (size_t)NB * D, o);
     fwrite(E, 4, (size_t)D * D, o);
     fwrite(esc_idx, 4, nesc, o); fwrite(esc_e, 1, nesc, o);
     fclose(o);
@@ -92,17 +92,18 @@ int main(int argc, char **argv) {
     int seq[256];
     for (int t = 0; t < T; t++) {
     for (int b = 0; b < NB; b++) {
+        int bw = b * (4 * D * D + 2 * D * DF);
         // LN1
         double mean = 0, var = 0;
         for (int j = 0; j < D; j++) mean += x[j];
         mean /= D;
         for (int j = 0; j < D; j++) { double d = x[j] - mean; var += d * d; }
         var /= D; double inv = 1.0 / sqrt(var + 1e-5);
-        for (int j = 0; j < D; j++) h[j] = (x[j] - mean) * inv * g1[j] + b1[j];
+        for (int j = 0; j < D; j++) h[j] = (x[j] - mean) * inv * g1[b * D + j] + b1[b * D + j];
         for (int r = 0; r < D; r++) {
             double sq = 0, sk = 0, sv = 0;
             for (int j = 0; j < D; j++) {
-                uint32_t wq = (uint32_t)bf[r * D + j] << 16, wk = (uint32_t)bf[D * D + r * D + j] << 16, wv = (uint32_t)bf[2 * D * D + r * D + j] << 16;
+                uint32_t wq = (uint32_t)bf[bw + r * D + j] << 16, wk = (uint32_t)bf[bw + D * D + r * D + j] << 16, wv = (uint32_t)bf[bw + 2 * D * D + r * D + j] << 16;
                 float fq, fk, fv; memcpy(&fq, &wq, 4); memcpy(&fk, &wk, 4); memcpy(&fv, &wv, 4);
                 sq += (double)fq * h[j]; sk += (double)fk * h[j]; sv += (double)fv * h[j];
             }
@@ -126,7 +127,7 @@ int main(int argc, char **argv) {
         }
         for (int r = 0; r < D; r++) {
             double s = 0;
-            for (int j = 0; j < D; j++) { uint32_t w = (uint32_t)bf[3 * D * D + r * D + j] << 16; float fv; memcpy(&fv, &w, 4); s += (double)fv * o2[j]; }
+            for (int j = 0; j < D; j++) { uint32_t w = (uint32_t)bf[bw + 3 * D * D + r * D + j] << 16; float fv; memcpy(&fv, &w, 4); s += (double)fv * o2[j]; }
             x[r] += s;
         }
         // LN2 + MLP
@@ -135,15 +136,15 @@ int main(int argc, char **argv) {
         mean /= D;
         for (int j = 0; j < D; j++) { double d = x[j] - mean; var += d * d; }
         var /= D; inv = 1.0 / sqrt(var + 1e-5);
-        for (int j = 0; j < D; j++) h[j] = (x[j] - mean) * inv * g2[j] + b2[j];
+        for (int j = 0; j < D; j++) h[j] = (x[j] - mean) * inv * g2[b * D + j] + b2[b * D + j];
         for (int r = 0; r < DF; r++) {
             double s = 0;
-            for (int j = 0; j < D; j++) { uint32_t w = (uint32_t)bf[(4 * D * D) + r * D + j] << 16; float fv; memcpy(&fv, &w, 4); s += (double)fv * h[j]; }
+            for (int j = 0; j < D; j++) { uint32_t w = (uint32_t)bf[bw + (4 * D * D) + r * D + j] << 16; float fv; memcpy(&fv, &w, 4); s += (double)fv * h[j]; }
             g[r] = s / (1.0 + exp(-1.702 * s));
         }
         for (int r = 0; r < D; r++) {
             double s = 0;
-            for (int j = 0; j < DF; j++) { uint32_t w = (uint32_t)bf[(4 * D * D + D * DF) + r * DF + j] << 16; float fv; memcpy(&fv, &w, 4); s += (double)fv * g[j]; }
+            for (int j = 0; j < DF; j++) { uint32_t w = (uint32_t)bf[bw + (4 * D * D + D * DF) + r * DF + j] << 16; float fv; memcpy(&fv, &w, 4); s += (double)fv * g[j]; }
             x[r] += s;
         }
     }

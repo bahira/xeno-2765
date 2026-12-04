@@ -29,3 +29,5 @@ usecases/xeno_miracles/*.dll
 usecases/xeno_wild/*.exe
 usecases/xeno_apotheosis/*.exe
 usecases/xeno_bucket/*.exe
+bin/xenofs_pack.exe
+usecases/rope_rot.obj

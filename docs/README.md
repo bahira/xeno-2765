@@ -10,6 +10,8 @@ figure is external, it is labelled as such and never mixed with a local measurem
 | [XENO_OS_llm_asm.md](XENO_OS_llm_asm.md) | the llm.asm loader integration math |
 | [../usecases/hyperion/README.md](../usecases/hyperion/README.md) | compressed-domain systems experiments (Hyperion/Omega/Wave/Trinity), Windows + Linux build |
 | [../usecases/nonllm/README.md](../usecases/nonllm/README.md) | 15 non-LLM experiments on one tANS engine, Windows + Linux build |
+| [../usecases/xeno_miracles/README.md](../usecases/xeno_miracles/README.md) | CFD-Shock, XenoDB, Singularity, Windows + Linux build |
+| [../usecases/xeno_wild/README.md](../usecases/xeno_wild/README.md) | 20 kernel/hardware/crypto experiments, Windows + Linux build |
 
 **Status legend**
 

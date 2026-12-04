@@ -24,3 +24,6 @@ osfs/win/xeno_lazy_test.exe
 osfs/win/_lazy.raw
 osfs/win/_lazy.xlp
 usecases/part3/_*
+usecases/xeno_miracles/*.exe
+usecases/xeno_miracles/*.dll
+usecases/xeno_wild/*.exe

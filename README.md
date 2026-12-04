@@ -213,6 +213,8 @@ the three variants.
 | [`usecases/part3/external/README.md`](usecases/part3/external/README.md) | external reference sources from the Linux run, the per-feature split in `features/`, and what reproduces on this machine |
 | [`usecases/hyperion/README.md`](usecases/hyperion/README.md) | compressed-domain systems experiments (Hyperion/Omega/Wave/Trinity): synthetic container, 28 GiB virtual pointer, real Qwen weights, and the Windows/Linux port notes |
 | [`usecases/nonllm/README.md`](usecases/nonllm/README.md) | 15 non-LLM experiments (CFD, SIGINT, HFT, OLAP, MRI, audio, nanopore, ELF OTA…) on one tANS engine, Linux + Windows |
+| [`usecases/xeno_miracles/README.md`](usecases/xeno_miracles/README.md) | CFD-Shock (non-linear Euler), XenoDB (columnar store + ctypes), Singularity (quine guard, noisy pipe, 40 GiB virtual pointer), Linux + Windows |
+| [`usecases/xeno_wild/README.md`](usecases/xeno_wild/README.md) | 20 kernel/hardware/crypto experiments (fault-driven JIT, cache channel, virtual pointers, blind inference), Linux + Windows |
 
 ## Layout
 
@@ -232,6 +234,8 @@ usecases/  the receipts — one reproducible benchmark per domain, all memcmp ==
              features/       one documented file per prototype, for rework
            hyperion/         compressed-domain systems experiments (see its README)
            nonllm/           15 non-LLM experiments on one tANS engine (see its README)
+           xeno_miracles/    CFD-Shock, XenoDB, Singularity (see its README)
+           xeno_wild/        20 kernel/hardware/crypto experiments (see its README)
 docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
 osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it

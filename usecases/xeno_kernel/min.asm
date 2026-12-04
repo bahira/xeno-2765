@@ -13,6 +13,28 @@ entry:
     lea rdx, [rel banner]     ; CHAR16*
     call [rax+8]              ; ConOut->OutputString
     add rsp, 40
+%ifdef QEMU_TEST
+    ; also write to COM1 (visible under -serial stdio) then exit QEMU
+    lea rsi, [rel banner_ascii]
+.ser:
+    lodsb
+    test al, al
+    jz .serdone
+    mov bl, al
+.wait:
+    mov dx, 0x3fd
+    in al, dx
+    test al, 0x20
+    jz .wait
+    mov al, bl
+    mov dx, 0x3f8
+    out dx, al
+    jmp .ser
+.serdone:
+    mov dx, 0x501              ; isa-debug-exit
+    mov al, 1
+    out dx, al
+%endif
     xor eax, eax              ; EFI_SUCCESS
     ret
 
@@ -25,6 +47,8 @@ data_page:
     dq PREFERRED_BASE+entry
 banner:
     dw 'X','E','N','O',' ','k','e','r','n','e','l',' ','o','k',13,10,0
+banner_ascii:
+    db 'XENO kernel ok',13,10,0
 align 512, db 0
 data_end:
 align 4096, db 0

@@ -37,15 +37,28 @@ assert vaddr <= ep < vaddr + vsize
 print("EFI header valid")
 ```
 
-## Boot (needs QEMU + OVMF, not available in this session)
+## Boot (needs QEMU + OVMF)
 
-```bash
-qemu-system-x86_64 -bios OVMF.fd -drive format=raw,file=fat:rw:esp -nographic
+For a headless boot test (serial output + automatic QEMU exit on port `0x501`):
+
+```powershell
+nasm -f bin -DQEMU_TEST min.asm -o min_qemu.efi
 ```
 
-with `esp/EFI/BOOT/BOOTX64.EFI` = `min.efi`. On Windows this needs an elevated
-QEMU install; the current session has no admin rights, so the boot step is left
-to a machine where QEMU + OVMF are installed.
+then run QEMU with the ESP folder holding `EFI/BOOT/BOOTX64.EFI = min_qemu.efi`:
+
+```bash
+qemu-system-x86_64 -machine q35 -m 256 \
+  -drive if=pflash,format=raw,readonly=on,file=edk2-x86_64-code.fd \
+  -drive if=pflash,format=raw,file=vars.fd \
+  -drive format=raw,file=fat:rw:esp \
+  -nographic -monitor none \
+  -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot -net none
+```
+
+Note: the QEMU package installed on this machine does not start (`0xC0000135`,
+`STATUS_DLL_NOT_FOUND`) because it needs `SDL3.dll` but ships `SDL2.dll`; the boot
+step is therefore documented, not verified here.
 
 ## Files
 

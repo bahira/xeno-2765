@@ -1,45 +1,81 @@
-# XENO-HYPERION on this machine
+# XENO-HYPERION / XENO-OMEGA on this machine
 
 Windows port of the AI Studio experiments (the original code used Linux
-`mmap`/`SIGSEGV`/`memfd`/`/tmp`). Same algorithms, real measurements.
+`mmap`/`SIGSEGV`/`memfd`/`/tmp`). The same source keeps both platforms: the
+Linux path stays behind `#ifdef`, so these files still build on Linux.
 
-Build and run (MinGW gcc):
+## Build (identical command on Linux and Windows, minus `.exe`)
 
 ```
-gcc -O3 -mavx2 -mfma -mbmi2 -fopenmp hyperion.c -lm -o hyperion.exe
+# hyperion: tile codec + Top7-3Bit GEMV + virtual pointer
+gcc -O3 -mavx2 -mfma -mbmi2 -fopenmp hyperion.c -lm -o hyperion[.exe]
+gcc -O3 -mavx2 -mfma -mbmi2 -fopenmp -DHYPERION_AVX2 hyperion.c -lm -o hyperion_avx2[.exe]
+
+# omega: 4 chained primitives
+gcc -O3 -mavx2 -mfma -fopenmp omega.c -lm -o omega[.exe]
+```
+
+`-DHYPERION_AVX2` switches the RoPE predictor to AVX2 (`__m256d`). Encoder and
+decoder must be built the same way; the scalar build is the default.
+
+Machine here: Windows, 4 cores, 15.9 GB RAM, gcc 15.2.0.
+
+## Run
+
+```
 hyperion.exe synth 32768          # 2 GiB synthetic RoPE tensor
 hyperion.exe virt 4              # 4 GiB logical pointer over the compressed arena
 python dump_qwen.py              # dump Qwen2.5-0.5B tensors to .bf16
 hyperion.exe weights embed_tokens_151936x896.bf16 151936 896 gemv
+omega.exe
 ```
 
-Machine here: Windows, 4 physical cores, 15.9 GB RAM, gcc 15.2.0.
+## Reproduced results
 
-## What was reproduced
-
-Synthetic RoPE tensor, 2.00 GiB (32768 tiles of 256x64):
+Synthetic RoPE tensor, 2.00 GiB (32768 tiles of 256x64), scalar and AVX2 builds
+both give the identical container:
 
 ```
-[1] 2.00 GiB synthetic RoPE -> 94.05 MiB (4.59% | x21.78) in 9.49 s
+[1] 2.00 GiB synthetic RoPE -> 94.05 MiB (4.59% | x21.78)
 [2] bit-exact roundtrip (1000 random tiles): mismatches=0
-[3] Holder scan over 2.00 GiB in 8.06 ms: pruned 99.9664% | needles 11/11
+[3] Holder scan over 2.00 GiB: pruned 99.9664% | needles 11/11
 ```
 
-Identical to the AI Studio run (94.05 MiB, 4.59%, x21.78, 99.9664%, 11/11).
-The pipeline is: 1-step complex-rotation RoPE predictor -> `phi32` residual ->
-2-bit codes (0 / -1 / +1 / other) -> zero-gap 5-way tANS (TLOG=11, `_bzhi_u64`)
--> ZigZag varint exceptions.
+Same as the AI Studio run (94.05 MiB, 4.59%, x21.78, 99.9664%, 11/11). Pipeline:
+1-step complex-rotation RoPE predictor -> `phi32` residual -> 2-bit codes
+(0 / -1 / +1 / other) -> zero-gap 5-way tANS (TLOG=11, `_bzhi_u64`) -> ZigZag
+varint exceptions. On this 4-core machine the AVX2 build decodes ~1.3x faster
+than the scalar one; the ratio does not change.
 
 Virtual pointer, 4 GiB logical through a plain `float*`:
 
 ```
-[1] 4.00 GiB compressed to 188.11 MiB (4.59%) in 69.56 s
-[2] 2000 random derefs over 4.00 GiB: faults=1996 err=0 avg=907.4 us (LRU 16 MiB)
+[1] 4.00 GiB compressed to 188.11 MiB (4.59%)
+[2] 2000 random derefs: faults=1996 err=0 avg=907.4 us (LRU 16 MiB)
 [3] peak RSS 188.1 MiB for 4096 MiB logical (x21.8)
 ```
 
 On Windows this is `VirtualAlloc(PAGE_NOACCESS)` + a vectored exception handler
-+ LRU `MEM_DECOMMIT` (Linux used `mmap PROT_NONE` + `SIGSEGV` + `madvise`).
++ LRU `MEM_DECOMMIT`; on Linux `mmap PROT_NONE` + `SIGSEGV` + `madvise`.
+
+## XENO-OMEGA (omega.c)
+
+```
+[STAGE 1] polymorphic W^X JIT: got=0x85fbd1bb25c1 -> EXACT | wrong-key RET=0
+[STAGE 2] stego 256 B (SNR=156.8 dB) + 100 Rowhammer flips -> healed=100/100 (FP=0) | payload=INTACT
+[STAGE 3] ZeroCopy-MoE (256 MiB -> 185.5 MiB): full=25.73 ms vs MoE=11.77 ms (x2.19) | Top2=EXACT (5,2) | max|dy|=1.78e-15
+[STAGE 4] TimeTravel (50.0 MiB trace -> 5.61 MiB, 11.22% / x8.91): NaN=Step#67[idx=42424] | replay EXACT
+ALL 4 STAGES PASSED
+```
+
+Port notes that were real bugs to fix:
+
+- Stage 1 machine code: System V passes `a,b` in `rdi/rsi`, Windows x64 in
+  `rcx/rdx`, so the shellcode differs per platform.
+- Stage 1 memory: `memfd_create` + `mmap PROT_EXEC` on Linux,
+  `VirtualAlloc(RW)` + `VirtualProtect(PAGE_EXECUTE_READ)` on Windows.
+- Anything from `_aligned_malloc` must be freed with `_aligned_free`
+  (`free()` corrupts the Windows heap).
 
 ## Real Qwen2.5-0.5B weights (BF16)
 
@@ -49,24 +85,24 @@ On Windows this is `VirtualAlloc(PAGE_NOACCESS)` + a vectored exception handler
 | up_proj | 4864 x 896 | 8.31 MiB | 6.16 MiB | 74.13% | 8.7e-10 |
 | embed_tokens (tied lm_head) | 151936 x 896 | 259.66 MiB | 193.85 MiB | 74.66% | 2.1e-09 |
 
-All bit-exact after decode (lossless BF16: sign+mantissa byte kept, exponent
-via 7 hot codes + exact exceptions). Full-matrix AVX2 in-register GEMV on
+All bit-exact after decode (lossless BF16: sign+mantissa byte kept, exponent via
+7 hot codes + exact exceptions). Full-matrix AVX2 in-register GEMV on
 embed_tokens: 42.3 ms, 6.44 GB/s on raw BF16 equivalent, no BF16 weight ever
-materialized in RAM.
+materialized.
 
-The RoPE-1step tile codec on the same real weights gives **267%** (x0.37),
-i.e. it expands them. That predictor only fits smooth rotation orbits; real
-weight matrices are not smooth along rows, so nearly every element becomes an
+The RoPE-1step tile codec on the same real weights gives **267%** (x0.37): it
+expands them. That predictor only fits smooth rotation orbits; real weight
+matrices are not smooth along rows, so nearly every element becomes an
 exception. The 4.59% figure is a property of the synthetic signal, not of the
 codec.
 
-For scale: the whole checkpoint already compressed with the repo codec is
-988 MB -> 751 MB (76%), the same ballpark as Top7-3Bit (74-75%) on the same
-data - both lossless, with different decode costs.
+For scale: the whole checkpoint compressed with the repo codec is 988 MB ->
+751 MB (76%), the same ballpark as Top7-3Bit (74-75%) - both lossless.
 
 ## Files
 
-- `hyperion.c` - the port (tile codec, Top7-3Bit, AVX2 GEMV, VEH virtual pointer).
+- `hyperion.c` - tile codec, Top7-3Bit, AVX2 GEMV, VEH virtual pointer.
+- `omega.c` - the four chained primitives.
 - `dump_qwen.py` - extracts BF16 tensors from the safetensors checkpoint.
 - `inspect_qwen.py` - prints the checkpoint header.
 
@@ -74,5 +110,4 @@ data - both lossless, with different decode costs.
 
 - The GEMV is in-register but the exception patch is scalar per tile.
 - The virtual-pointer demo is single-threaded (the LRU is not thread-safe).
-- `memfd_create` self-exec JIT from the original run has no Windows port here
-  (it would be `VirtualAlloc(PAGE_EXECUTE_READ)`); not reproduced.
+- Stage 1 executes a tiny hand-written kernel; it is not a general JIT.

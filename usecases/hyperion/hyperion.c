@@ -70,13 +70,36 @@ static inline uint32_t phi32_inv(int32_t v) {
 
 static double g_cos_t[TILE_D / 2], g_sin_t[TILE_D / 2];
 static double g_cos_ph[TILE_D / 2], g_sin_ph[TILE_D / 2];
+// Interleaved cos/sin for the AVX2 complex multiply: prd = v*vc + perm(v)*vs.
+static double __attribute__((aligned(32))) g_vc[TILE_D], g_vs[TILE_D];
 
 static void init_rope_tables(void) {
     for (int k = 0; k < TILE_D / 2; k++) {
         double theta = pow(10000.0, -2.0 * (double)k / (double)TILE_D);
         g_cos_t[k] = cos(theta); g_sin_t[k] = sin(theta);
         g_cos_ph[k] = cos(0.3 * k); g_sin_ph[k] = sin(0.3 * k);
+        g_vc[2 * k] = g_cos_t[k]; g_vc[2 * k + 1] = g_cos_t[k];
+        g_vs[2 * k] = -g_sin_t[k]; g_vs[2 * k + 1] = g_sin_t[k];
     }
+}
+
+// One RoPE step for a whole row. Encoder and decoder must use the SAME version:
+// build both with -DHYPERION_AVX2 or both without.
+static inline void predict_row(const float* prev, float* prd) {
+#ifdef HYPERION_AVX2
+    for (int i = 0; i < TILE_D; i += 4) {
+        __m256d v = _mm256_cvtps_pd(_mm_loadu_ps(prev + i));
+        __m256d vs = _mm256_permute_pd(v, 0x5);
+        __m256d nxt = _mm256_fmadd_pd(vs, _mm256_load_pd(g_vs + i), _mm256_mul_pd(v, _mm256_load_pd(g_vc + i)));
+        _mm_storeu_ps(prd + i, _mm256_cvtpd_ps(nxt));
+    }
+#else
+    for (int k = 0; k < TILE_D / 2; k++) {
+        double x0 = prev[2 * k], y0 = prev[2 * k + 1];
+        prd[2 * k] = (float)(g_cos_t[k] * x0 - g_sin_t[k] * y0);
+        prd[2 * k + 1] = (float)(g_sin_t[k] * x0 + g_cos_t[k] * y0);
+    }
+#endif
 }
 
 static inline uint64_t splitmix64(uint64_t x) {
@@ -253,21 +276,18 @@ static size_t compress_tile(const float* tile, uint8_t* out_buf, size_t out_cap,
     size_t exc_bytes = 0;
     uint32_t s_idx = 0; uint8_t cur_byte = 0; int shift = 0;
 
+    float prd[TILE_D];
     for (int t = 1; t < TILE_T; t++) {
-        const float* prev = tile + (t - 1) * TILE_D;
-        const float* cur  = tile + t * TILE_D;
-        for (int k = 0; k < TILE_D / 2; k++) {
-            double x0 = prev[2 * k], y0 = prev[2 * k + 1];
-            float prds[2] = { (float)(g_cos_t[k] * x0 - g_sin_t[k] * y0), (float)(g_sin_t[k] * x0 + g_cos_t[k] * y0) };
-            for (int c = 0; c < 2; c++) {
-                int32_t diff = (int32_t)((uint32_t)phi32(f2u(cur[2 * k + c])) - (uint32_t)phi32(f2u(prds[c])));
-                uint8_t code;
-                if (diff == 0) code = 0; else if (diff == -1) code = 1; else if (diff == 1) code = 2;
-                else { code = 3; exc_bytes += encode_svarint(diff, exc_stream + exc_bytes); }
-                cur_byte |= (uint8_t)(code << shift); shift += 2;
-                if (shift == 8) { qbytes[s_idx >> 2] = cur_byte; cur_byte = 0; shift = 0; }
-                s_idx++;
-            }
+        const float* cur = tile + t * TILE_D;
+        predict_row(tile + (t - 1) * TILE_D, prd);
+        for (int d = 0; d < TILE_D; d++) {
+            int32_t diff = (int32_t)((uint32_t)phi32(f2u(cur[d])) - (uint32_t)phi32(f2u(prd[d])));
+            uint8_t code;
+            if (diff == 0) code = 0; else if (diff == -1) code = 1; else if (diff == 1) code = 2;
+            else { code = 3; exc_bytes += encode_svarint(diff, exc_stream + exc_bytes); }
+            cur_byte |= (uint8_t)(code << shift); shift += 2;
+            if (shift == 8) { qbytes[s_idx >> 2] = cur_byte; cur_byte = 0; shift = 0; }
+            s_idx++;
         }
     }
     uint8_t* p = out_buf + 256;
@@ -292,19 +312,16 @@ static void decompress_tile(const uint8_t* in_buf, float* out_tile) {
     uint8_t qbytes[QBYTES_LEN];
     tans5_decode(tans_src, QBYTES_LEN, qbytes);
     uint32_t s_idx = 0;
+    float prd[TILE_D];
     for (int t = 1; t < TILE_T; t++) {
-        const float* prev = out_tile + (t - 1) * TILE_D;
         float* cur = out_tile + t * TILE_D;
-        for (int k = 0; k < TILE_D / 2; k++) {
-            double x0 = prev[2 * k], y0 = prev[2 * k + 1];
-            float prds[2] = { (float)(g_cos_t[k] * x0 - g_sin_t[k] * y0), (float)(g_sin_t[k] * x0 + g_cos_t[k] * y0) };
-            for (int c = 0; c < 2; c++) {
-                uint8_t code = (qbytes[s_idx >> 2] >> ((s_idx & 3U) * 2U)) & 3U;
-                int32_t diff = (code == 0) ? 0 : ((code == 1) ? -1 : ((code == 2) ? 1 : decode_svarint(&exc_ptr)));
-                uint32_t u_real = phi32_inv((int32_t)((uint32_t)phi32(f2u(prds[c])) + (uint32_t)diff));
-                memcpy(&cur[2 * k + c], &u_real, 4);
-                s_idx++;
-            }
+        predict_row(out_tile + (t - 1) * TILE_D, prd);
+        for (int d = 0; d < TILE_D; d++) {
+            uint8_t code = (qbytes[s_idx >> 2] >> ((s_idx & 3U) * 2U)) & 3U;
+            int32_t diff = (code == 0) ? 0 : ((code == 1) ? -1 : ((code == 2) ? 1 : decode_svarint(&exc_ptr)));
+            uint32_t u_real = phi32_inv((int32_t)((uint32_t)phi32(f2u(prd[d])) + (uint32_t)diff));
+            memcpy(&cur[d], &u_real, 4);
+            s_idx++;
         }
     }
 }

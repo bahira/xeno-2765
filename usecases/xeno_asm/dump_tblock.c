@@ -10,6 +10,24 @@
 #include <string.h>
 #include <math.h>
 
+// same polynomial exp as the asm kernel (float)
+static float expf_poly(float x) {
+    float t = x * 1.4426950408889634f;
+    int n = (int)lrintf(t);
+    float f;
+    if (n < -126) { n = -126; f = 0.0f; }
+    else if (n > 127) { n = 127; f = 0.0f; }
+    else f = t - (float)n;
+    float p = 0.0013333558146428f;
+    p = p * f + 0.0096181291076285f;
+    p = p * f + 0.0555041086648216f;
+    p = p * f + 0.2402265069591007f;
+    p = p * f + 0.6931471805599453f;
+    p = p * f + 1.0f;
+    uint32_t bits = (uint32_t)(n + 127) << 23;
+    float scale; memcpy(&scale, &bits, 4);
+    return p * scale;
+}
 typedef struct { uint8_t exp_lut[16]; uint8_t lmap[256]; } lut_t;
 static void build_lut(lut_t *L, const uint16_t *bf, size_t n) {
     uint32_t cnt[256] = {0};
@@ -151,19 +169,25 @@ int main(int argc, char **argv) {
             x[r] += s;
         }
     }
+    for (int j = 0; j < D; j++) x[j] = (float)x[j];  // emulate the asm's float32 hidden state
     // sample from the final hidden state, then embed the token for the next step
-    double mx = x[0];
-    for (int j = 1; j < D; j++) if (x[j] > mx) mx = x[j];
-    double e2[256], s2 = 0;
-    for (int j = 0; j < D; j++) { e2[j] = exp(x[j] - mx); s2 += e2[j]; }
-    double ps = 0;
+    float mxf = (float)x[0];
+    for (int j = 1; j < D; j++) if ((float)x[j] > mxf) mxf = (float)x[j];
+    float e2[256], s2 = 0;
+    for (int j = 0; j < D; j++) { e2[j] = expf_poly((float)x[j] - mxf); s2 += e2[j]; }
+    float ps = 0;
     for (int j = 0; j < D; j++) { e2[j] /= s2; ps += e2[j]; }
     int tok = D - 1;
     if (t < P) { tok = prompt[t]; }
     else {
     rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-    double u = (double)(rng >> 8) * (1.0 / 16777216.0);
-    double target = u * ps, acc = 0;
+    float u = (float)(rng >> 8) * (1.0f / 16777216.0f);
+    float target = u * ps, acc = 0;
+    if (t == P) {
+        float best = 1e9f, acc2 = 0;
+        for (int j = 0; j < D; j++) { acc2 += e2[j]; float dd = fabsf(acc2 - target); if (dd < best) best = dd; }
+        fprintf(stderr, "first sample: target=%.9f nearest_CDF_boundary=%.3e relative=%.3e\n", target, best, best / (ps > 0 ? ps : 1));
+    }
     for (int j = 0; j < D; j++) { acc += e2[j]; if (acc >= target) { tok = j; break; } }
     }
     seq[t] = tok;

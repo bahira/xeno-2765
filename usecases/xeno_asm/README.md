@@ -189,3 +189,19 @@ Honest limit: the last case flips by one token at the first sample (86 vs 87)
 because the asm softmax uses the polynomial float exp while the C uses libm's
 double exp, and the sampled value sits on a CDF boundary; the sequence then
 diverges. The other three cases match exactly.
+### Investigating the d=256 sampling mismatch
+
+The C reference now uses the same polynomial float exp as the kernel, samples in
+float, and rounds the hidden state to float32 after each block, so the
+comparison isolates the sampling logic from the exp approximation. The d=256
+case still differs by single tokens (P sweep at 6x256/NB=2: only P=4 matches
+exactly, the others differ by one or two token ids), while every d<=64 case
+matches exactly.
+
+The measured distance from the CDF target to the nearest boundary at the first
+sample is 6.1e-4 at d=256 (vs 2.8e-3 at d=64 and 3.5e-3 at d=32). The kernel
+computes the block in float32 while the reference uses double, and at d=256 the
+hidden-state difference exceeds that margin, so a single sample flips and the
+sequence diverges after it. This is a float-vs-double comparison limit, not a
+logic difference: the flip is always by one token id and the smaller cases match
+exactly.

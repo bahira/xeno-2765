@@ -153,6 +153,25 @@ real weights the same RoPE predictor expands them (267%), and Top7-3Bit is the
 path that holds at ~75%. Throughput is lower here (4 cores) than on the 8-core
 reference; ratios and exactness are machine-independent.
 
+## XENO non-LLM suite (`usecases/nonllm`)
+
+Fifteen non-LLM experiments (CFD, SIGINT, HFT, OLAP, MRI, seismology, audio,
+nanopore, smart grid, weather, game physics, hyperspectral, turbine, calcium
+imaging, real ELF OTA) sharing one tANS engine and the `phi32` transform. Same
+source builds on Linux and Windows (`#ifdef` shims for aligned alloc and
+`mmap`). Every result is `memcmp == 0` or an exact count, and every compression
+ratio is identical to the reference run:
+
+| Batch | Use cases | Highlights |
+|---|---|---|
+| `batch1.c` | #01–#05 | wavefield 77.17% + CFL radar; SDR RFI notch 126.9 dB, 6/6 LPI pulses; HFT 2.14 b/tick; SQL pushdown COUNT=302380 exact; MRI T0 cos 0.999571 |
+| `batch3.c` | #11–#15 | seismo trigger lag 1 sample; audio SNR 162.7 dB + 15/15 glitches; nanopore 3.98%; PMU arc-fault 0.0 ms; weather 7.80% |
+| `batch4.c` | #16–#20 | game replay 6.62%; hyperspectral 3/3 hits; turbine spall 10/10 at −54 dB; calcium 12/12 spikes; ELF OTA 63.27% round-trip |
+
+Build lines, the full output and the port notes are in
+[`usecases/nonllm/README.md`](usecases/nonllm/README.md). UC #06–#10 are not in
+this tree because their source is not in the repository.
+
 ## XENO-CC (`xenocc/`)
 
 A source-to-source pass: it profiles a static BF16 tensor at build time, packs it
@@ -192,6 +211,7 @@ the three variants.
 | [`docs/XENO_CERTIFIED.md`](docs/XENO_CERTIFIED.md) | certified mantissa-plane decoding (25.9% of planes on Digits, per-weight exceptions 12.3%, 0 mismatches), real Qwen lm_head envelope sampling, and libm-free unitary RoPE rotation (C + NASM) |
 | [`usecases/part3/external/README.md`](usecases/part3/external/README.md) | external reference sources from the Linux run, the per-feature split in `features/`, and what reproduces on this machine |
 | [`usecases/hyperion/README.md`](usecases/hyperion/README.md) | compressed-domain systems experiments (Hyperion/Omega/Wave/Trinity): synthetic container, 28 GiB virtual pointer, real Qwen weights, and the Windows/Linux port notes |
+| [`usecases/nonllm/README.md`](usecases/nonllm/README.md) | 15 non-LLM experiments (CFD, SIGINT, HFT, OLAP, MRI, audio, nanopore, ELF OTA…) on one tANS engine, Linux + Windows |
 
 ## Layout
 
@@ -210,6 +230,7 @@ usecases/  the receipts — one reproducible benchmark per domain, all memcmp ==
            part3/external/   reference sources not built here (see its README)
              features/       one documented file per prototype, for rework
            hyperion/         compressed-domain systems experiments (see its README)
+           nonllm/           15 non-LLM experiments on one tANS engine (see its README)
 docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
 osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it

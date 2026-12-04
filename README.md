@@ -241,6 +241,29 @@ sinograms, surface codes, SH-L2 probes, and the absolute apex (fault-unpacked
 
 Build lines and all twenty outputs: [`usecases/xeno_plusultra/README.md`](usecases/xeno_plusultra/README.md).
 
+## XENO Batch E/F (`usecases/xeno_batch`)
+
+Twenty-five more experiments ported from a Linux run. Batch E is five exact
+numerics: Kulisch-bucket cancellation immunity, 1T == 8T bucket determinism, a
+Kalman covariance that f32 collapses to `0.0`, a damped-pole splice trap, and an
+AVX2 `vpmaddwd` + Freivalds + NaN-safe self-heal (`#82, #90, #95, #96, #100`).
+Batch F is twenty new ones (`#101-#120`): bucket softmax, the Top7-3Bit AVX2
+unpacker with non-temporal stores, a Bessel `J0` Z-annihilator, W^X JIT, the
+VEH virtual arena, the 5-lane GPR tANS, a Q24 integer FFT, Hölder k-means,
+MED steganography, AR(4) healing, Kulisch CG residual, an ARC-2099 ransomware
+tripwire, a Shamir+coprime vault, a LeGall 5/3 ECG detector, dual-blind cosine,
+a grid SSO tripwire, self-exe BCJ+tANS, Gray-Scott tile skipping, a multiple
+root polynomial, and the HYPER-APEX (VEH arena + tANS + AVX2 + Freivalds).
+
+On Windows the Linux path stays behind `#ifdef`: `SIGSEGV`/`mmap` become a VEH
+handler + `VirtualAlloc`, `memfd` becomes `VirtualAlloc`, `/proc/self/exe`
+becomes `GetModuleFileNameA`, and the JIT shellcode follows the x64 ABI (`ECX`
+instead of `EDI`). No sanitizer is available in this MinGW, so the ASAN+UBSAN
+audit remains Linux-only.
+
+Build, the real Windows output and the honest limits (why `#108` prunes 84% and
+`#102` reports `max|dy| = 0`): [`usecases/xeno_batch/README.md`](usecases/xeno_batch/README.md).
+
 ## XENO-CC (`xenocc/`)
 
 A source-to-source pass: it profiles a static BF16 tensor at build time, packs it
@@ -310,6 +333,7 @@ usecases/  the receipts — one reproducible benchmark per domain, all memcmp ==
            xeno_apotheosis/  20 miracles in one binary (see its README)
            xeno_bucket/      bucket-factoring experiments (see its README)
            xeno_plusultra/   plus-ultra on the same engine (see its README)
+           xeno_batch/       Batch E/F: 25 experiments, VEH arena + tANS-GPR (see its README)
 docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
 papers/    the consolidated monograph (XENO Paper Codex v2.0)
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop

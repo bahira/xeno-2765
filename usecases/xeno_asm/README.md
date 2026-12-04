@@ -91,3 +91,20 @@ Two real bugs were found and fixed by this test: the LN output loop reused `r9`
 (the `esc_e` pointer), and the polynomial `exp` needed an upper exponent
 clamp for GELU. `d` must be a multiple of 32 (the GEMV processes 32 weights per
 iteration).
+## Multi-head attention (xeno_attn.s)
+
+`Q = X Wq^T`, `K = X Wk^T`, `V = X Wv^T`, per head `softmax(Q K^T / sqrt(hd)) V`,
+then `out = X + O Wo^T`, all in assembly with the shared row GEMV and a global
+escape cursor.
+
+Verified against the double-precision C reference (real weights):
+
+| S x d, H | asm sum / argmax | C sum / argmax |
+|---|---|---|
+| 4 x 32, H=2 | -3.285889 / 19 | -3.285889799 / 19 |
+| 8 x 32, H=4 | -2.562946 / 19 | -2.562945051 / 19 |
+| 4 x 64, H=4 | -2.679459 / 171 | -2.679461329 / 171 |
+
+A real bug was found here: the row stream pointer was computed once per row but
+`gemv_row` advances it, so every token after the first read the next row's
+weights. It is now recomputed per token. `d` must be a multiple of 32.

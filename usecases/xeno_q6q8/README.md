@@ -89,9 +89,29 @@ float32 accumulation order), and the decoded weights are bit-exact vs BF16
 (0.6-0.8×), because the decode is ALU-bound (~10 ops per 8 weights vs 3 for a
 raw BF16 convert + FMA) and the memory saved (25%) is smaller than the extra
 compute. It wins only when memory bandwidth is the bottleneck (large tensors on
-HBM, the GPU case in the paper), not on a CPU with fast caches. The fastest
-lossless path on CPU stays: decompress once with the tANS engine (780 MiB/s,
-the whole 942 MiB model in 1.2 s) and compute on raw BF16.
+HBM, the GPU case in the paper), not on a CPU with fast caches.
+
+### End-to-end: tANS decode (1 vs 2 cores) vs in-register
+
+The other lossless layout is entropy-coded: the same two planes (4-bit exponent
+codes + `M = sign|mant7`) through the 11-bit 5-way tANS engine, split into
+independent chunks so the chunks decode in parallel across cores (the state
+chain is sequential per stream). Measured on 492M weights (939 MiB BF16, the
+whole 0.5B), chunk 512 KiB, `memcmp == 0` on both planes at 1 and 2 threads:
+
+| path | time | vs raw | size |
+|---|---|---|---|
+| raw BF16 dot | 267 ms | 1.00× | 939 MiB |
+| tANS 1 thread + dot | 1810 ms | 0.15× | 659 MB (10.71 b/w, 66.9%) |
+| tANS 2 threads + dot | 1416 ms | 0.19× | 659 MB |
+| in-register decode + dot | 433 ms | 0.64× | 739 MB (12.01 b/w, 75.1%) |
+
+tANS compresses better (66.9% vs 75.1%) but its sequential state chain decodes
+at ~720 MiB/s on one core (884 ms for the model on two cores, 1.45× the single
+core), while the in-register AVX2 kernel consumes the same weights at ~2.1
+GiB/s. **The fastest lossless path on this CPU is the in-register kernel, not
+decompress-then-compute**: the tANS path is 3.3× slower end to end even using
+both cores.
 
 ### Bucket-factored integer GEMV (tried, rejected)
 

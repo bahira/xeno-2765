@@ -10,6 +10,7 @@ figure is external, it is labelled as such and never mixed with a local measurem
 | [XENO_OS_llm_asm.md](XENO_OS_llm_asm.md) | the llm.asm loader integration math |
 | [../papers/XENO_PAPER_CODEX_v2.md](../papers/XENO_PAPER_CODEX_v2.md) | the consolidated XENO monograph (Codex v2.0, 80+ verified experiments) |
 | [../papers/XENO_PAPER_CODEX_v3.md](../papers/XENO_PAPER_CODEX_v3.md) | the GPU addendum (Codex v3.0, Tesla T4, LLM scaling, Qwen real-corpus runs) |
+| [../papers/XENO_T4_RERUN_2026-12-04.md](../papers/XENO_T4_RERUN_2026-12-04.md) | T4 re-run of the v3.0 experiments: verbatim outputs, what reproduces and what varies (archived notebook included) |
 | [../usecases/hyperion/README.md](../usecases/hyperion/README.md) | compressed-domain systems experiments (Hyperion/Omega/Wave/Trinity), Windows + Linux build |
 | [../usecases/nonllm/README.md](../usecases/nonllm/README.md) | 15 non-LLM experiments on one tANS engine, Windows + Linux build |
 | [../usecases/xeno_miracles/README.md](../usecases/xeno_miracles/README.md) | CFD-Shock, XenoDB, Singularity, Windows + Linux build |

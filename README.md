@@ -173,6 +173,74 @@ reference run:
 Build lines, the full output and the port notes are in
 [`usecases/nonllm/README.md`](usecases/nonllm/README.md).
 
+## XENO systems miracles (`usecases/xeno_miracles`)
+
+Three compressed-domain programs, Windows port of the Linux originals:
+
+| Program | What it does | Result here |
+|---|---|---|
+| `cfd_shock` | 2D non-linear compressible Euler on compressed tiles | Part A **bit-exact** vs the naive FP32 solver; 8.00 GiB logical blast in 791 ms, 18.7 MiB peak |
+| `xenodb` + `xenodb_demo.py` | columnar store queried from Python via ctypes | 12.00 GiB / 3.22B rows → 860.73 MiB (7.00%); COUNT=3,221,225,472, 151 hits, 211 anomalies, 50/50 round-trip |
+| `singularity` | authenticated W^X JIT, noisy-pipe healing, 40 GiB virtual pointer | exec `0x477198`; 109/109 healed; 40.00 GiB logical → 868.92 MiB, 1000 faults, 0 errors, peak 898.6 MiB (×45.6) |
+
+Honest limits: the "40 GiB" is a virtual/logical size (the compressed arena is
+868.92 MiB, real peak RSS 898.6 MiB); the ×45.6 is logical bytes over peak RAM,
+not a physical-memory trick. Details: [`usecases/xeno_miracles/README.md`](usecases/xeno_miracles/README.md).
+
+## XENO ultra-wild (`usecases/xeno_wild`)
+
+Twenty kernel/hardware/crypto experiments sharing one tANS engine: fault-driven
+JIT, a `rdtscp` cache covert channel, 1 GiB `float*` over a 1 MiB ring,
+AVX2 2-bit DNA, Lorenz chaos, 15-qubit Grover, LIGO chirp, sonar, tokamak,
+blind NLMS, ROP guard, and a grand singularity. All twenty pass with
+`memcmp == 0` or exact counts; the cache channel decodes 255/256 bits here and
+the ELF target is the running `wild4.exe` (`68.83%`) instead of a Linux binary.
+
+Full output and port notes: [`usecases/xeno_wild/README.md`](usecases/xeno_wild/README.md).
+
+## XENO-20-APOTHEOSIS (`usecases/xeno_apotheosis`)
+
+Twenty miracles in one binary (`top20.c`): phi bijections, rANS reciprocal,
+zero-gap tANS, segmented CRC, fractal-L1, coprime cipher, fixed-point mixer,
+unified-4K router, in-register GEMV, KV Hölder pruning, compressed PDE, OLAP
+metadata, DNA healing, 20-qubit sparse state, HFT ticks, voice shield, W^X JIT,
+noisy IPC, and a 16 GiB virtual pointer. Every check result matches the
+reference run; only #03 throughput, #09's last digits (libm `sinf`), #20's scan
+time and the peak RAM depend on the machine.
+
+Build, output and port notes: [`usecases/xeno_apotheosis/README.md`](usecases/xeno_apotheosis/README.md).
+
+## XENO bucket-factoring (`usecases/xeno_bucket`)
+
+Twenty experiments on one identity: a BF16 value is
+`(-1)^S * (128 + M)/128 * 2^(E-127)`, and `(-1)^S * (128 + M)` is an exact 9-bit
+integer, so grouping by exponent turns a dot product into a sum of exact
+`int64_t` bucket terms. That makes FP32 addition associative (`1T == 8T`,
+`memcmp == 0`), kills catastrophic cancellation (`+1e18, 3.141593, -1e18`
+gives `3.141593`, where `f32` gives `-4.08e13` and `f64` gives `0.000`), and
+lets a server compute a matmul blind to both `W` and `x` exponents (49 int64 =
+392 B returned, `|y - gt| = 0.00e+00`).
+
+The same engine also drives 10,000-model warp sweeps, exponent-space
+meta-learning (7 gradients on a frozen tensor, MSE `1.81 → 9.84e-30`),
+Black-Scholes arbitrage radar, a 3D SDF brick skip, Merkle audits, boids,
+Maxwell FDTD, DICOM CT, and a fault-unpacked `memfd` JIT.
+
+Build lines and all twenty outputs: [`usecases/xeno_bucket/README.md`](usecases/xeno_bucket/README.md).
+
+## XENO PLUS-ULTRA (`usecases/xeno_plusultra`)
+
+Twenty more on the same engine, pushing to pure-integer execution: AVX2
+`vpmaddwd` BF16 GEMV with **zero float instructions** (`B_avx == B_sc`,
+`|y - gt| = 0.00e+00`), a **Freivalds proof in `GF(2^61-1)`** that catches a
+1-bit server cheat with probability `1 - 2^-61`, tropical max-plus pruning
+(99.2%), integer kurtosis (`err = 2.66e-15`), a reversible 5/3 wavelet in
+`phi32`, Shamir 2-of-3 over `GF(256)`, AVX2 JSON lexing at 12.1 GB/s, Radon
+sinograms, surface codes, SH-L2 probes, and the absolute apex (fault-unpacked
+`vpmaddwd` kernel on dual-blind data, Freivalds-verified).
+
+Build lines and all twenty outputs: [`usecases/xeno_plusultra/README.md`](usecases/xeno_plusultra/README.md).
+
 ## XENO-CC (`xenocc/`)
 
 A source-to-source pass: it profiles a static BF16 tensor at build time, packs it
@@ -236,13 +304,14 @@ usecases/  the receipts — one reproducible benchmark per domain, all memcmp ==
            part3/external/   reference sources not built here (see its README)
              features/       one documented file per prototype, for rework
            hyperion/         compressed-domain systems experiments (see its README)
-           nonllm/           15 non-LLM experiments on one tANS engine (see its README)
+           nonllm/           20 non-LLM experiments on one tANS engine (see its README)
            xeno_miracles/    CFD-Shock, XenoDB, Singularity (see its README)
            xeno_wild/        20 kernel/hardware/crypto experiments (see its README)
            xeno_apotheosis/  20 miracles in one binary (see its README)
            xeno_bucket/      bucket-factoring experiments (see its README)
            xeno_plusultra/   plus-ultra on the same engine (see its README)
 docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
+papers/    the consolidated monograph (XENO Paper Codex v2.0)
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
 osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it
            XNF2 (v7 BF16, auto-align) + XN2G (any file, chunked XN27) + statx/openat hooks

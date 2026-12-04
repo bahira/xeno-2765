@@ -13,7 +13,13 @@ gcc -O3 -mavx2 -mfma -mbmi2 -fopenmp -DHYPERION_AVX2 hyperion.c -lm -o hyperion_
 
 # omega: 4 chained primitives
 gcc -O3 -mavx2 -mfma -fopenmp omega.c -lm -o omega[.exe]
+
+# wave: 2D PDE on compressed tiles; trinity: DNA + OLAP + cloak
+gcc -O3 -mavx2 -mfma -fopenmp wave.c -lm -lpsapi -o wave[.exe]
+gcc -O3 -mavx2 -mfma -fopenmp trinity.c -lm -lpsapi -o trinity[.exe]
 ```
+
+(`-lpsapi` is only needed on Windows, for the peak-RSS counter; drop it on Linux.)
 
 `-DHYPERION_AVX2` switches the RoPE predictor to AVX2 (`__m256d`). Encoder and
 decoder must be built the same way; the scalar build is the default.
@@ -87,6 +93,38 @@ Port notes that were real bugs to fix:
 - Anything from `_aligned_malloc` must be freed with `_aligned_free`
   (`free()` corrupts the Windows heap).
 
+## XENO-WAVE-12G (wave.c)
+
+2D acoustic wave PDE solved on compressed tiles (MED predictor + phi32 + RLE),
+with a 1-pixel halo exchanged between neighbours, so the full grid is never
+materialized.
+
+```
+[PART A] 512x512 (100 PDE steps): XENO vs uncompressed -> 100% BIT-EXACT (memcmp==0)
+[PART B] 32,768 x 32,768 x 3 = 12.00 GiB logical (1.07B cells x 45 steps) in 140.47 ms
+         active=48/262144 (0.0183%) | compressed state=0.43 MiB | maxAmp=0.9035 | energy=2405.76
+         peak RSS = 17.5 MiB for 12,288 MiB logical (x703.6)
+```
+
+`energy` differs by one ULP from the AI Studio run (2405.75) because `expf`
+comes from a different libm; Part A still proves the solver is bit-exact
+against the naive FP32 solver in the same binary.
+
+## XENO-TRINITY (trinity.c)
+
+```
+[MONDE 1 - XENO-DNA-HEAL] 98376 nt DNA (0 homopol=OK, GC=49.9%) -> DNA-to-exec=973 (exp 973) | 40/40 mutations healed (FP=0, maxErr=2.38e-07)
+[MONDE 2 - XENO-OLAP-16G] 4,294,967,296 rows (16.00 GiB) -> 1147.65 MiB IN-RAM (7.00%, x14.3) in 23.74 s | memcmp errs=0
+                          SQL WHERE val>15 in 21.69 ms: pruned=99.9374% | COUNT=164/164 | MAX=45.40 (GT=45.40)
+[MONDE 3 - XENO-CLOAK] raw entropy=4.0000 b/B -> cloaked RAM=7.9993 b/B | checksum=EXACT + wiped
+ALL WORLDS PASSED in 24.05 s | peak RSS = 1170.2 MiB (RC=0)
+```
+
+The SQL timing is slower than AI Studio (4.81 ms) simply because this machine
+has 4 cores instead of 8; the counts and pruning percentage are identical.
+The DNA payload executes real x86_64 machine code, with per-platform argument
+registers as in omega.
+
 ## Real Qwen2.5-0.5B weights (BF16)
 
 | tensor | shape | BF16 | Top7-3Bit | ratio | GEMV max err |
@@ -113,6 +151,8 @@ For scale: the whole checkpoint compressed with the repo codec is 988 MB ->
 
 - `hyperion.c` - tile codec, Top7-3Bit, AVX2 GEMV, VEH virtual pointer.
 - `omega.c` - the four chained primitives.
+- `wave.c` - compressed-space 2D wave PDE.
+- `trinity.c` - DNA storage/healing, 4.29B-row OLAP, cloak.
 - `dump_qwen.py` - extracts BF16 tensors from the safetensors checkpoint.
 - `inspect_qwen.py` - prints the checkpoint header.
 

@@ -50,9 +50,16 @@ entry:
     call setup_pic
     call setup_pit
     call setup_paging
+    call setup_fpu
     call vga_init
     lea r9, [rel msg_alive]
     call serial_puts
+%ifdef XENO_C
+    extern xeno_run
+    sub rsp, 40
+    call xeno_run
+    add rsp, 40
+%endif
     sti
 .loop:
     hlt
@@ -378,6 +385,21 @@ setup_paging:
 .bad:
     lea r9, [rel msg_paging_bad]
     call serial_puts
+    ret
+
+; ------------------------------------------------------------------ FPU/AVX
+setup_fpu:
+    mov rax, cr0
+    and rax, ~((1<<2)|(1<<3))     ; clear EM and TS
+    or rax, (1<<1)               ; MP
+    mov cr0, rax
+    mov rax, cr4
+    or rax, (1<<9)|(1<<10)|(1<<18) ; OSFXSR | OSXMMEXCPT | OSXSAVE
+    mov cr4, rax
+    xor ecx, ecx
+    mov eax, 0x7                 ; x87 | SSE | AVX
+    xor edx, edx
+    xsetbv
     ret
 
 ; ------------------------------------------------------------------ VGA text

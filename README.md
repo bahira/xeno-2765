@@ -264,6 +264,19 @@ audit remains Linux-only.
 Build, the real Windows output and the honest limits (why `#108` prunes 84% and
 `#102` reports `max|dy| = 0`): [`usecases/xeno_batch/README.md`](usecases/xeno_batch/README.md).
 
+## XENO-Q6 / XENO-Q8 (`usecases/xeno_q6q8`)
+
+Header-only C library for the XENO-Q6 (6 bits/weight) and XENO-Q8 (8
+bits/weight) formats from the GPU notebook: a Top-15 exponent LUT per tensor,
+sign, and a 1- or 3-bit midpoint mantissa. Q6 packs four weights into one `sm2`
+byte plus one `uint16` of exponent codes; Q8 is one byte per weight
+`[code:4 | sign:1 | mant3:3]`. The decode is exact and deterministic, the format
+is lossy. `demo.c` self-checks and reports cosine/max error; on the real
+`down_proj` of Qwen2.5-0.5B it matches the Python reference bit for bit
+(Q6 `cos=0.990750`, Q8 `cos=0.995779`).
+
+Build, output and limits: [`usecases/xeno_q6q8/README.md`](usecases/xeno_q6q8/README.md).
+
 ## XENO-CC (`xenocc/`)
 
 A source-to-source pass: it profiles a static BF16 tensor at build time, packs it
@@ -334,6 +347,7 @@ usecases/  the receipts — one reproducible benchmark per domain, all memcmp ==
            xeno_bucket/      bucket-factoring experiments (see its README)
            xeno_plusultra/   plus-ultra on the same engine (see its README)
            xeno_batch/       Batch E/F: 25 experiments, VEH arena + tANS-GPR (see its README)
+           xeno_q6q8/        XENO-Q6 / XENO-Q8 weight format library (see its README)
 docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
 papers/    the consolidated monographs (XENO Paper Codex v2.0 + v3.0 GPU addendum)
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop

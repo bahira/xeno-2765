@@ -1,0 +1,71 @@
+# XENO-Q6 / XENO-Q8 (`usecases/xeno_q6q8`)
+
+Portable C library for the XENO-Q6 and XENO-Q8 weight formats, extracted from
+the CUDA kernels in the `XENOGPU last.ipynb` notebook. Header-only
+(`xeno_q6q8.h`), with `demo.c` as a self-check and fidelity probe. Pure C, no OS
+dependency: the same file builds on Linux and Windows.
+
+## Format
+
+| Format | bits/weight | layout | decode |
+|---|---|---|---|
+| Q6 | 6 | per 4 weights: 1 byte `sm2` (2 bits each = sign, mant1) + 1 `uint16` exponent codes (4 bits each) | `e = LUT[code]`, `m_rec = (mant1<<6)\|32` |
+| Q8 | 8 | 1 byte per weight `[code:4 \| sign:1 \| mant3:3]` | `e = LUT[code]`, `m_rec = (mant3<<4)\|8` |
+
+The reconstructed float is `(sign<<31) | (e<<23) | (m_rec<<16)`. `code == 15`
+(escape) or `e == 0` gives `0.0f`. The exponent LUT is the 15 most frequent
+exponents of one tensor (`xq_build_lut`). The decode is exact and deterministic;
+the format is **lossy** (midpoint mantissa, rare exponents dropped).
+
+## API
+
+```c
+#include "xeno_q6q8.h"
+xq_lut L;
+xq_build_lut(&L, bf16, n);              // n BF16 words
+xq6_pack(bf16, n, &L, sm2, exp);        // n % 4 == 0; sm2: n/4 bytes, exp: n/4 u16
+float w = xq6_decode(sm2[g], exp[g], j, &L);
+xq8_pack(bf16, n, &L, bytes);           // bytes: n
+float w = xq8_decode(bytes[i], &L);
+```
+
+## Build and run
+
+```
+gcc -O2 demo.c -lm -o demo
+./demo                 # synthetic BF16 weights with a realistic exponent spread
+./demo weights.bf16    # raw little-endian uint16 BF16 tensor
+```
+
+## Real output here (Windows, MinGW gcc)
+
+Synthetic 1M weights:
+
+```
+n=1048576  top-15 exponents: 127 128 126 129 125 130 124 123 131 122 132 121 133 120 134
+Q6  bytes=786432 (6.00 b/w)  cos=0.995473  max|err|=3.2000e+01
+Q8  bytes=1048576 (8.00 b/w)  cos=0.999722  max|err|=8.0000e+00
+```
+
+On the real `model.layers.0.mlp.down_proj.weight` (896×4864) of Qwen2.5-0.5B,
+the C library matches the Python reference bit for bit:
+
+```
+n=4358144  top-15 exponents: 121 120 119 118 122 117 116 115 114 113 123 112 111 110 109
+Q6  bytes=3268608 (6.00 b/w)  cos=0.990750  max|err|=3.0469e-01
+Q8  bytes=4358144 (8.00 b/w)  cos=0.995779  max|err|=3.0469e-01
+```
+
+Python on the same tensor: `Q6 cos=0.990750`, `Q8 cos=0.995779` (identical).
+
+## Honest limits
+
+- The format is lossy: Q8 keeps 3 mantissa bits, Q6 keeps 1, both at the bucket
+  midpoint. Per-tensor cosine on Qwen2.5-0.5B is ~0.99 (Q6) / ~0.995 (Q8).
+- The LUT is per tensor; weights whose exponent is outside the Top-15 become
+  `0`. On real weights this is ~0.05%, but it is not free.
+- Applying Q8/Q6 to every linear layer of the 0.5B destroys it (perplexity
+  ~700 / ~1300 vs 32 for BF16); the notebook deploys Q8 in a hybrid, not
+  everywhere.
+- This measures the weight-format fidelity, not the CUDA kernel speed (no GPU
+  here).

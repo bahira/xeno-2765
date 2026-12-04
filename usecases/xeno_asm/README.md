@@ -72,3 +72,22 @@ relative (float `exp` approximation vs libm `exp`).
 - Performance is at parity with gcc -O3 on this CPU (i7-7660U, 2 cores), not
   above it: the decode is ALU-bound, as documented in `usecases/xeno_q6q8`.
   Measurements are noisy under load.
+## MLP block (xeno_block.s)
+
+LayerNorm -> W1 -> GELU -> W2 -> residual, all in assembly:
+`h = LN(x)*gamma + beta`, `g = W1 h`, `g = GELU(g) = g/(1+exp(-1.702 g))`,
+`y = W2 g`, `out = x + y`. The GEMV is shared with the other kernels through a
+row subroutine; escapes are resolved with a global cursor.
+
+Verified against the double-precision C reference (real `down_proj` weights):
+
+| d x dff | asm sum / argmax | C sum / argmax |
+|---|---|---|
+| 32 x 128 | -4.365367 / 19 | -4.365367135 / 19 |
+| 64 x 64 | -4.381674 / 19 | -4.381671929 / 19 |
+| 64 x 128 | -4.320546 / 19 | -4.320546642 / 19 |
+
+Two real bugs were found and fixed by this test: the LN output loop reused `r9`
+(the `esc_e` pointer), and the polynomial `exp` needed an upper exponent
+clamp for GELU. `d` must be a multiple of 32 (the GEMV processes 32 weights per
+iteration).

@@ -8,7 +8,8 @@ $qemu = "C:\Program Files\qemu\qemu-system-x86_64.exe"
 $code = "C:\Program Files\qemu\share\edk2-x86_64-code.fd"
 $vars = Join-Path $env:TEMP "opencode\edk2-vars.fd"
 $esp = Join-Path $env:TEMP "opencode\esp"
-$sdl = Join-Path $env:TEMP "opencode\sdl3"
+# SDL3 ships in tools/ so QEMU starts without re-downloading it.
+$sdl = Join-Path $PSScriptRoot "tools"
 
 if (Test-Path (Join-Path $sdl "SDL3.dll")) { $env:PATH = "$sdl;$env:PATH" }
 else { Write-Warning "SDL3.dll not found in $sdl; QEMU may fail to start." }

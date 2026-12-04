@@ -56,7 +56,9 @@ qemu-system-x86_64 -machine q35 -m 256 -cpu max \
 ```
 
 with `esp/EFI/BOOT/BOOTX64.EFI` = `kernel_xeno.efi`. On this machine QEMU also
-needs the official `SDL3.dll` on PATH (the package ships `SDL2.dll`).
+needs the official `SDL3.dll` on PATH (the package ships `SDL2.dll`); it is
+committed in `tools/` (SDL 3.4.22, license in `tools/SDL3-LICENSE.txt`) and
+`run_kernel.ps1` puts it on PATH automatically.
 
 ## Benchmarks (this machine, QEMU)
 
@@ -66,7 +68,7 @@ Same XENO decode (`payload.xn27`, 120 -> 1780 bytes):
 |---|---|---|
 | native Windows (`bench_host.exe`) | 27.5 us (62 MiB/s) | direct CPU |
 | QEMU guest, TCG (`-cpu max`) | 140-190 us | ~5-7x slower: pure emulation |
-| QEMU guest, WHPX | n/a | QEMU crashes (`0xC0000005`); WHPX unusable here |
+| QEMU guest, WHPX | n/a | QEMU crashes (`0xC0000005`) even with no firmware/disk; WHPX unusable here |
 
 Chunked lazy vs eager in the kernel (64 x 16 KiB chunks, 1 MiB source,
 container 89 KB, `bad=0` everywhere):

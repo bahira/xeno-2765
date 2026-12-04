@@ -150,16 +150,19 @@ _start:
     mov [rip + bwoff], rdx
     mov rdx, [rip + bcur]
     imul rdx, r14
-    shl rdx, 4
+    shl rdx, 2                     # b*d*4
     mov rax, [rip + lnbase]
     add rax, rdx
     mov [rip + g1p], rax
-    lea rcx, [rax + r14*4]
-    mov [rip + b1p], rcx
-    lea rcx, [rcx + r14*4]
-    mov [rip + g2p], rcx
-    lea rcx, [rcx + r14*4]
-    mov [rip + b2p], rcx
+    mov rcx, [rip + nb]
+    imul rcx, r14
+    shl rcx, 2                     # NB*d*4
+    add rax, rcx
+    mov [rip + b1p], rax
+    add rax, rcx
+    mov [rip + g2p], rax
+    add rax, rcx
+    mov [rip + b2p], rax
 
     # LN1
     lea rax, [rip + xbuf]

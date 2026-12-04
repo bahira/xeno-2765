@@ -189,19 +189,16 @@ Honest limit: the last case flips by one token at the first sample (86 vs 87)
 because the asm softmax uses the polynomial float exp while the C uses libm's
 double exp, and the sampled value sits on a CDF boundary; the sequence then
 diverges. The other three cases match exactly.
-### Investigating the d=256 sampling mismatch
+### The d=256 mismatch was a real bug (fixed)
 
-The C reference now uses the same polynomial float exp as the kernel, samples in
-float, and rounds the hidden state to float32 after each block, so the
-comparison isolates the sampling logic from the exp approximation. The d=256
-case still differs by single tokens (P sweep at 6x256/NB=2: only P=4 matches
-exactly, the others differ by one or two token ids), while every d<=64 case
-matches exactly.
+The per-block LayerNorm pointer used `b * 4 * d * 4`, but the bundle stores four
+block-major arrays (`g1[NB*D]`, `b1[NB*D]`, ...), so block b's `g1` is at
+`lnbase + b*d*4` and `b1` is one full array (`NB*D` floats) further. Blocks
+`b >= 1` therefore read the wrong LN parameters. Dumping the hidden state
+(sum/min/max) before sampling from both sides exposed it: at d=32/NB=2 the asm
+gave -3.424 against the reference -3.4965, while NB=1 matched exactly.
 
-The measured distance from the CDF target to the nearest boundary at the first
-sample is 6.1e-4 at d=256 (vs 2.8e-3 at d=64 and 3.5e-3 at d=32). The kernel
-computes the block in float32 while the reference uses double, and at d=256 the
-hidden-state difference exceeds that margin, so a single sample flips and the
-sequence diverges after it. This is a float-vs-double comparison limit, not a
-logic difference: the flip is always by one token id and the smaller cases match
-exactly.
+After the fix every case matches exactly, including the full P sweep at
+6x256/NB=2 (P=0..5: 8c18437f712e, 8913517f71, 81124681, 871644, 8b14, 89) and
+the earlier 8x32/NB=1,3,4 and 6x64/NB=2 cases. The C reference now also uses
+the same polynomial float exp and float sampling as the kernel.

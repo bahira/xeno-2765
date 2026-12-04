@@ -184,6 +184,10 @@ int main(int argc, char **argv) {
     float u = (float)(rng >> 8) * (1.0f / 16777216.0f);
     float target = u * ps, acc = 0;
     if (t == P) {
+        float fs = 0, fmn = (float)x[0], fmx = (float)x[0];
+        double ds = 0, dmn = x[0], dmx = x[0];
+        for (int j = 0; j < D; j++) { float v = (float)x[j]; fs += v; if (v < fmn) fmn = v; if (v > fmx) fmx = v; ds += x[j]; if (x[j] < dmn) dmn = x[j]; if (x[j] > dmx) dmx = x[j]; }
+        fprintf(stderr, "hidden float: sum=%.9g min=%.9g max=%.9g | double: sum=%.9g min=%.9g max=%.9g\n", fs, fmn, fmx, ds, dmn, dmx);
         float best = 1e9f, acc2 = 0;
         for (int j = 0; j < D; j++) { acc2 += e2[j]; float dd = fabsf(acc2 - target); if (dd < best) best = dd; }
         fprintf(stderr, "first sample: target=%.9f nearest_CDF_boundary=%.3e relative=%.3e\n", target, best, best / (ps > 0 ? ps : 1));

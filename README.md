@@ -216,6 +216,7 @@ the three variants.
 | [`usecases/xeno_miracles/README.md`](usecases/xeno_miracles/README.md) | CFD-Shock (non-linear Euler), XenoDB (columnar store + ctypes), Singularity (quine guard, noisy pipe, 40 GiB virtual pointer), Linux + Windows |
 | [`usecases/xeno_wild/README.md`](usecases/xeno_wild/README.md) | 20 kernel/hardware/crypto experiments (fault-driven JIT, cache channel, virtual pointers, blind inference), Linux + Windows |
 | [`usecases/xeno_apotheosis/README.md`](usecases/xeno_apotheosis/README.md) | 20 miracles in one binary (tANS, phi bijections, W^X JIT, noisy IPC, 16 GiB virtual pointer), Linux + Windows |
+| [`usecases/xeno_bucket/README.md`](usecases/xeno_bucket/README.md) | bucket-factoring: associative integer FP, Kulisch accumulation, dual-blind matmul, exponent meta-learning, 20 use cases, Linux + Windows |
 
 ## Layout
 
@@ -238,6 +239,7 @@ usecases/  the receipts — one reproducible benchmark per domain, all memcmp ==
            xeno_miracles/    CFD-Shock, XenoDB, Singularity (see its README)
            xeno_wild/        20 kernel/hardware/crypto experiments (see its README)
            xeno_apotheosis/  20 miracles in one binary (see its README)
+           xeno_bucket/      bucket-factoring experiments (see its README)
 docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
 osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it

@@ -28,3 +28,4 @@ usecases/xeno_miracles/*.exe
 usecases/xeno_miracles/*.dll
 usecases/xeno_wild/*.exe
 usecases/xeno_apotheosis/*.exe
+usecases/xeno_bucket/*.exe

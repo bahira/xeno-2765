@@ -13,6 +13,7 @@ figure is external, it is labelled as such and never mixed with a local measurem
 | [../usecases/xeno_miracles/README.md](../usecases/xeno_miracles/README.md) | CFD-Shock, XenoDB, Singularity, Windows + Linux build |
 | [../usecases/xeno_wild/README.md](../usecases/xeno_wild/README.md) | 20 kernel/hardware/crypto experiments, Windows + Linux build |
 | [../usecases/xeno_apotheosis/README.md](../usecases/xeno_apotheosis/README.md) | 20 miracles in one binary, Windows + Linux build |
+| [../usecases/xeno_bucket/README.md](../usecases/xeno_bucket/README.md) | bucket-factoring experiments, Windows + Linux build |
 
 **Status legend**
 

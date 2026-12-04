@@ -93,6 +93,28 @@ HBM, the GPU case in the paper), not on a CPU with fast caches. The fastest
 lossless path on CPU stays: decompress once with the tANS engine (780 MiB/s,
 the whole 942 MiB model in 1.2 s) and compute on raw BF16.
 
+### Bucket-factored integer GEMV (tried, rejected)
+
+The last plausible >1× path on CPU: group the products by the joint exponent
+key `(E, F)` (weight exponent, activation exponent), MAC each bucket with
+`vpmaddwd` into an int64 accumulator, then apply `2^(E+F-254)` per bucket.
+Measured on the same `down_proj` (best of 9, three runs):
+
+| stage | time |
+|---|---|
+| counting sort + scatter (per call) | 47-75 ms |
+| integer MAC (`vpmaddwd`, per bucket) | 3-5 ms |
+| raw BF16 dot | 1.0-4.2 ms |
+
+The MAC alone is roughly on par with raw BF16 (0.6-1.0× depending on machine
+load), but the per-call permutation dominates by 10-20×, so the total is
+0.05-0.09×. The keys depend on the activation exponents, which change every
+call, so the sort cannot be hoisted out of the call. The result is also not
+exact: truncating `x` to an 8-bit mantissa gives ~2e-3 relative error; making it
+exact needs several limbs of `x` and costs proportionally more MACs. Bucket
+factoring only pays when both operands are quantized to a fixed format (the
+W4A8 inference case), not for an fp32 activation on a CPU.
+
 ## Honest limits
 
 

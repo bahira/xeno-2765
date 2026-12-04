@@ -127,3 +127,19 @@ Verified against the double-precision C reference:
 A real bug was found here: `gemv_row` bounded the escape cursor by `r15`,
 which holds H in these kernels, so with `nesc > H` the remaining escapes were
 silently dropped. The bound is now `nesc` (fixed in `xeno_attn.s` too).
+### Stacking N blocks
+
+`xeno_tblock.s` loops the block over its own output (weight-tied stack) with a
+KV cache per block, and the C reference mirrors it. Verified with argmax and
+sum/min/max matching the C reference:
+
+| T x d, H, dff, NB | asm sum | C sum |
+|---|---|---|
+| 4x32, H2, 64, 2 | -4.280019 | -4.280017796 |
+| 4x32, H2, 64, 3 | -4.185791 | -4.185791972 |
+| 6x64, H4, 128, 2 | -1.572225 | -1.572223107 |
+| 8x32, H4, 64, 4 | -3.586504 | -3.586503801 |
+
+Two real bugs were found here: the stream offset in the bundle header (a sixth
+u64 was added) and the loop order (token-major, block-minor, which is the real
+pipeline order; the reference was corrected to match).

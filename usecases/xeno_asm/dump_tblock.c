@@ -29,7 +29,8 @@ int main(int argc, char **argv) {
     int D = argc > 3 ? atoi(argv[3]) : 32;
     int H = argc > 4 ? atoi(argv[4]) : 2;
     int DF = argc > 5 ? atoi(argv[5]) : 64;
-    const char *out = argc > 6 ? argv[6] : "tblock.bin";
+    int NB = argc > 6 ? atoi(argv[6]) : 2;
+    const char *out = argc > 7 ? argv[7] : "tblock.bin";
     FILE *f = fopen(path, "rb");
     if (!f) { perror("open"); return 1; }
     fseek(f, 0, SEEK_END); size_t bytes = (size_t)ftell(f); fseek(f, 0, SEEK_SET);
@@ -70,8 +71,8 @@ int main(int argc, char **argv) {
 
     FILE *o = fopen(out, "wb");
     if (!o) { perror("out"); return 1; }
-    uint64_t tt = T, dd = D, hh = H, df = DF, ne = nesc;
-    fwrite(&tt, 8, 1, o); fwrite(&dd, 8, 1, o); fwrite(&hh, 8, 1, o); fwrite(&df, 8, 1, o); fwrite(&ne, 8, 1, o);
+    uint64_t tt = T, dd = D, hh = H, df = DF, nb = NB, ne = nesc;
+    fwrite(&tt, 8, 1, o); fwrite(&dd, 8, 1, o); fwrite(&hh, 8, 1, o); fwrite(&df, 8, 1, o); fwrite(&nb, 8, 1, o); fwrite(&ne, 8, 1, o);
     fwrite(L.exp_lut, 1, 16, o);
     fwrite(stream, 1, groups * 12, o);
     fwrite(x0, 4, D, o); fwrite(g1, 4, D, o); fwrite(b1, 4, D, o); fwrite(g2, 4, D, o); fwrite(b2, 4, D, o);
@@ -82,9 +83,9 @@ int main(int argc, char **argv) {
     int hd = D / H;
     double *x = malloc(D * sizeof(double));
     for (int i = 0; i < D; i++) x[i] = x0[i];
-    double *Kc = calloc((size_t)T * D, sizeof(double)), *Vc = calloc((size_t)T * D, sizeof(double));
+    double *Kc = calloc((size_t)NB * T * D, sizeof(double)), *Vc = calloc((size_t)NB * T * D, sizeof(double));
     double h[256], q[256], k[256], v[256], o2[256], g[256], p[256];
-    for (int t = 0; t < T; t++) {
+    for (int t = 0; t < T; t++) for (int b = 0; b < NB; b++) {
         // LN1
         double mean = 0, var = 0;
         for (int j = 0; j < D; j++) mean += x[j];
@@ -99,13 +100,13 @@ int main(int argc, char **argv) {
                 float fq, fk, fv; memcpy(&fq, &wq, 4); memcpy(&fk, &wk, 4); memcpy(&fv, &wv, 4);
                 sq += (double)fq * h[j]; sk += (double)fk * h[j]; sv += (double)fv * h[j];
             }
-            q[r] = sq; Kc[t * D + r] = sk; Vc[t * D + r] = sv;
+            q[r] = sq; Kc[(b * T + t) * D + r] = sk; Vc[(b * T + t) * D + r] = sv;
         }
         for (int hh2 = 0; hh2 < H; hh2++) {
             double mx = -1e30;
             for (int j = 0; j <= t; j++) {
                 double s = 0;
-                for (int u = 0; u < hd; u++) s += q[hh2 * hd + u] * Kc[j * D + hh2 * hd + u];
+                for (int u = 0; u < hd; u++) s += q[hh2 * hd + u] * Kc[(b * T + j) * D + hh2 * hd + u];
                 p[j] = s / sqrt((double)hd); if (p[j] > mx) mx = p[j];
             }
             double sum = 0;
@@ -113,7 +114,7 @@ int main(int argc, char **argv) {
             for (int j = 0; j <= t; j++) p[j] /= sum;
             for (int u = 0; u < hd; u++) {
                 double acc = 0;
-                for (int j = 0; j <= t; j++) acc += p[j] * Vc[j * D + hh2 * hd + u];
+                for (int j = 0; j <= t; j++) acc += p[j] * Vc[(b * T + j) * D + hh2 * hd + u];
                 o2[hh2 * hd + u] = acc;
             }
         }
@@ -142,7 +143,7 @@ int main(int argc, char **argv) {
     }
     double sum = 0, mn = 1e30, mx = -1e30; int amax = 0;
     for (int i = 0; i < D; i++) { if (x[i] < mn) mn = x[i]; if (x[i] > mx) { mx = x[i]; amax = i; } sum += x[i]; }
-    printf("T=%d d=%d H=%d dff=%d hd=%d nesc=%zu\n", T, D, H, DF, hd, nesc);
+    printf("T=%d d=%d H=%d dff=%d NB=%d hd=%d nesc=%zu\n", T, D, H, DF, NB, hd, nesc);
     printf("C: sum=%.9f min=%.9f max=%.9f argmax=%d\n", sum, mn, mx, amax);
     free(bf0); free(stream); free(esc_idx); free(esc_e); free(x0); free(g1); free(b1); free(g2); free(b2);
     return 0;

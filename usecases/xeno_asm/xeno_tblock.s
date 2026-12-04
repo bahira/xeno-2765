@@ -65,9 +65,11 @@ _start:
     mov rax, [r12 + 24]
     mov [rip + dffv], rax
     mov rax, [r12 + 32]
+    mov [rip + nb], rax
+    mov rax, [r12 + 40]
     mov [rip + nescp], rax
-    lea rax, [r12 + 40]
-    lea rdi, [r12 + 56]
+    lea rax, [r12 + 48]
+    lea rdi, [r12 + 64]
     mov [rip + streambase], rdi
     mov rcx, r14
     imul rcx, r14
@@ -111,6 +113,20 @@ _start:
     mov rax, [rip + tcur]
     cmp rax, r13
     jae .Ltokdone
+    mov qword ptr [rip + bcur], 0
+.Lblk:
+    mov rax, [rip + bcur]
+    cmp rax, [rip + nb]
+    jae .Lblkd
+    mov rcx, rax
+    imul rcx, r13
+    imul rcx, r14
+    lea rdx, [rip + kcache]
+    lea rdx, [rdx + rcx*4]
+    mov [rip + kbase], rdx
+    lea rdx, [rip + vcache]
+    lea rdx, [rdx + rcx*4]
+    mov [rip + vbase], rdx
 
     # LN1
     lea rax, [rip + xbuf]
@@ -136,7 +152,7 @@ _start:
     # k = Wk h -> kcache[t]
     mov rax, [rip + d2]
     mov [rip + wbase], rax
-    lea rax, [rip + kcache]
+    mov rax, [rip + kbase]
     mov rcx, [rip + tcur]
     imul rcx, r14
     lea rax, [rax + rcx*4]
@@ -148,7 +164,7 @@ _start:
     mov rax, [rip + d2]
     add rax, rax
     mov [rip + wbase], rax
-    lea rax, [rip + vcache]
+    mov rax, [rip + vbase]
     mov rcx, [rip + tcur]
     imul rcx, r14
     lea rax, [rax + rcx*4]
@@ -192,7 +208,7 @@ _start:
     mov rdx, [rip + jj]
     imul rdx, r14
     add rdx, rcx
-    lea rdi, [rip + kcache]
+    mov rdi, [rip + kbase]
     mulss xmm3, [rdi + rdx*4]
     addss xmm2, xmm3
     inc qword ptr [rip + uu]
@@ -262,7 +278,7 @@ _start:
     imul rcx, [rip + hd]
     add rdx, rcx
     add rdx, rax
-    lea rdi, [rip + vcache]
+    mov rdi, [rip + vbase]
     mulss xmm3, [rdi + rdx*4]
     addss xmm2, xmm3
     inc qword ptr [rip + jj]
@@ -374,6 +390,9 @@ _start:
     jmp .Ladd2
 .Ladd2d:
 
+    inc qword ptr [rip + bcur]
+    jmp .Lblk
+.Lblkd:
     inc qword ptr [rip + tcur]
     jmp .Ltok
 .Ltokdone:
@@ -686,6 +705,10 @@ gbuf:    .space 4096
 sbuf:    .space 4096
 kcache:  .space 32768
 vcache:  .space 32768
+nb:      .quad 0
+bcur:    .quad 0
+kbase:   .quad 0
+vbase:  .quad 0
 d2:      .quad 0
 dffv:    .quad 0
 nescp:   .quad 0

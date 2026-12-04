@@ -335,7 +335,7 @@ usecases/  the receipts — one reproducible benchmark per domain, all memcmp ==
            xeno_plusultra/   plus-ultra on the same engine (see its README)
            xeno_batch/       Batch E/F: 25 experiments, VEH arena + tANS-GPR (see its README)
 docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
-papers/    the consolidated monograph (XENO Paper Codex v2.0)
+papers/    the consolidated monographs (XENO Paper Codex v2.0 + v3.0 GPU addendum)
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
 osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it
            XNF2 (v7 BF16, auto-align) + XN2G (any file, chunked XN27) + statx/openat hooks

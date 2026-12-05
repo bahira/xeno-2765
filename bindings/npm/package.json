@@ -1,6 +1,6 @@
 {
   "name": "xenocodec",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "XENO lossless codec for BF16 weights: entropy-coded exponent stream, ~66% of raw size, bit-exact. Native N-API addon.",
   "main": "index.js",
   "gypfile": true,

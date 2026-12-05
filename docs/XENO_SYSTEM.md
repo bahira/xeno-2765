@@ -30,8 +30,12 @@ checksum and explicit modes. Verified here, SHA256 before/after on each mode:
 | `bf16` (v7 blocks) | 8 MiB synthetic tensor | 75.12 % | SHA256 OK |
 | `fp32` (Mode 5) | 4 MiB harmonic wave | 59.19 % | SHA256 OK |
 
-The Unified-4K tile router itself is still not wired into this CLI (issue #12);
-the BF16 mode uses the v7 block codec directly.
+The Unified-4K tile router itself is still not wired into this CLI (issue #12).
+The BF16 `p`/`u` path now uses the per-block **v7/v7e/raw** router of
+`core/xeno_cross.h` (XV7 container v2; v1 stays decodable): measured on 8 MiB of
+gaussian BF16 weights, 66.17 % versus 75.13 % for fixed v7, and 100.02 % on
+uniform random data where fixed v7 expanded to 216 %. Roundtrip `memcmp == 0`,
+verified on Windows and under WSL Ubuntu.
 
 ## A. Draft acceptance with trained weights
 

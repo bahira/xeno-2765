@@ -107,7 +107,7 @@ chk "$HR" "$(LD_PRELOAD=$XP sha256sum "$TD/rnd.bin"|cut -d' ' -f1)" "XN2G random
 chk "2097152" "$(LD_PRELOAD=$XP stat -c %s "$TD/rnd.bin")" "XN2G statx"
 
 echo "== XN27 monolithique =="
-gcc -O2 -mavx2 -mbmi2 -mfma cli/xeno.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o "$TD/xeno" -lm 2>/dev/null
+gcc -O2 -mavx2 -mbmi2 -mfma cli/xeno.c cli/xeno_bf16.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o "$TD/xeno" -lm 2>/dev/null
 HL=$(sha256sum README.md|cut -d' ' -f1)
 "$TD/xeno" c README.md "$TD/doc.md.xeno" >/dev/null
 chk "$HL" "$(LD_PRELOAD=$XP sha256sum "$TD/doc.md"|cut -d' ' -f1)" "XN27 mono sha256"

@@ -1,33 +1,22 @@
 // xeno.c — CLI XENO-2765 : compression sans perte multi-format auto-routée ("XN27")
 // Build :
-//   gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp cli/xeno.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o bin/xeno -lm
+//   gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp cli/xeno.c cli/xeno_bf16.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o bin/xeno -lm
 // Usage :
 //   xeno c <in> [out]    compresse (auto-detection du meilleur mode)
 //   xeno d <in> [out]    decompresse un flux XN27 (header 9 o legacy ou 13 o etendu)
 //   xeno t <file>        test aller-retour bit-exact + ratio + debits
 //   xeno b <file>        bench : XENO auto vs deflate (miniz niveau 9)
 //   xeno i <file>        infos du flux
-//   xeno p <u16le> [out] pack BF16 (mode v7 vpshufb, pad a multiple de 16384)
-//   xeno u <packed> [out] unpack BF16 v7
+//   xeno p <u16le> [out] pack BF16 (routeur par bloc v7/v7e/raw, pad 16384)
+//   xeno u <packed> [out] unpack BF16 (v1 = v7 fixe, v2 = routeur par bloc)
 #include "../core/xeno_core.h"
 #include "miniz/miniz.h"
+#include "xeno_io.h"
 #include <time.h>
 
-static uint8_t *slurp(const char *p, uint64_t *n) {
-    FILE *f = fopen(p, "rb"); if(!f){ fprintf(stderr,"xeno: impossible d'ouvrir %s\n",p); exit(1); }
-#ifdef _WIN32
-    _fseeki64(f,0,SEEK_END); long long s=_ftelli64(f); _fseeki64(f,0,SEEK_SET);
-#else
-    fseek(f,0,SEEK_END); long long s=ftell(f); rewind(f);
-#endif
-    if(s<0){ fprintf(stderr,"xeno: taille illisible %s\n",p); exit(1); }
-    uint8_t *b=malloc(s?(size_t)s:1); if(fread(b,1,(size_t)s,f)!=(size_t)s){fprintf(stderr,"xeno: lecture courte\n");exit(1);}
-    fclose(f); *n=(uint64_t)s; return b;
-}
-static void spit(const char *p, const uint8_t *b, uint64_t n) {
-    FILE *f=fopen(p,"wb"); if(!f){ fprintf(stderr,"xeno: impossible d'ecrire %s\n",p); exit(1); }
-    fwrite(b,1,(size_t)n,f); fclose(f);
-}
+int xeno_bf16_pack(const char *in, const char *outp);
+int xeno_bf16_unpack(const char *in, const char *outp);
+
 static const char *mode_name(uint8_t m){
     static const char *n[]={"store","smallalpha","int32-AR","image-RGB","bwt-lzp","float32-AR"};
     return m<6?n[m]:"?";
@@ -49,49 +38,6 @@ static void default_dec_name(const char *in, char *out, size_t cap){
     else snprintf(out,cap,"%s.out",in);
 }
 
-#define V7_RAW_BLK (sizeof(XenoV7Hdr)+XENO_V7_BLK/2+XENO_V7_BLK)      // entete+nibbles+mantisse haute
-#define V7_BLK_MAX (V7_RAW_BLK+3UL*XENO_V7_BLK)                        // + exceptions au pire (chaque u16 une exception)
-
-static int cmd_pack(const char *in, const char *outp){
-    uint64_t n; uint16_t *w=(uint16_t*)slurp(in,&n);
-    uint64_t nw=n/2, nblk=(nw+XENO_V7_BLK-1)/XENO_V7_BLK;
-    uint64_t npad=nblk*XENO_V7_BLK;
-    uint16_t *wp=calloc((size_t)npad,2); memcpy(wp,w,n);
-    uint8_t *comp=malloc((size_t)nblk*V7_BLK_MAX+64); uint64_t *off=malloc((size_t)nblk*8);
-    uint32_t cnt[256]={0}; uint64_t samp=nw>262144?262144:nw;
-    for(uint64_t i=0;i<samp;i++) cnt[(wp[i]>>7)&0xFF]++;
-    uint8_t lut[16]={0}; __m256i vl[15];
-    for(int k=0;k<15;k++){ int b=0; for(int s=1;s<256;s++) if(cnt[s]>cnt[b]) b=s; lut[k]=(uint8_t)b; vl[k]=_mm256_set1_epi8((char)b); cnt[b]=0; }
-    double t0=now(); uint64_t tot=0;
-    for(uint64_t bI=0;bI<nblk;bI++){ off[bI]=tot; tot+=xeno_v7_enc_blk(wp+bI*XENO_V7_BLK,comp+tot,lut,vl); }
-    double t1=now();
-    FILE *f=fopen(outp,"wb"); if(!f){ fprintf(stderr,"xeno: impossible d'ecrire %s\n",outp); return 1; }
-    fwrite("XV7!",1,4,f); uint32_t ver=1; fwrite(&ver,4,1,f); fwrite(&nw,8,1,f); fwrite(&nblk,4,1,f); fwrite(off,8,(size_t)nblk,f);
-    fwrite(comp,1,(size_t)tot,f); fclose(f);
-    printf("%s : %.2f MiB BF16 -> %.2f MiB (%.2f%%) v7, enc %.2f GB/s -> %s\n",
-           in,nw*2/1048576.0,tot/1048576.0,100.0*tot/(nw*2),(nw*2/1e9)/(t1-t0),outp);
-    free(w); free(comp); free(off); return 0;
-}
-static int cmd_unpack(const char *in, const char *outp){
-    uint64_t fsz; uint8_t *b=slurp(in,&fsz);
-    if(fsz<20||memcmp(b,"XV7!",4)){ fprintf(stderr,"xeno: %s n'est pas un flux BF16 v7\n",in); return 1; }
-    uint32_t ver,nblk; uint64_t nw; memcpy(&ver,b+4,4); memcpy(&nw,b+8,8); memcpy(&nblk,b+16,4);
-    if(ver!=1){ fprintf(stderr,"xeno: version v7 inconnue %u\n",ver); return 1; }
-    const uint64_t *off=(const uint64_t*)(b+20); const uint8_t *blocks=b+20+(size_t)nblk*8;
-    uint16_t *out=calloc((size_t)((nw+XENO_V7_BLK-1)/XENO_V7_BLK)*XENO_V7_BLK,2);
-    double t0=now();
-    if(nblk<256){
-        for(long long bl=0;bl<(long long)nblk;bl++) xeno_v7_dec_blk(blocks+off[bl],out+(size_t)bl*XENO_V7_BLK); // OMP launch cost > gain on small files
-    } else {
-        #pragma omp parallel for schedule(static)
-        for(long long bl=0;bl<(long long)nblk;bl++) xeno_v7_dec_blk(blocks+off[bl],out+(size_t)bl*XENO_V7_BLK);
-    }
-    double t1=now();
-    spit(outp,(uint8_t*)out,nw*2);
-    printf("%s : %.2f MiB BF16 v7 -> %.2f MiB, dec %.2f GB/s -> %s\n",in,fsz/1048576.0,nw*2/1048576.0,(nw*2/1e9)/(t1-t0),outp);
-    free(b); free(out); return 0;
-}
-
 int main(int argc,char **argv){
     if(argc<3){ fprintf(stderr,
         "xeno \xe2\x80\x94 compression sans perte XENO-2765 (auto-routeur entropique, bit-exact)\n"
@@ -100,8 +46,8 @@ int main(int argc,char **argv){
         "  xeno t <file>         test aller-retour bit-exact, n'ecrit rien\n"
         "  xeno b <file>         bench vs deflate (miniz -9)\n"
         "  xeno i <file>         infos de flux\n"
-        "  xeno p <u16le> [out]  pack BF16 v7 (pad 16384)\n"
-        "  xeno u <packed> [out] unpack BF16 v7\n"); return 1; }
+        "  xeno p <u16le> [out]  pack BF16, routeur par bloc v7/v7e/raw (pad 16384)\n"
+        "  xeno u <packed> [out] unpack BF16 (v1 = v7 fixe, v2 = routeur)\n"); return 1; }
     char cmd=argv[1][0]; uint64_t n; uint8_t *in=slurp(argv[2],&n);
 
     if(cmd=='c'||cmd=='t'){
@@ -144,8 +90,8 @@ int main(int argc,char **argv){
         if(!on){ fprintf(stderr,"xeno: pas un flux XN27\n"); return 1; }
         printf("flux XN27 : %llu o compresse, %llu o original (%.2f%%), mode %u (%s), header %s\n",
                (unsigned long long)n,(unsigned long long)on,100.0*n/on,in[4]&0x7F,mode_name(in[4]&0x7F),(in[4]&0x80)?"etendu u64":"legacy u32");
-    } else if(cmd=='p') return cmd_pack(argv[2],argc>3?argv[3]:"out.xv7");
-    else if(cmd=='u') return cmd_unpack(argv[2],argc>3?argv[3]:"out.u16");
+    } else if(cmd=='p') return xeno_bf16_pack(argv[2],argc>3?argv[3]:"out.xv7");
+    else if(cmd=='u') return xeno_bf16_unpack(argv[2],argc>3?argv[3]:"out.u16");
     else { fprintf(stderr,"commande inconnue '%s'\n",argv[1]); return 1; }
     return 0;
 }

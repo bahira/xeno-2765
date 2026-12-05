@@ -8,7 +8,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Build (CLI + core demo + osfs)
         run: |
-          gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp cli/xeno.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o xeno -lm -Wall
+          gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp cli/xeno.c cli/xeno_bf16.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o xeno -lm -Wall
           gcc -O2 -mavx2 -mfma -fopenmp core/xeno_lib.c -o xeno_lib -lm -Wall
           gcc -O2 -mavx2 -mbmi2 -mfma -fopenmp -shared -fPIC osfs/libxenofs.c -o libxenofs.so -ldl -Wall
       - name: Roundtrip & CLI
@@ -64,7 +64,7 @@ jobs:
       - name: Build & roundtrip
         run: |
           # pas de -fopenmp ici: packaging libgomp capricieux sous msys2 gcc 16; pragmas no-op, CI = smoke single-thread
-          gcc -O2 -mavx2 -mbmi2 -mfma cli/xeno.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o xeno.exe -lm
+          gcc -O2 -mavx2 -mbmi2 -mfma cli/xeno.c cli/xeno_bf16.c cli/miniz/miniz.c cli/miniz/miniz_tdef.c cli/miniz/miniz_tinfl.c -o xeno.exe -lm
           ./xeno.exe t README.md
           head -c 2000000 /dev/urandom > rnd.bin && ./xeno.exe t rnd.bin && ./xeno.exe b rnd.bin
           ./xeno.exe c README.md && ./xeno.exe d README.md.xn27 rt.md && cmp README.md rt.md

@@ -108,7 +108,7 @@ les codecs `pack_*_row` inchangés. Le format XNF2 est trivial à lire en NASM
 ```bash
 gcc -O2 tests/gen_quant.c -o gen_quant -lm
 ./gen_quant f16 w_f16.bin && ./gen_quant q4_k w_q4k.bin
-gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp cli/xeno.c cli/miniz/*.c -o xeno -lm
+gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp cli/xeno.c cli/xeno_bf16.c cli/miniz/*.c -o xeno -lm
 ./xeno b w_f16.bin && ./xeno b w_q4k.bin
 bash tests/osfs_test.sh                      # 16/16 bit-exact
 bash tests/llmasm_xeno_test.sh               # 8/8 (llm.asm + XENO, sans GPU)

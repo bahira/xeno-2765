@@ -36,3 +36,5 @@ xeno_py/build/
 xeno_py/*.egg-info/
 bindings/npm/build/
 bindings/npm/node_modules/
+usecases/xeno_suite/*.xfs
+usecases/xeno_suite/*.xenodb

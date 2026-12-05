@@ -1,5 +1,7 @@
 # xeno_py
 
+PyPI distribution: **`xenocodec`** (`pip install xenocodec`, then `import xeno_py`).
+
 Python bindings for the XENO v7 BF16 codec (`core/xeno_cross.h`), plus a small
 compressed tensor container and a vector index.
 
@@ -27,8 +29,10 @@ What it is, honestly:
 - `VectorDB` keeps normalized vectors compressed on disk and materializes them
   for the search pass. The GEMV-on-compressed path is not wired here yet.
 
-The package loads a prebuilt `xeno_core.dll` / `libxeno_core.so` shipped inside
-`xeno_py/`, falling back to `core/` in the repo, then to a local gcc build.
+The package loads a prebuilt `xeno_core.dll` shipped inside `xeno_py/` on
+Windows. On Linux it compiles the bundled header-only `xeno_cross.h` with gcc on
+first import (AVX2 + OpenMP required), caching the `.so` next to the package or
+in the system temp dir. In the repo it also falls back to `core/`.
 
 Install from the repo: `pip install ./xeno_py` (needs numpy for the tensor API).
 

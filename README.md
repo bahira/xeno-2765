@@ -304,6 +304,19 @@ while here XENO-CC is 1.63× vs `gcc -O3` but 0.33× of hand AVX2. On 2 cores th
 saved bandwidth no longer pays for the vpshufb decode; the checksums agree across
 the three variants.
 
+## Related repositories
+
+The monorepo stays the source of truth and the receipts. These public homes are
+where the reusable pieces are being extracted:
+
+| Repository | What |
+|---|---|
+| [xenocodec](https://github.com/bahira/xenocodec) | Python package for the BF16 codec — `pip install xenocodec` ([PyPI](https://pypi.org/project/xenocodec/)) |
+| [xeno-papers](https://github.com/bahira/xeno-papers) | Codex v2.0 monograph, v3.0 GPU addendum, T4 re-run journal and notebook |
+| [xeno-osfs](https://github.com/bahira/xeno-osfs) | XENO-OS: transparent compressed VFS + lazy page store |
+| [xeno-exact-numerics](https://github.com/bahira/xeno-exact-numerics) | Associative BF16 buckets, dual-blind matmul, Freivalds proofs |
+| [xenocc](https://github.com/bahira/xenocc) | Build-time tensor packing with the decode fused into the GEMV |
+
 ## Documentation
 
 | Doc | Read it for |

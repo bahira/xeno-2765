@@ -64,11 +64,20 @@ def test_vectordb_top1_exact(tmp_path="db.xn16"):
     os.unlink(tmp_path)
 
 def test_public_api():
-    assert xeno_py.__version__ == "0.2.0"
+    assert xeno_py.__version__ == "0.3.0"
     assert callable(xeno_py.save) and callable(xeno_py.load)
+
+def test_bundled_header_matches_core():
+    # the packaged xeno_cross.h is a copy; guard against drift inside the repo
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # xeno_py/
+    core = os.path.join(os.path.dirname(here), "core", "xeno_cross.h")
+    if os.path.exists(core):
+        with open(core, "rb") as a, open(os.path.join(here, "xeno_py", "xeno_cross.h"), "rb") as b:
+            assert a.read() == b.read(), "xeno_py/xeno_py/xeno_cross.h drifted from core/xeno_cross.h"
 
 if __name__ == "__main__":
     for f in [test_bf16_roundtrip_rne, test_v7_roundtrip_bitexact, test_v7_shaped_compresses, test_odd_size_padded,
-              lambda: test_tensor_file_roundtrip(), lambda: test_vectordb_top1_exact(), test_public_api]:
+              lambda: test_tensor_file_roundtrip(), lambda: test_vectordb_top1_exact(), test_public_api,
+              test_bundled_header_matches_core]:
         f(); print("OK", f.__name__ if hasattr(f, "__name__") else f)
     print("ALL xeno_py TESTS PASS")

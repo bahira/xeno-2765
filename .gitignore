@@ -32,3 +32,5 @@ usecases/xeno_bucket/*.exe
 usecases/xeno_plusultra/*.exe
 bin/xenofs_pack.exe
 usecases/rope_rot.obj
+xeno_py/build/
+xeno_py/*.egg-info/

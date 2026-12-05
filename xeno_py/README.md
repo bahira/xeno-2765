@@ -35,5 +35,5 @@ Install from the repo: `pip install ./xeno_py` (needs numpy for the tensor API).
 Benchmark (bit-exactness is asserted, ratio is compared to zlib -9 and lzma):
 
 ```powershell
-python xeno_py/bench/bench.py
+python xeno_py/benchmarks/bench.py
 ```

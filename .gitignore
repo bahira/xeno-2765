@@ -34,3 +34,5 @@ bin/xenofs_pack.exe
 usecases/rope_rot.obj
 xeno_py/build/
 xeno_py/*.egg-info/
+bindings/npm/build/
+bindings/npm/node_modules/

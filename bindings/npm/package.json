@@ -1,0 +1,32 @@
+{
+  "name": "xenocodec",
+  "version": "0.1.0",
+  "description": "XENO lossless codec for BF16 weights: entropy-coded exponent stream, ~66% of raw size, bit-exact. Native N-API addon.",
+  "main": "index.js",
+  "gypfile": true,
+  "scripts": {
+    "test": "node test.js",
+    "install": "node install.js"
+  },
+  "files": [
+    "index.js",
+    "install.js",
+    "binding.gyp",
+    "src/",
+    "xeno/",
+    "build/Release/xenocodec.node",
+    "README.md"
+  ],
+  "keywords": [
+    "compression",
+    "bf16",
+    "weights",
+    "machine-learning",
+    "lossless",
+    "avx2"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}

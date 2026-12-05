@@ -17,7 +17,9 @@
 #include <string.h>
 #include <math.h>
 #include <immintrin.h>
-#include <omp.h>
+#if defined(_OPENMP)
+  #include <omp.h>
+#endif
 
 #ifdef _WIN32
   #define WIN32_LEAN_AND_MEAN

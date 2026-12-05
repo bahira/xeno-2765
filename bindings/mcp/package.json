@@ -1,0 +1,17 @@
+{
+  "name": "xenocodec-mcp",
+  "version": "0.1.0",
+  "description": "MCP server exposing the XENO BF16 codec as tools.",
+  "type": "module",
+  "bin": {
+    "xenocodec-mcp": "server.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}

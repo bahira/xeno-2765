@@ -1,0 +1,28 @@
+=== SHOR ON CPU: 3000 LOGICAL QUBITS (n=999) ===
+machine: phase 2n + work n + 3 ancillas = 3n+3 = 3000 logical qubits (n=999)
+modulus N (999 bits) = p*q with
+  p = bccf3040a2fbee06f348...
+  q = 9594bd46c77097939314...
+base a = c83fe1c5b22564c0ac61...
+instance built in 0.2 s (primality: Miller-Rabin, Montgomery arithmetic)
+
+[engine] period r = a^x mod N orbit = 30030 (enumerated in 0.053 s, 30030 mulmods)
+[engine] M = 2^1998, J = floor(M/r), c = M mod r = 21904
+[engine] sampled k = 23dec98f81b249b0...c98f81b249b03ded (500 hex digits) -- exact Dirichlet-kernel sampling
+[engine] 9 sample(s), exact sampling + continued fractions + gcd in 60.098 s
+
+FACTORS FOUND: bccf3040a2fbee06f3481eb73b4545746119b06999ff3d4df6ed5d72b4b275909c1c6d89f4b8933fe9777a77133bb4d6c61d6c38b92b80cef510cc62ec00d
+  x 9594bd46c77097939314ebc8786888925f9af56f23b41323b981081f2fece3771c842f011d5faff278f6dba1c3ca592981f1fedf666f59466cc58010d36d7
+  product == N: YES
+  factors == {p,q}: YES
+
+--- resources (standard estimates, for context) ---
+logical qubits: 3000
+Toffoli count ~ 1.99e+09, T count ~ 1.40e+10, depth ~ 6.65e+08
+surface-code estimate (d=27): ~ 1.3e+07 physical qubits
+
+--- the wall ---
+This engine is exact: it enumerates the permutation orbit, so it reaches
+instances with small order r (30030 here). A generic 999-bit semiprime has
+r ~ 2^499: no exact classical simulation can enumerate that, and that is
+precisely why Shor on a quantum computer is interesting.

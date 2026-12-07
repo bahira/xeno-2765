@@ -407,6 +407,32 @@ because in 1-way mode the 256-symbol decoder scans up to 256 cumulative entries
 per symbol while the 8-way path uses an O(1) value table: part of the gap is the
 scan, not the SIMD. Encode is slower in 8-way, as the paper says.
 
+## 12. Features #1-#3 on real weights
+
+**#1 AVX2 v7 encoder** (`bench_v7_encoder.c`, shipped `xeno.h` verbatim, 32 MiB
+of real weights): Scalar 0.88 GB/s vs AVX2 **4.79 GB/s (5.43x)**, exc=3609,
+memcmp **OK (0)**. The paper's 1.69x is on 8 cores; here the scalar path is the
+narrower one, so the AVX2 win is larger. Ratio and roundtrip are the portable
+part.
+
+**#2 DDP gradsync** (same encode, simulated 10 GbE): Ratio **75.04%**,
+Enc 7.00 ms, Dec 27.00 ms, 10GbE AllReduce Raw 26.84 ms vs XENO **54.14 ms
+(0.50x)**: a loss, consistent with the paper's own 0.74x. Encode+decode cost
+exceeds the bytes saved on a fat link.
+
+**#3 Adversarial voice shield** (`bench_voice_shield.c`, scrubber loop verbatim):
+
+| input | scrubbed | FP | SNR attacked -> sanitized |
+|---|---:|---:|---|
+| shipped two-tone (control) | 20/20 | 0 | 46.4 -> **169.0 dB** |
+| real Qwen weights | 20/20 | **32744** | 18.2 -> **-73.6 dB** |
+
+The control reproduces the paper exactly. On real weights the harmonic AR(4)
+model does not fit at all: almost every sample exceeds 1e-4, so it scrubs
+everything (kept 0.01%) and destroys the signal (SNR -73.6 dB). The
+`CleanBitExact=YES` is vacuous there, exactly the caveat in the feature's own
+scope note: the shield is only meaningful for harmonic signals.
+
 
 
 Interleaved A/B of full inference with XENO-roundtripped weights: median

@@ -385,6 +385,28 @@ attention weight.
 `sigaction`; the MinGW build fails with `fatal error: sys/mman.h: No such file or
 directory`. POSIX-only, as its own header says.
 
+**#9 3DGS Top7-3bit packer** (`bench_3dgs.c`, packer and AVX2 NT decoder copied
+verbatim, real 16M BF16 weights): Raw 33.55 MB -> 24.86 MB (**74.08%**),
+Enc 117.0 ms, Dec(vmovntdq) 7.00 ms (**4.79 GB/s**), memcmp **OK (0)**. Same
+kernel as the Top7 result already measured (72.79% on another slice): on real
+weights it is the same story, ratio ~73-74% and a lossless roundtrip.
+
+**#10 Subbotin 8-way SIMD range coder** (`bench_subbotin.c`, coder loops copied
+verbatim, model generalized to 256 symbols from the real exp-plane histogram,
+T=4096): ratio **32.15%**, Enc 1-way 83.7 vs 8-way 43.7 MiB/s, Dec 1-way 4.5 vs
+8-way 33.5 MiB/s (**7.47x**), memcmp **OK (0)** on both.
+
+| coder | exp-plane ratio |
+|---|---:|
+| Subbotin range coder | **32.15%** |
+| tANS (v6, zero-aware) | 32.21% |
+
+The ratio matches tANS within 0.06 point, so entropy coding of the exponent
+plane is saturated (~32%). The 7.47x decode is larger than the paper's 1.28x
+because in 1-way mode the 256-symbol decoder scans up to 256 cumulative entries
+per symbol while the 8-way path uses an O(1) value table: part of the gap is the
+scan, not the SIMD. Encode is slower in 8-way, as the paper says.
+
 
 
 Interleaved A/B of full inference with XENO-roundtripped weights: median

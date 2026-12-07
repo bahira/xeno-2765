@@ -66,5 +66,19 @@ int main(int argc, char **argv) {
     printf("split : %zu B = %.2f%% of BF16  vs raw byte plane %.2f%%  (%+.2f pt)\n",
            cs + cm, 100.0 * (cs + cm) / (N * 2), 100.0 * raw8 / (N * 2),
            100.0 * ((double)cs + (double)cm - (double)raw8) / (N * 2));
+
+    // contextual: magnitude modelled separately for sign=0 and sign=1 (padded to whole lanes)
+    size_t n0 = 0, n1 = 0;
+    for (size_t i = 0; i < N; i++) { if (ps[i]) n1++; else n0++; }
+    size_t p0 = (n0 + 7) & ~(size_t)7, p1 = (n1 + 7) & ~(size_t)7;
+    uint8_t *pm0 = calloc(p0, 1), *pm1 = calloc(p1, 1);
+    size_t i0 = 0, i1 = 0;
+    for (size_t i = 0; i < N; i++) { if (ps[i]) pm1[i1++] = pm[i]; else pm0[i0++] = pm[i]; }
+    size_t c0 = report("m|s0", pm0, p0, N * 2);
+    size_t c1 = report("m|s1", pm1, p1, N * 2);
+    size_t ctx = cs + c0 + c1 + 8;   // + 2 x uint32 lengths
+    printf("contextual: %zu B = %.2f%% of BF16  vs raw %.2f%%  vs split %.2f%%  (%+.2f pt vs raw)\n",
+           ctx, 100.0 * ctx / (N * 2), 100.0 * raw8 / (N * 2), 100.0 * (cs + cm) / (N * 2),
+           100.0 * ((double)ctx - (double)raw8) / (N * 2));
     return 0;
 }

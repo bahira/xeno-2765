@@ -587,6 +587,19 @@ The raw 256-symbol codec already captures the joint entropy; coding the two
 planes independently loses the sign/magnitude correlation (each roundtrip OK).
 The ~8% gap is real entropy, not a modeling artifact that a split can recover.
 
+Conditioning the magnitude on the sign bit (two magnitude models, padded to
+whole lanes, plus the sign plane and 8 B of lengths) does recover it:
+
+| model | codec ratio | of BF16 |
+|---|---:|---:|
+| raw int8 bytes | 91.83% | 45.92% |
+| sign + magnitude (independent) | 99.32% | 49.66% |
+| **sign + mag given sign** | 91.38% | **45.68% (-0.23 pt vs raw)** |
+
+A small but real gain: splitting into three smaller alphabets reduces the
+normalization loss of L=1024, so the contextual model edges past the single
+256-symbol codec. All roundtrips OK.
+
 
 
 Interleaved A/B of full inference with XENO-roundtripped weights: median

@@ -228,6 +228,31 @@ Bidirectional tANS (1 corrupted byte, 16 CRC16 segments, real exp plane):
   two-plane bench: **67.53% -> 66.39%**, both planes roundtrip OK. The whole
   gain is on the exp plane (34.49% -> 32.21%); sign+mantissa stays at 100.58%.
 
+## 9. int8 dot-product GEMV (LOSSY)
+
+`gemv_bench.exe ... 512 5`, `OMP_NUM_THREADS=4`. `_mm256_maddubs_epi16` +
+`_mm256_madd_epi16`, per-row weight scale, 7-bit signed activations (so every
+int16 pair is <= 255*64*2 = 32640 and `maddubs` never saturates), +128 weight
+offset corrected by `128*sum(x)`. Error vs a float64 reference on the original
+BF16 weights and fp32 activations.
+
+| | value |
+|---|---:|
+| int8 GEMV | 3.5-5.3 ms (19.0 / 12.6 GB/s) |
+| raw BF16 GEMV | 8.4-11.1 ms |
+| speedup vs raw | **2.07x - 2.38x** |
+| footprint | 1 B/weight = 50% |
+| mean abs error | 1.78e-03 |
+| max abs error | 1.23e-02 (rel 1.31e-02) |
+
+This is the first dense-inference path above 1x on this hardware, and it shows
+the ceiling is arithmetic: 1 byte/weight at the same DRAM bandwidth is ~2x, and
+the SIMD dot keeps up. But it is **lossy** (int8 weights and 7-bit activations,
+~1.3% max relative error), so it is not a XENO codec result: XENO's lossless
+paths (v7, Top7, bucket, tANS) all stay below raw BF16 here, while every
+above-1x number requires either exact retrieval (209.5x), encode (340x), or
+lossy quantization (2.1-2.4x).
+
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 

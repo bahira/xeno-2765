@@ -313,6 +313,56 @@ static void bf_ref_blk(uint32_t b, const uint16_t *w, uint32_t cols, double *res
     }
 }
 
+// --- int8 dot-product GEMV (LOSSY): per-row weight scale, 7-bit signed activations ---
+// 7-bit activations keep every _mm256_maddubs_epi16 pair <= 255*64*2 = 32640 < 32767, so the
+// int16 result never saturates; the +128 weight offset is corrected by 128*sum(x).
+static uint8_t *i8w; static float *i8ws; static int8_t *i8x; static float i8xs; static int32_t i8xsum;
+
+static void i8_enc(const uint16_t *raw, uint32_t nb, uint32_t cols, const float *x) {
+    uint32_t rows = XENO_V7_BLK / cols;
+    i8w = malloc((size_t)nb * XENO_V7_BLK); i8ws = malloc((size_t)nb * rows * sizeof(float));
+    for (uint32_t b = 0; b < nb; b++)
+        for (uint32_t r = 0; r < rows; r++) {
+            const uint16_t *base = raw + (size_t)b * XENO_V7_BLK + (size_t)r * cols;
+            float mx = 0;
+            for (uint32_t c = 0; c < cols; c++) { float a = fabsf(xeno_bf16_to_f32(base[c])); if (a > mx) mx = a; }
+            float sc = mx / 127.0f; if (sc == 0) sc = 1;
+            i8ws[(size_t)b * rows + r] = sc;
+            uint8_t *dst = i8w + (size_t)b * XENO_V7_BLK + (size_t)r * cols;
+            for (uint32_t c = 0; c < cols; c++) {
+                int q = (int)lrintf(xeno_bf16_to_f32(base[c]) / sc);
+                if (q > 127) q = 127; if (q < -127) q = -127;
+                dst[c] = (uint8_t)(q + 128);
+            }
+        }
+    i8x = malloc(cols); float mx = 0;
+    for (uint32_t c = 0; c < cols; c++) { float a = fabsf(x[c]); if (a > mx) mx = a; }
+    i8xs = mx / 64.0f; if (i8xs == 0) i8xs = 1; i8xsum = 0;
+    for (uint32_t c = 0; c < cols; c++) {
+        int q = (int)lrintf(x[c] / i8xs); if (q > 63) q = 63; if (q < -64) q = -64;
+        i8x[c] = (int8_t)q; i8xsum += q;
+    }
+}
+
+static void i8_gemv_blk(uint32_t b, uint32_t cols, float *restrict yr) {
+    uint32_t rows = XENO_V7_BLK / cols;
+    const uint8_t *w = i8w + (size_t)b * XENO_V7_BLK;
+    const __m256i ones = _mm256_set1_epi16(1);
+    for (uint32_t r = 0; r < rows; r++) {
+        const uint8_t *base = w + (size_t)r * cols;
+        __m256i a0 = _mm256_setzero_si256();
+        uint32_t c = 0;
+        for (; c + 32 <= cols; c += 32) {
+            __m256i wu = _mm256_loadu_si256((const __m256i *)(base + c));
+            __m256i xs = _mm256_loadu_si256((const __m256i *)(i8x + c));
+            a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_maddubs_epi16(wu, xs), ones));
+        }
+        int32_t s = (int32_t)hsum_i32(a0) - 128 * i8xsum;
+        for (; c < cols; c++) s += ((int)base[c] - 128) * (int)i8x[c];
+        yr[r] = (float)((double)s * i8ws[(size_t)b * rows + r] * i8xs);
+    }
+}
+
 static void stream_blk(const uint16_t *restrict w, uint32_t cols, float *restrict yr) {
     uint32_t rows = XENO_V7_BLK / cols;
     for (uint32_t r = 0; r < rows; r++) {
@@ -380,6 +430,10 @@ int main(int argc, char **argv) {
         nrouted += route[b];
     }
 
+    i8_enc(raw, nb, cols, x);
+    float *yi8 = malloc((size_t)nb * rows * sizeof(float));
+    double best_i8 = 1e9;
+
     double best_r = 1e9, best_v = 1e9, best_n = 1e9, best_t = 1e9, best_s = 1e9;
     double best_dvc = 1e9, best_dvn = 1e9, best_dtc = 1e9, best_dtn = 1e9, best_b = 1e9, best_rt = 1e9;
     for (int it = 0; it < iters + 1; it++) {           // iteration 0 = warmup
@@ -424,12 +478,17 @@ int main(int argc, char **argv) {
             else raw_gemv_blk(raw + (size_t)b * XENO_V7_BLK, x, cols, yrt + (size_t)b * rows);
         }
         double tr1 = xeno_now_sec();
+        double ti0 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
+        for (uint32_t b = 0; b < nb; b++) i8_gemv_blk(b, cols, yi8 + (size_t)b * rows);
+        double ti1 = xeno_now_sec();
         if (it) {
             if (t1 - t0 < best_r) best_r = t1 - t0; if (t2 - t1 < best_v) best_v = t2 - t1; if (t3 - t2 < best_n) best_n = t3 - t2; if (t4 - t3 < best_t) best_t = t4 - t3; if (t5 - t4 < best_s) best_s = t5 - t4;
             if (td1 - td0 < best_dvc) best_dvc = td1 - td0; if (td2 - td1 < best_dvn) best_dvn = td2 - td1;
             if (td3 - td2 < best_dtc) best_dtc = td3 - td2; if (td4 - td3 < best_dtn) best_dtn = td4 - td3;
             if (tb1 - tb0 < best_b) best_b = tb1 - tb0;
             if (tr1 - tr0 < best_rt) best_rt = tr1 - tr0;
+            if (ti1 - ti0 < best_i8) best_i8 = ti1 - ti0;
         }
     }
 
@@ -497,6 +556,20 @@ int main(int argc, char **argv) {
            maxabs, maxabs / (ymax + 1e-30), nbit, ntot, amax, ablocks, 100.0 * cover / cover_total);
     printf("routed      : %7.3f ms  %u/%u blocks compressed (thresh %.2f)  speedup vs raw %6.3fx  vs v7 %6.3fx\n",
            best_rt * 1e3, nrouted, nb, thresh, best_r / best_rt, best_v / best_rt);
+
+    // int8 error vs a float64 reference on the ORIGINAL BF16 weights and fp32 x
+    double se = 0, maxe8 = 0, ymax8 = 0;
+    for (uint32_t b = 0; b < nb; b++)
+        for (uint32_t r = 0; r < rows; r++) {
+            const uint16_t *base = raw + (size_t)b * XENO_V7_BLK + (size_t)r * cols; double ref = 0;
+            for (uint32_t c = 0; c < cols; c++) ref += (double)xeno_bf16_to_f32(base[c]) * (double)x[c];
+            double e = fabs((double)yi8[(size_t)b * rows + r] - ref);
+            se += e; if (e > maxe8) maxe8 = e; if (fabs(ref) > ymax8) ymax8 = fabs(ref);
+        }
+    printf("i8  GEMV    : %7.3f ms  %6.2f GB/s  speedup vs raw %6.3fx  (LOSSY, 1 B/weight)\n",
+           best_i8 * 1e3, nb * (double)XENO_V7_BLK / 1e9 / best_i8, best_r / best_i8);
+    printf("i8  error   : mean|dy|=%.3e  max|dy|=%.3e rel=%.3e  (vs float64 on BF16 weights)\n",
+           se / ((double)nb * rows), maxe8, maxe8 / (ymax8 + 1e-30));
     free(ref);
     return 0;
 }

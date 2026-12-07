@@ -318,6 +318,7 @@ static void bf_ref_blk(uint32_t b, const uint16_t *w, uint32_t cols, double *res
 // int16 result never saturates; the +128 weight offset is corrected by 128*sum(x).
 static uint8_t *i8w; static float *i8ws; static int8_t *i8x; static float i8xs; static int32_t i8xsum;
 static int8_t *i8xe, *i8xo, *i8xq[4];
+static int i8_xmax = 64;   // activation magnitude bound; 64 => no maddubs saturation, 127 => full 8-bit
 
 static void i8_enc(const uint16_t *raw, uint32_t nb, uint32_t cols, const float *x) {
     uint32_t rows = XENO_V7_BLK / cols;
@@ -338,9 +339,9 @@ static void i8_enc(const uint16_t *raw, uint32_t nb, uint32_t cols, const float 
         }
     i8x = malloc(cols); float mx = 0;
     for (uint32_t c = 0; c < cols; c++) { float a = fabsf(x[c]); if (a > mx) mx = a; }
-    i8xs = mx / 64.0f; if (i8xs == 0) i8xs = 1; i8xsum = 0;
+    i8xs = mx / (float)i8_xmax; if (i8xs == 0) i8xs = 1; i8xsum = 0;
     for (uint32_t c = 0; c < cols; c++) {
-        int q = (int)lrintf(x[c] / i8xs); if (q > 63) q = 63; if (q < -64) q = -64;
+        int q = (int)lrintf(x[c] / i8xs); if (q > i8_xmax - 1) q = i8_xmax - 1; if (q < -i8_xmax) q = -i8_xmax;
         i8x[c] = (int8_t)q; i8xsum += q;
     }
     // deinterleaved copies for the packed nibble/2-bit layouts
@@ -550,6 +551,7 @@ int main(int argc, char **argv) {
         nrouted += route[b];
     }
 
+    if (argc > 7) i8_xmax = atoi(argv[7]);
     i8_enc(raw, nb, cols, x);
     float *yi8 = malloc((size_t)nb * rows * sizeof(float));
     lowbit_enc(raw, nb, cols);

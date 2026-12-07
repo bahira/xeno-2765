@@ -289,6 +289,24 @@ the ONEDNN int8 dynamic path is slower than fp32 (quantization overhead per
 call dominates small matrices) and top-1 agreement drops to 0.40. The kernel
 micro-benchmark is real, but it does not translate into a faster model here.
 
+### VNNI check
+
+`gcc -march=native -dM -E` on the Intel i7-7660U (Kaby Lake): AVX2, FMA, BMI2,
+SSE4.2 only. **No AVX-VNNI and no AVX512-VNNI**, so `_mm256_dpbusd_epi32` does
+not exist on this CPU; `maddubs` + `madd_epi16` is the widest int8 dot available.
+
+The 7-bit activation clamp is what keeps `maddubs` from saturating. Measured
+cost of removing it (full 8-bit x, same kernel):
+
+| x bound | max rel error | mean abs error |
+|---|---:|---:|
+| 7-bit (64) | 1.31e-02 | 1.78e-03 |
+| 8-bit (127) | **7.85e-02** | 2.77e-03 |
+
+Full 8-bit x is ~6x worse in max error: the int16 pair saturates silently. On an
+AVX2-only CPU the 7-bit clamp is therefore not a choice but a requirement.
+
+
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 

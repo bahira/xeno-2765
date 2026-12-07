@@ -1,0 +1,63 @@
+# Measured multi-scale results (this machine, 2-core Windows)
+
+All numbers below are produced by the scripts in this folder and in the repo root,
+on real Qwen2.5-0.5B-Instruct weights or on the real `libxpv4.dll` engine.
+Nothing is copied from a paper.
+
+## 1. Lossless codec race, real BF16 weights (32 MiB slice)
+
+`python bench_codecs.py`
+
+| codec | ratio | encode | decode |
+|---|---:|---:|---:|
+| **XENO** | **66.29%** | **204.0 MB/s** | **164.8 MB/s** |
+| zstd-19 | 76.82% | 0.6 MB/s | 19.3 MB/s |
+| zlib-9 | 79.22% | 1.9 MB/s | 53.3 MB/s |
+| lzma-6 | 70.53% | 0.4 MB/s | 4.5 MB/s |
+| lzma-9 | 70.34% | 0.6 MB/s | 10.4 MB/s |
+
+- vs the best-ratio codec (lzma-9): **340x faster to encode**, 15.8x faster to decode,
+  and 4.05 points smaller.
+- vs zstd-19: 340x faster encode, 8.5x faster decode, 10.5 points smaller.
+- The roundtrip is asserted bit-exact (`np.array_equal`) on the uint16 payload.
+
+## 2. Compressed-domain GEMV vs raw BF16 (inference)
+
+`gemv_bench.exe gemv-work\raw.bin gemv-work\payload.bin gemv-work\offs.bin 512 10`
+
+67.1M real weights: 134.2 MB BF16 -> 100.8 MB v7 (75.12%).
+
+| working set | raw BF16 | v7 GEMV | ratio |
+|---|---:|---:|---:|
+| 0.26 MB | 0.028 ms | 0.052 ms | 0.54x |
+| 1 MB | 0.143 ms | 0.238 ms | 0.60x |
+| 8 MB | 1.177 ms | 1.941 ms | 0.61x |
+| 33 MB | 4.999 ms | 7.608 ms | 0.66x |
+| 134 MB | 10.6-26.9 ms | 15.1-37.3 ms | 0.57-0.70x |
+
+Exactness: `max|dy| = 5.96e-08`, rel. 6.3e-08 (same BF16 weights, FMA order only).
+Removing the sparse-exception correction changes nothing (15.26 vs 15.08 ms):
+the v7 GEMV is **ALU-bound** on 2 cores, so it does not win here. The paper's
+1.05x cold-DRAM result is bandwidth-bound on 8 cores.
+
+Interleaved A/B of full inference with XENO-roundtripped weights: median
+per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
+
+## 3. Exact 1M-key retrieval, real libxpv4.dll
+
+`python test_xpv4_1m.py [log2N]` (clustered manifold, one planted needle)
+
+| N | index build | query | brute FP32 | speedup | chunks opened | argmax |
+|---:|---:|---:|---:|---:|---:|---|
+| 2^20 = 1.05M | 12.4 s | 0.348 ms | 27.26 ms | **78.4x** | 1 / 65,536 | exact |
+| 2^22 = 4.19M | 28.2 s | 0.607 ms | 104.4 ms | **172.1x** | 1 / 262,144 | exact |
+
+The query cost grows far slower than N (1.7x when N grows 4x), so the
+speedup grows with N. 0.0015% chunks opened matches the paper's ratio exactly.
+
+## Honest reading
+
+- A measured **>200x** exists for lossless *compression throughput* (340x vs lzma-9)
+  and for exact *retrieval* as N grows (172x at 4M and still rising).
+- Lossless *inference* of a dense model is at best ~1.05-1.33x (bandwidth-bound);
+  there is no 200x there, and claiming one would be false.

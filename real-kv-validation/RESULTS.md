@@ -286,8 +286,15 @@ Two-level int8 (coarse int8 + int8 residual plane, per-row scales):
 
 | path | B/weight | speedup vs raw | max rel error |
 |---|---:|---:|---:|
-| int8 | 1.0 | 2.28x | 1.31e-02 |
-| **int8 + residual** | 2.0 | **1.18x** | **7.70e-03** |
+| int8 (7-bit x) | 1.0 | 2.07x | 1.31e-02 |
+| int8, full 8-bit x (sign trick) | 1.0 | 1.62x | 1.22e-02 |
+| int8 + residual | 2.0 | 1.16x | 7.70e-03 |
+
+Full 8-bit activations remove the saturation limit (`maddubs(|w|, x*sign(w))`,
+safe since |w| <= 127) but buy only **7% error for ~25% less speed**: weight
+quantization dominates, so refining x alone is a bad trade and the 7-bit clamp
+costs almost nothing. Refining the weights (residual plane) helps 1.7x but at
+2 B/weight it erases the bandwidth win. The best 1-byte point stays plain int8.
 
 Halving the weight error does not halve the end-to-end error: both int8 paths
 quantize the activations to 7 bits, so the activation error is the floor

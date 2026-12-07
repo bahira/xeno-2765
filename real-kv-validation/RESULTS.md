@@ -530,6 +530,19 @@ The generic byte/float heuristics pick mode 5 and get 87.93%, far worse than the
 specialized v7 block codec on the same data (75.1%): the dispatcher does not
 recognize BF16 weights, which is why the v7 path exists.
 
+Individual modes on 8 MiB of the same weights (`bench_modes.c`):
+
+| mode | ratio | enc speed | roundtrip |
+|---|---:|---:|---|
+| m1 | - | - | **CRASHES** on 256-symbol data (meant for K <= 16) |
+| m2 (int32 pipeline) | 88.33% | 57.0 MB/s | OK |
+| m4 (BWT + rANS) | **81.41%** | 0.1 MB/s | OK |
+| m5 (float pipeline) | 87.95% | 36.0 MB/s | OK |
+
+m4 is the best generic mode on weights (81.41%) but at 0.1 MB/s it is unusable,
+and still worse than v7 (75.1%). m1 is only safe for the small alphabets the
+dispatcher gates it to.
+
 
 
 Interleaved A/B of full inference with XENO-roundtripped weights: median

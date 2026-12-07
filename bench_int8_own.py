@@ -1,46 +1,37 @@
-"""End-to-end A/B with OUR int8 GEMV kernel wired into Qwen2.5-0.5B-Instruct,
-instead of ONEDNN's dynamic quantization.
+"""End-to-end A/B of OUR int8 GEMV kernels inside Qwen2.5-0.5B-Instruct.
 
-Each nn.Linear is replaced by a module that quantizes weights per output row
-(once) and activations to 7 bits (per call), then calls the AVX2 kernel in
-xeno_int8_gemv.dll. Same process, same prompt, fp32 baseline.
+All configurations run in one process (model reloaded per mode) so the load
+window is shared and the comparison is fair; each measurement is the median of
+`reps` full runs because machine load swings single runs 2-3x.
+
+modes: 7 = 7-bit x, 4-row blocked      7b = 7-bit x, 8-row blocked
+       8 = 8-bit x (sign trick), 4-row 8r = 8-bit x + residual weight plane
 """
 import ctypes
+import os
+import statistics
+import sys
+import time
 
 import numpy as np
 import torch
 import torch.nn as nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-torch.set_num_threads(1)   # the kernel already uses AVX2; avoid thread oversubscription
+torch.set_num_threads(1)
 MID = "Qwen/Qwen2.5-0.5B-Instruct"
 PROMPT = "Explain in two sentences why lossless compression helps deploy large language models."
-XMAX = 64
+MODE = "7"
 
-import os
-import statistics
-import sys
-import time
 lib = ctypes.CDLL(os.path.abspath("xeno_int8_gemv.dll"))
-lib.xeno_int8_linear.argtypes = [
-    ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float),
-    ctypes.POINTER(ctypes.c_int8), ctypes.c_float, ctypes.c_int32,
-    ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_float)]
-lib.xeno_int8_linear_m.argtypes = [
-    ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float),
-    ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.c_int,
-    ctypes.c_int, ctypes.POINTER(ctypes.c_float)]
+P8, PF, PS8 = ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_int8)
+lib.xeno_int8_linear_m.argtypes = [P8, PF, PF, ctypes.c_int, ctypes.c_int, ctypes.c_int, PF]
+lib.xeno_int8_linear_m8row.argtypes = lib.xeno_int8_linear_m.argtypes
 lib.xeno_int8_linear_m8.argtypes = lib.xeno_int8_linear_m.argtypes
-lib.xeno_int8_linear_m8r.argtypes = [
-    ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float),
-    ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float),
-    ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.c_int,
-    ctypes.c_int, ctypes.POINTER(ctypes.c_float)]
-MODE = sys.argv[1] if len(sys.argv) > 1 else "7"   # 7 | 8 | 8r
+lib.xeno_int8_linear_m8r.argtypes = [P8, PF, P8, PF, PF, ctypes.c_int, ctypes.c_int, ctypes.c_int, PF]
 
-u8p = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8))
-f32p = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
-i8p = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_int8))
+u8p = lambda a: a.ctypes.data_as(P8)
+f32p = lambda a: a.ctypes.data_as(PF)
 
 
 class Int8Linear(nn.Module):
@@ -74,6 +65,9 @@ class Int8Linear(nn.Module):
         elif MODE == "8":
             lib.xeno_int8_linear_m8(u8p(self.wq.numpy()), f32p(self.wsc.numpy()), f32p(xf),
                                     M, self.cols, self.rows, f32p(out))
+        elif MODE == "7b":
+            lib.xeno_int8_linear_m8row(u8p(self.wq.numpy()), f32p(self.wsc.numpy()), f32p(xf),
+                                       M, self.cols, self.rows, f32p(out))
         else:
             lib.xeno_int8_linear_m(u8p(self.wq.numpy()), f32p(self.wsc.numpy()), f32p(xf),
                                    M, self.cols, self.rows, f32p(out))
@@ -92,16 +86,13 @@ def quantize(m):
 
 
 tok = AutoTokenizer.from_pretrained(MID, local_files_only=True)
-model = AutoModelForCausalLM.from_pretrained(MID, torch_dtype=torch.float32, local_files_only=True).eval()
 ids = tok(PROMPT, return_tensors="pt").input_ids
 
 
 def measure(m, n=32, reps=3):
-    """Median over `reps` full measurements: the load swings single runs 2-3x."""
-    pfs, gs = [], []
-    outs = None
+    pfs, gs, outs = [], [], None
     with torch.no_grad():
-        m(ids)                                             # warmup
+        m(ids)
         for _ in range(reps):
             t0 = time.perf_counter(); m(ids); pfs.append(time.perf_counter() - t0)
             t0 = time.perf_counter()
@@ -110,19 +101,18 @@ def measure(m, n=32, reps=3):
     return statistics.median(pfs), statistics.median(gs), outs
 
 
-with torch.no_grad():
-    logits_f = model(ids).logits
-pf0, ts0, out0 = measure(model)
-print(f"fp32        : prefill {pf0 * 1e3:7.1f} ms   gen {ts0:6.2f} tok/s", flush=True)
-
-quantize(model)
-with torch.no_grad():
-    logits_q = model(ids).logits
-pf1, ts1, out1 = measure(model)
-print(f"our int8    : prefill {pf1 * 1e3:7.1f} ms   gen {ts1:6.2f} tok/s", flush=True)
-print(f"speed       : prefill {pf0 / pf1:5.2f}x   generation {ts1 / ts0:5.2f}x", flush=True)
-d = (logits_q - logits_f).float()
-print(f"quality     : max|dlogit| {d.abs().max():.3e}  rel {d.abs().max() / logits_f.abs().max():.3e}  "
-      f"top-1 agree {(logits_q.argmax(-1) == logits_f.argmax(-1)).float().mean():.3f}", flush=True)
-print("fp32 text:", tok.decode(out0[0, ids.shape[1]:], skip_special_tokens=True)[:120], flush=True)
-print("int8 text:", tok.decode(out1[0, ids.shape[1]:], skip_special_tokens=True)[:120], flush=True)
+for mode in (sys.argv[1:] or ["7", "7b", "8", "8r"]):
+    MODE = mode
+    model = AutoModelForCausalLM.from_pretrained(MID, torch_dtype=torch.float32, local_files_only=True).eval()
+    with torch.no_grad():
+        logits_f = model(ids).logits
+    pf0, ts0, _ = measure(model)
+    quantize(model)
+    with torch.no_grad():
+        logits_q = model(ids).logits
+    pf1, ts1, out1 = measure(model)
+    d = logits_q - logits_f
+    print(f"{mode:3s}: prefill {pf0 / pf1:5.2f}x  gen {ts1 / ts0:5.2f}x | top-1 "
+          f"{(logits_q.argmax(-1) == logits_f.argmax(-1)).float().mean():.3f}  "
+          f"rel {d.abs().max() / logits_f.abs().max():.3e}", flush=True)
+    del model

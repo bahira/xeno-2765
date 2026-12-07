@@ -80,6 +80,38 @@ void xeno_int8_linear_m(const uint8_t *wq, const float *wsc, const float *x,
     _mm_free(xq);
 }
 
+// 8-row register blocking: one x load feeds eight maddubs chains.
+static void gemv_blocked8(const uint8_t *wq, const float *wsc, const int8_t *xq,
+                          float xsc, int32_t xsum, int rows, int cols, float *y) {
+    const __m256i ones = _mm256_set1_epi16(1);
+    int r = 0;
+    for (; r + 8 <= rows; r += 8) {
+        const uint8_t *b = wq + (size_t)r * cols;
+        __m256i a0 = _mm256_setzero_si256(), a1 = a0, a2 = a0, a3 = a0, a4 = a0, a5 = a0, a6 = a0, a7 = a0;
+        for (int c = 0; c + 32 <= cols; c += 32) {
+            __m256i x = _mm256_loadu_si256((const __m256i *)(xq + c));
+            #define STEP(k) a##k = _mm256_add_epi32(a##k, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_loadu_si256((const __m256i *)(b + (size_t)(k) * cols + c)), x), ones))
+            STEP(0); STEP(1); STEP(2); STEP(3); STEP(4); STEP(5); STEP(6); STEP(7);
+            #undef STEP
+        }
+        #define STORE(k) y[r + k] = (float)((double)(hsum256_i32(a##k) - 128 * xsum) * wsc[r + k] * xsc)
+        STORE(0); STORE(1); STORE(2); STORE(3); STORE(4); STORE(5); STORE(6); STORE(7);
+        #undef STORE
+    }
+    if (r < rows) xeno_int8_linear(wq + (size_t)r * cols, wsc + r, xq, xsc, xsum, rows - r, cols, y + r);
+}
+
+void xeno_int8_linear_m8row(const uint8_t *wq, const float *wsc, const float *x,
+                            int M, int K, int rows, float *y) {
+    int8_t *xq = (int8_t *)_mm_malloc((size_t)K, 32);
+    for (int m = 0; m < M; m++) {
+        float xsc; int32_t xsum;
+        quant7(x + (size_t)m * K, K, xq, &xsc, &xsum);
+        gemv_blocked8(wq, wsc, xq, xsc, xsum, rows, K, y + (size_t)m * rows);
+    }
+    _mm_free(xq);
+}
+
 // --- full 8-bit activations, no maddubs saturation (sign trick) ---
 static void gemv_sign1(const uint8_t *wq, const float *wsc, const int8_t *xq,
                       float xsc, int rows, int cols, float *y) {

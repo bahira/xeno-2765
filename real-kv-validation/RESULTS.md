@@ -140,6 +140,31 @@ is bit-exact. Caveat: the npz stores only k (no v), so K+V is extrapolated as 2x
 v may have slightly different statistics. Throughput on these 0.5 MB tensors is
 noisy; v7 decode reaches 1.7-2.0 GB/s, xnt ~0.3 GB/s.
 
+## 6. Bucket-factored integer GEMV (paper §3)
+
+`gemv_bench.exe ... 512 5`, `OMP_NUM_THREADS=4`. Exact signed 9-bit mantissas
+(`m = (-1)^S ((E ? 128 : 0) + M)`), Top-7 exponent buckets, `vpmaddwd`,
+int64 bucket sums, scaled by `2^(E_a+F_b-268)` at the end. Reference: float64 dot
+product of the *same* BF16-rounded weights and activations.
+
+| | value |
+|---|---:|
+| bucket-factored GEMV | 261.2 ms |
+| raw BF16 GEMV | 10.4 ms |
+| speedup | **0.040x** |
+| footprint | 3.0 B/weight = 150% (an arithmetic substrate, not a format) |
+| exactness | max\|err\| 2.98e-08, rel 3.1e-08 |
+| bit-identical rows | **131072 / 131072** |
+| argmax agreement | **4096 / 4096 blocks** |
+| Top-7 coverage | 96.21% of elements |
+
+The bucket arithmetic is exact as §3 claims: every row matches the float64
+reference bit-for-bit and every block argmax agrees. But it is ~25x slower than
+raw BF16 here, because exact bucketing needs each element separated into its
+(a,b) bucket, i.e. 49 masked `vpmaddwd` passes over the weights; without
+compaction the masks dominate. Its value is determinism and cancellation
+immunity, not throughput, and on this 2-core machine it cannot compete.
+
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 

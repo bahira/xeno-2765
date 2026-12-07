@@ -211,6 +211,108 @@ T7_DEC(t7_dec_c, _mm256_storeu_si256)
 T7_DEC(t7_dec_nt, _mm256_stream_si256)
 
 
+// --- Bucket-factored integer GEMV (paper §3): exact 9-bit signed mantissas, int64 buckets ---
+static int16_t *bf_mw; static uint8_t *bf_aw; static uint8_t *bf_lutE;   // per block
+static int16_t bf_mx[512]; static uint8_t bf_bx[512], bf_lutF[8];
+static uint16_t bf_xb[512]; static float bf_xf[512];
+
+static void top7(const uint32_t *hist, uint8_t lut[8], int8_t map[256]) {
+    int top[7];
+    for (int k = 0; k < 7; k++) {
+        int best = -1;
+        for (int e = 0; e < 256; e++) {
+            int used = 0;
+            for (int q = 0; q < k; q++) if (top[q] == e) used = 1;
+            if (!used && (best < 0 || hist[e] > hist[best])) best = e;
+        }
+        top[k] = best; lut[k] = (uint8_t)best;
+    }
+    lut[7] = 0;
+    for (int e = 0; e < 256; e++) map[e] = 7;
+    for (int k = 0; k < 7; k++) map[top[k]] = (int8_t)k;
+}
+
+static void bf_enc_blk(uint32_t b, const uint16_t *w) {
+    uint32_t hist[256] = {0};
+    for (uint32_t i = 0; i < XENO_V7_BLK; i++) hist[(w[i] >> 7) & 0xFF]++;
+    int8_t map[256]; top7(hist, bf_lutE + b * 8, map);
+    int16_t *mw = bf_mw + (size_t)b * XENO_V7_BLK; uint8_t *aw = bf_aw + (size_t)b * XENO_V7_BLK;
+    for (uint32_t i = 0; i < XENO_V7_BLK; i++) {
+        uint16_t wi = w[i]; uint8_t e = (uint8_t)(wi >> 7);
+        int16_t m = (int16_t)((wi & 0x7F) | (e ? 0x80 : 0));   // implicit leading 1 only if normal
+        if (wi & 0x8000) m = (int16_t)-m;
+        mw[i] = m; aw[i] = (uint8_t)map[e];
+    }
+}
+
+static void bf_enc_x(const float *x, uint32_t cols) {
+    uint32_t hist[256] = {0};
+    for (uint32_t i = 0; i < cols; i++) {
+        uint32_t u; memcpy(&u, x + i, 4);
+        uint16_t h = (uint16_t)((u + 0x7FFF + ((u >> 16) & 1)) >> 16);   // BF16 round-to-nearest-even
+        bf_xb[i] = h; bf_xf[i] = xeno_bf16_to_f32(h); hist[(h >> 7) & 0xFF]++;
+    }
+    int8_t map[256]; top7(hist, bf_lutF, map);
+    for (uint32_t i = 0; i < cols; i++) {
+        uint16_t h = bf_xb[i]; uint8_t e = (uint8_t)(h >> 7);
+        int16_t m = (int16_t)((h & 0x7F) | (e ? 0x80 : 0));
+        if (h & 0x8000) m = (int16_t)-m;
+        bf_mx[i] = m; bf_bx[i] = (uint8_t)map[e];
+    }
+}
+
+static inline int64_t hsum_i32(__m256i v) {
+    __m128i s = _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
+    s = _mm_hadd_epi32(s, s); s = _mm_hadd_epi32(s, s);
+    return (int64_t)_mm_cvtsi128_si32(s);
+}
+
+static void bf_gemv_blk(uint32_t b, uint32_t cols, float *restrict yr) {
+    const int16_t *mw = bf_mw + (size_t)b * XENO_V7_BLK; const uint8_t *aw = bf_aw + (size_t)b * XENO_V7_BLK;
+    const uint8_t *lutE = bf_lutE + b * 8; uint32_t rows = XENO_V7_BLK / cols;
+    for (uint32_t r = 0; r < rows; r++) {
+        uint32_t base = r * cols; int64_t B[49];
+        for (int a = 0; a < 7; a++) {
+            __m256i ma = _mm256_set1_epi16((short)a);
+            __m256i acc[7];
+            for (int t = 0; t < 7; t++) acc[t] = _mm256_setzero_si256();
+            for (uint32_t c = 0; c < cols; c += 16) {
+                uint32_t i = base + c;
+                __m256i w = _mm256_loadu_si256((const __m256i *)(mw + i));
+                __m256i a16 = _mm256_cvtepu8_epi16(_mm_loadu_si128((const __m128i *)(aw + i)));
+                __m256i wm = _mm256_and_si256(w, _mm256_cmpeq_epi16(a16, ma));
+                __m256i xv = _mm256_loadu_si256((const __m256i *)(bf_mx + c));
+                __m256i b16 = _mm256_cvtepu8_epi16(_mm_loadu_si128((const __m128i *)(bf_bx + c)));
+                #pragma GCC unroll 7
+                for (int bb = 0; bb < 7; bb++) {
+                    __m256i xm = _mm256_and_si256(xv, _mm256_cmpeq_epi16(b16, _mm256_set1_epi16((short)bb)));
+                    acc[bb] = _mm256_add_epi32(acc[bb], _mm256_madd_epi16(wm, xm));
+                }
+            }
+            for (int bb = 0; bb < 7; bb++) B[a * 7 + bb] = hsum_i32(acc[bb]);
+        }
+        double y = 0;
+        for (int a = 0; a < 7; a++)
+            for (int bb = 0; bb < 7; bb++)
+                if (B[a * 7 + bb]) y += (double)B[a * 7 + bb] * ldexp(1.0, (int)lutE[a] + (int)bf_lutF[bb] - 268);
+        yr[r] = (float)y;
+    }
+}
+
+// float64 reference over the elements covered by the Top-7 buckets (exceptions excluded).
+static void bf_ref_blk(uint32_t b, const uint16_t *w, uint32_t cols, double *restrict yr64, size_t *cover, size_t *total) {
+    const uint8_t *aw = bf_aw + (size_t)b * XENO_V7_BLK;
+    uint32_t rows = XENO_V7_BLK / cols;
+    for (uint32_t r = 0; r < rows; r++) {
+        const uint16_t *base = w + (size_t)r * cols; double s = 0;
+        for (uint32_t c = 0; c < cols; c++) {
+            if (aw[r * cols + c] < 7 && bf_bx[c] < 7) { s += (double)xeno_bf16_to_f32(base[c]) * (double)bf_xf[c]; (*cover)++; }
+            (*total)++;
+        }
+        yr64[r] = s;
+    }
+}
+
 static void stream_blk(const uint16_t *restrict w, uint32_t cols, float *restrict yr) {
     uint32_t rows = XENO_V7_BLK / cols;
     for (uint32_t r = 0; r < rows; r++) {
@@ -259,8 +361,16 @@ int main(int argc, char **argv) {
     for (uint32_t b = 0; b < nb; b++) { t7off[b] = t7pos; t7pos += t7_enc_blk(raw + (size_t)b * XENO_V7_BLK, t7 + t7pos); }
     for (uint32_t b = 0; b < nb; b++) t7exc += ((const XenoT7Hdr *)(t7 + t7off[b]))->n_exc;
 
+    // bucket-factored representation: int16 mantissa plane + uint8 bucket ids (encoded once)
+    bf_mw = malloc((size_t)nb * XENO_V7_BLK * sizeof(int16_t));
+    bf_aw = malloc((size_t)nb * XENO_V7_BLK);
+    bf_lutE = malloc((size_t)nb * 8);
+    for (uint32_t b = 0; b < nb; b++) bf_enc_blk(b, raw + (size_t)b * XENO_V7_BLK);
+    bf_enc_x(x, cols);
+    float *ybf = malloc((size_t)nb * rows * sizeof(float));
+
     double best_r = 1e9, best_v = 1e9, best_n = 1e9, best_t = 1e9, best_s = 1e9;
-    double best_dvc = 1e9, best_dvn = 1e9, best_dtc = 1e9, best_dtn = 1e9;
+    double best_dvc = 1e9, best_dvn = 1e9, best_dtc = 1e9, best_dtn = 1e9, best_b = 1e9;
     for (int it = 0; it < iters + 1; it++) {           // iteration 0 = warmup
         double t0 = xeno_now_sec();
         #pragma omp parallel for schedule(static)
@@ -292,10 +402,15 @@ int main(int argc, char **argv) {
         #pragma omp parallel for schedule(static)
         for (uint32_t b = 0; b < nb; b++) t7_dec_nt(t7 + t7off[b], out + (size_t)b * XENO_V7_BLK);
         double td4 = xeno_now_sec();
+        double tb0 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
+        for (uint32_t b = 0; b < nb; b++) bf_gemv_blk(b, cols, ybf + (size_t)b * rows);
+        double tb1 = xeno_now_sec();
         if (it) {
             if (t1 - t0 < best_r) best_r = t1 - t0; if (t2 - t1 < best_v) best_v = t2 - t1; if (t3 - t2 < best_n) best_n = t3 - t2; if (t4 - t3 < best_t) best_t = t4 - t3; if (t5 - t4 < best_s) best_s = t5 - t4;
             if (td1 - td0 < best_dvc) best_dvc = td1 - td0; if (td2 - td1 < best_dvn) best_dvn = td2 - td1;
             if (td3 - td2 < best_dtc) best_dtc = td3 - td2; if (td4 - td3 < best_dtn) best_dtn = td4 - td3;
+            if (tb1 - tb0 < best_b) best_b = tb1 - tb0;
         }
     }
 
@@ -337,5 +452,30 @@ int main(int argc, char **argv) {
            og / best_dvc, og / best_dvn, best_dvc / best_dvn, okv ? "OK" : "FAIL", okvn ? "OK" : "FAIL");
     printf("decode t7   : cached %6.2f GB/s   NT %6.2f GB/s   RFO gain %5.2fx   verify %s/%s\n",
            og / best_dtc, og / best_dtn, best_dtc / best_dtn, oktc ? "OK" : "FAIL", oktn ? "OK" : "FAIL");
+
+    // bucket exactness vs float64 reference on the same BF16 weights/activations
+    double *ref = malloc(rows * sizeof(double));
+    double maxabs = 0, ymax = 0; size_t nbit = 0, ntot = 0, amax = 0, ablocks = 0, cover = 0, cover_total = 0;
+    for (uint32_t b = 0; b < nb; b++) {
+        bf_ref_blk(b, raw + (size_t)b * XENO_V7_BLK, cols, ref, &cover, &cover_total);
+        size_t ai = 0, ao = 0; double m0 = -1e300, m1 = -1e300;
+        for (uint32_t r = 0; r < rows; r++) {
+            double yr64 = ref[r]; float yb = ybf[(size_t)b * rows + r];
+            double e = fabs((double)yb - yr64);
+            if (e > maxabs) maxabs = e;
+            if (fabs(yr64) > ymax) ymax = fabs(yr64);
+            if ((float)yr64 == yb) nbit++;
+            ntot++;
+            if (yr64 > m0) { m0 = yr64; ai = r; }
+            if ((double)yb > m1) { m1 = yb; ao = r; }
+        }
+        if (ai == ao) amax++;
+        ablocks++;
+    }
+    printf("bf  GEMV    : %7.3f ms  footprint %.1f MB (%.1f B/weight)  speedup vs raw %6.3fx\n",
+           best_b * 1e3, nb * (double)XENO_V7_BLK * 3 / 1e6, 3.0, best_r / best_b);
+    printf("bf  exactness: max|err|=%.3e rel=%.3e  bit-identical rows %zu/%zu  argmax %zu/%zu blocks  cover %.2f%%\n",
+           maxabs, maxabs / (ymax + 1e-30), nbit, ntot, amax, ablocks, 100.0 * cover / cover_total);
+    free(ref);
     return 0;
 }

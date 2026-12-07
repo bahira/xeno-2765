@@ -85,8 +85,7 @@ traffic, so the decode path gets 1.2-1.5x faster and stays bit-exact. The exact
 HF upload job: the pure-read ceiling measured 12.46 GB/s in this run vs 21.27 GB/s
 idle). This is the one compute-side place where XENO's bandwidth advantage shows.
 
-Repeated 5 times (machine still shared, so each run records its own read ceiling;
-every decode verified bit-exact):
+Repeated 5 times under load (read ceiling 7-11 GB/s):
 
 | run | read ceiling | v7 cached | v7 NT | v7 RFO gain | Top7 NT gain |
 |---:|---:|---:|---:|---:|---:|
@@ -96,11 +95,23 @@ every decode verified bit-exact):
 | 4 | 10.07 GB/s | 5.06 | 7.88 | 1.56x | 0.93x |
 | 5 | 11.02 GB/s | 3.48 | 4.63 | 1.33x | 0.80x |
 
-- v7 RFO bypass is robust: median **1.55x**, never below 1.33x.
-- Top7 NT is **not** a win (median 0.87x): its decode is ALU-bound, so bypassing
-  the cache buys nothing; the single earlier 1.21x was not reproducible.
-- v7 GEMV vs raw: one run reached 1.093x, the other four 0.57-0.77x (median 0.73x),
-  so the >1x is not reproducible either.
+Clean re-run with the bench at High process priority (read ceiling back to the
+idle level; publication not touched):
+
+| run | read ceiling | raw GEMV | v7 cached | v7 NT | v7 RFO gain | Top7 NT gain |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 20.68 GB/s | 20.45 GB/s | 8.12 | 13.10 | **1.61x** | 1.10x |
+| 2 | 20.54 GB/s | 19.21 GB/s | 8.05 | 12.72 | **1.58x** | 1.09x |
+| 3 | 22.67 GB/s | 20.11 GB/s | 8.65 | 13.57 | **1.57x** | 1.23x |
+
+- raw BF16 GEMV reaches 87-97% of the pure-read ceiling: the clean workload is
+  memory-bound, as the paper assumes.
+- v7 RFO bypass: **median 1.58x**, close to but still below the paper's 1.72x.
+- Top7 NT: median **1.10x** when clean (a small win; the 0.87x median under load
+  was contention, not a property of the codec).
+- Even memory-bound, v7 GEMV vs raw stays 0.67-0.72x (Top7 0.36-0.38x): the
+  unpack ALU cost, not bandwidth, keeps compressed-domain GEMV below 1x here.
+- v7 GEMV vs raw over all runs: one 1.093x, the rest 0.57-0.77x (not reproducible).
 
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.

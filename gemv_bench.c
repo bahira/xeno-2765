@@ -154,7 +154,63 @@ static void t7_gemv_blk(const uint8_t *restrict in, const float *restrict x, uin
     }
 }
 
-// Pure streaming read of every weight byte, minimal ALU: the machine's read-bandwidth ceiling.
+// --- Decode path: the paper's RFO-bypass target (cached stores vs vmovntdq) ---
+static void v7_dec_nt(const uint8_t *restrict in, uint16_t *restrict wo) {
+    const XenoV7Hdr *hdr = (const XenoV7Hdr *)in; const uint8_t *nib = in + sizeof(XenoV7Hdr), *sm = nib + (XENO_V7_BLK / 2);
+    __m256i lut = _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *)hdr->lut16));
+    const __m128i m0f = _mm_set1_epi8(0x0F); const __m256i m80 = _mm256_set1_epi16(0x0080), m7f = _mm256_set1_epi16(0x007F);
+    for (uint32_t i = 0; i < XENO_V7_BLK; i += 32) {
+        __m128i nb = _mm_loadu_si128((const __m128i *)(nib + (i >> 1)));
+        __m256i exp32 = _mm256_shuffle_epi8(lut, _mm256_set_m128i(_mm_and_si128(_mm_srli_epi16(nb, 4), m0f), _mm_and_si128(nb, m0f)));
+        __m256i sm32 = _mm256_loadu_si256((const __m256i *)(sm + i));
+        __m256i el = _mm256_cvtepu8_epi16(_mm256_castsi256_si128(exp32)), eh = _mm256_cvtepu8_epi16(_mm256_extracti128_si256(exp32, 1));
+        __m256i sl = _mm256_cvtepu8_epi16(_mm256_castsi256_si128(sm32)), sh = _mm256_cvtepu8_epi16(_mm256_extracti128_si256(sm32, 1));
+        _mm256_stream_si256((__m256i *)(wo + i), _mm256_or_si256(_mm256_slli_epi16(_mm256_and_si256(sl, m80), 8), _mm256_or_si256(_mm256_slli_epi16(el, 7), _mm256_and_si256(sl, m7f))));
+        _mm256_stream_si256((__m256i *)(wo + i + 16), _mm256_or_si256(_mm256_slli_epi16(_mm256_and_si256(sh, m80), 8), _mm256_or_si256(_mm256_slli_epi16(eh, 7), _mm256_and_si256(sh, m7f))));
+    }
+    _mm_sfence();
+    if (__builtin_expect(hdr->n_exc > 0, 0)) { const XenoV7Exc *exc = (const XenoV7Exc *)(in + hdr->exc_off); for (uint32_t k = 0; k < hdr->n_exc; k++) { uint16_t id = exc[k].idx, s = sm[id]; wo[id] = (uint16_t)(((s & 0x80) << 8) | ((uint16_t)exc[k].exp_val << 7) | (s & 0x7F)); } }
+}
+
+// Top7 decode, instantiated twice: cached store vs non-temporal (vmovntdq).
+#define T7_DEC(name, STORE) \
+static void name(const uint8_t *restrict in, uint16_t *restrict wo) { \
+    const XenoT7Hdr *hdr = (const XenoT7Hdr *)in; \
+    const uint8_t *codes = in + sizeof(XenoT7Hdr), *sm = codes + T7_CODES; \
+    __m256i lut = _mm256_broadcastsi128_si256(_mm_loadl_epi64((const __m128i *)hdr->lut8)); \
+    const __m128i mul = _mm_setr_epi16(128, 16, 2, 64, 8, 1, 32, 4); \
+    const __m128i sh0 = _mm_setr_epi8(0,1,0,1,0,1,1,2,1,2,1,2,2,3,2,3); \
+    const __m128i sh1 = _mm_setr_epi8(3,4,3,4,3,4,4,5,4,5,4,5,5,6,5,6); \
+    const __m128i sh2 = _mm_setr_epi8(6,7,6,7,6,7,7,8,7,8,7,8,8,9,8,9); \
+    const __m128i sh3 = _mm_setr_epi8(9,10,9,10,9,10,10,11,10,11,10,11,11,12,11,12); \
+    const __m128i m7 = _mm_set1_epi16(7); \
+    const __m256i m80 = _mm256_set1_epi16(0x0080), m7f = _mm256_set1_epi16(0x007F), mhi = _mm256_set1_epi16(0x8000); \
+    for (uint32_t i = 0; i < XENO_V7_BLK; i += 32) { \
+        __m128i b = _mm_loadu_si128((const __m128i *)(codes + (i * 3 >> 3))); \
+        __m128i g0 = _mm_shuffle_epi8(b, sh0), g1 = _mm_shuffle_epi8(b, sh1), g2 = _mm_shuffle_epi8(b, sh2), g3 = _mm_shuffle_epi8(b, sh3); \
+        g0 = _mm_and_si128(_mm_srli_epi16(_mm_mullo_epi16(g0, mul), 7), m7); \
+        g1 = _mm_and_si128(_mm_srli_epi16(_mm_mullo_epi16(g1, mul), 7), m7); \
+        g2 = _mm_and_si128(_mm_srli_epi16(_mm_mullo_epi16(g2, mul), 7), m7); \
+        g3 = _mm_and_si128(_mm_srli_epi16(_mm_mullo_epi16(g3, mul), 7), m7); \
+        __m256i cl = _mm256_set_m128i(g1, g0), ch = _mm256_set_m128i(g3, g2); \
+        __m256i el = _mm256_shuffle_epi8(lut, _mm256_or_si256(cl, mhi)); \
+        __m256i eh = _mm256_shuffle_epi8(lut, _mm256_or_si256(ch, mhi)); \
+        __m256i sm32 = _mm256_loadu_si256((const __m256i *)(sm + i)); \
+        __m256i sl = _mm256_cvtepu8_epi16(_mm256_castsi256_si128(sm32)), sh = _mm256_cvtepu8_epi16(_mm256_extracti128_si256(sm32, 1)); \
+        __m256i wl = _mm256_or_si256(_mm256_slli_epi16(el, 7), _mm256_or_si256(_mm256_and_si256(sl, m7f), _mm256_slli_epi16(_mm256_and_si256(sl, m80), 8))); \
+        __m256i wh = _mm256_or_si256(_mm256_slli_epi16(eh, 7), _mm256_or_si256(_mm256_and_si256(sh, m7f), _mm256_slli_epi16(_mm256_and_si256(sh, m80), 8))); \
+        STORE((__m256i *)(wo + i), wl); \
+        STORE((__m256i *)(wo + i + 16), wh); \
+    } \
+    _mm_sfence(); \
+    if (hdr->n_exc > 0) { const XenoT7Exc *exc = (const XenoT7Exc *)(in + hdr->exc_off); \
+        for (uint32_t k = 0; k < hdr->n_exc; k++) { uint16_t id = exc[k].idx, s = sm[id]; \
+            wo[id] = (uint16_t)(((s & 0x80) << 8) | ((uint16_t)exc[k].exp_val << 7) | (s & 0x7F)); } } \
+}
+T7_DEC(t7_dec_c, _mm256_storeu_si256)
+T7_DEC(t7_dec_nt, _mm256_stream_si256)
+
+
 static void stream_blk(const uint16_t *restrict w, uint32_t cols, float *restrict yr) {
     uint32_t rows = XENO_V7_BLK / cols;
     for (uint32_t r = 0; r < rows; r++) {
@@ -188,6 +244,12 @@ int main(int argc, char **argv) {
     float *yv = malloc((size_t)nb * rows * sizeof(float));
     float *yn = malloc((size_t)nb * rows * sizeof(float));
     float *yt = malloc((size_t)nb * rows * sizeof(float));
+    // 134 MB output buffer for the decode path; 64-byte aligned so vmovntdq is legal.
+#if defined(_WIN32)
+    uint16_t *out = _aligned_malloc((size_t)nb * XENO_V7_BLK * 2, 64);
+#else
+    uint16_t *out = aligned_alloc(64, (size_t)nb * XENO_V7_BLK * 2);
+#endif
 
     // Top7-3Bit payload, encoded once from the same raw weights.
     size_t t7cap = (size_t)nb * (sizeof(XenoT7Hdr) + T7_CODES + XENO_V7_BLK + XENO_V7_BLK * sizeof(XenoT7Exc)) + 64;
@@ -198,6 +260,7 @@ int main(int argc, char **argv) {
     for (uint32_t b = 0; b < nb; b++) t7exc += ((const XenoT7Hdr *)(t7 + t7off[b]))->n_exc;
 
     double best_r = 1e9, best_v = 1e9, best_n = 1e9, best_t = 1e9, best_s = 1e9;
+    double best_dvc = 1e9, best_dvn = 1e9, best_dtc = 1e9, best_dtn = 1e9;
     for (int it = 0; it < iters + 1; it++) {           // iteration 0 = warmup
         double t0 = xeno_now_sec();
         #pragma omp parallel for schedule(static)
@@ -215,8 +278,41 @@ int main(int argc, char **argv) {
         #pragma omp parallel for schedule(static)
         for (uint32_t b = 0; b < nb; b++) stream_blk(raw + (size_t)b * XENO_V7_BLK, cols, yn + (size_t)b * rows);
         double t5 = xeno_now_sec();
-        if (it) { if (t1 - t0 < best_r) best_r = t1 - t0; if (t2 - t1 < best_v) best_v = t2 - t1; if (t3 - t2 < best_n) best_n = t3 - t2; if (t4 - t3 < best_t) best_t = t4 - t3; if (t5 - t4 < best_s) best_s = t5 - t4; }
+        // decode path: cached stores vs non-temporal (vmovntdq) into the 134 MB buffer
+        double td0 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
+        for (uint32_t b = 0; b < nb; b++) xeno_v7_dec_blk(pay + off[b], out + (size_t)b * XENO_V7_BLK);
+        double td1 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
+        for (uint32_t b = 0; b < nb; b++) v7_dec_nt(pay + off[b], out + (size_t)b * XENO_V7_BLK);
+        double td2 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
+        for (uint32_t b = 0; b < nb; b++) t7_dec_c(t7 + t7off[b], out + (size_t)b * XENO_V7_BLK);
+        double td3 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
+        for (uint32_t b = 0; b < nb; b++) t7_dec_nt(t7 + t7off[b], out + (size_t)b * XENO_V7_BLK);
+        double td4 = xeno_now_sec();
+        if (it) {
+            if (t1 - t0 < best_r) best_r = t1 - t0; if (t2 - t1 < best_v) best_v = t2 - t1; if (t3 - t2 < best_n) best_n = t3 - t2; if (t4 - t3 < best_t) best_t = t4 - t3; if (t5 - t4 < best_s) best_s = t5 - t4;
+            if (td1 - td0 < best_dvc) best_dvc = td1 - td0; if (td2 - td1 < best_dvn) best_dvn = td2 - td1;
+            if (td3 - td2 < best_dtc) best_dtc = td3 - td2; if (td4 - td3 < best_dtn) best_dtn = td4 - td3;
+        }
     }
+
+    // bit-exact verification of every decode path against the raw weights
+    int okv, okvn, oktc, oktn;
+    #pragma omp parallel for schedule(static)
+    for (uint32_t b = 0; b < nb; b++) xeno_v7_dec_blk(pay + off[b], out + (size_t)b * XENO_V7_BLK);
+    okv = memcmp(out, raw, rn) == 0;
+    #pragma omp parallel for schedule(static)
+    for (uint32_t b = 0; b < nb; b++) v7_dec_nt(pay + off[b], out + (size_t)b * XENO_V7_BLK);
+    okvn = memcmp(out, raw, rn) == 0;
+    #pragma omp parallel for schedule(static)
+    for (uint32_t b = 0; b < nb; b++) t7_dec_c(t7 + t7off[b], out + (size_t)b * XENO_V7_BLK);
+    oktc = memcmp(out, raw, rn) == 0;
+    #pragma omp parallel for schedule(static)
+    for (uint32_t b = 0; b < nb; b++) t7_dec_nt(t7 + t7off[b], out + (size_t)b * XENO_V7_BLK);
+    oktn = memcmp(out, raw, rn) == 0;
 
     double maxe = 0, maxy = 0, maxet = 0;
     for (size_t i = 0; i < (size_t)nb * rows; i++) {
@@ -236,5 +332,10 @@ int main(int argc, char **argv) {
     printf("speedup v7  : %7.3fx   speedup t7 : %7.3fx\n", best_r / best_v, best_r / best_t);
     printf("stream read : %7.3f ms  %6.2f GB/s  (pure read ceiling, same threads)\n", best_s * 1e3, rn / 1e9 / best_s);
     printf("exactness   : v7 max|dy|=%.3e  t7 max|dy|=%.3e  (same BF16 weights, FMA order)\n", maxe, maxet);
+    double og = (double)nb * XENO_V7_BLK * 2 / 1e9;   // output GB written per decode pass
+    printf("decode v7   : cached %6.2f GB/s   NT %6.2f GB/s   RFO gain %5.2fx   verify %s/%s\n",
+           og / best_dvc, og / best_dvn, best_dvc / best_dvn, okv ? "OK" : "FAIL", okvn ? "OK" : "FAIL");
+    printf("decode t7   : cached %6.2f GB/s   NT %6.2f GB/s   RFO gain %5.2fx   verify %s/%s\n",
+           og / best_dtc, og / best_dtn, best_dtc / best_dtn, oktc ? "OK" : "FAIL", oktn ? "OK" : "FAIL");
     return 0;
 }

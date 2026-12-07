@@ -66,6 +66,25 @@ genuinely DRAM-bandwidth-bound there. Even in that regime v7 stays at 0.71x and
 Top7 at 0.35x: the unpack ALU, not memory traffic, is the binding constraint.
 The paper's 1.05-1.33x ceiling does not appear on this 2-core (4 SMT) machine.
 
+## 4. Decode path: cached vs non-temporal stores (the paper's 1.72x RFO claim)
+
+`gemv_bench.exe gemv-work\raw.bin gemv-work\payload.bin gemv-work\offs.bin 512 10`
+with `OMP_NUM_THREADS=4`, expanding each payload into a 64-byte-aligned 134 MB
+buffer with cached stores vs `_mm256_stream_si256` (vmovntdq), plus a bit-exact
+`memcmp` of every decode path against the raw weights.
+
+| codec | cached | NT (vmovntdq) | RFO gain | bit-exact verify |
+|---|---:|---:|---:|---|
+| v7 | 5.44 GB/s | **8.04 GB/s** | **1.48x** | OK / OK |
+| Top7-3Bit | 4.74 GB/s | **5.76 GB/s** | **1.21x** | OK / OK |
+
+The paper reports 1.72x (13.72 -> 23.61 GB/s at 128 MiB). The direction is
+confirmed with real numbers: non-temporal stores remove the read-for-ownership
+traffic, so the decode path gets 1.2-1.5x faster and stays bit-exact. The exact
+1.72x is not reproduced here (2 cores vs 8, and the machine was shared with the
+HF upload job: the pure-read ceiling measured 12.46 GB/s in this run vs 21.27 GB/s
+idle). This is the one compute-side place where XENO's bandwidth advantage shows.
+
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 

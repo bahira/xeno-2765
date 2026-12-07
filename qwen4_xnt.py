@@ -144,6 +144,8 @@ def main():
             p = pack_shard(n)
             if args.publish:
                 publish(p, args.repo_id, token)
+                (WORK / shard_name(n)).unlink(missing_ok=True)
+                p.unlink(missing_ok=True)
         else:
             unpack_shard(n)
 

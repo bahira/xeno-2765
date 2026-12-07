@@ -210,6 +210,15 @@ Fractal-L1 (4 contiguous quarters, one 8 KiB table each, headers counted):
   The fractal win is a non-stationarity win, and real weights are not that.
 - Decode 818 MB/s (1 stream) vs 2034 MB/s (4 streams): a parallelism effect,
   not a table effect; both decoders are the same code.
+- Best-case non-stationary real input (`make_nonstationary.py`: exponent planes
+  of embed_tokens, layer 0 MLP, layer 12 q_proj, layer 23 o_proj, one per
+  quarter): global 33.34% vs fractal 33.22%, i.e. **0.12 point**, still
+  roundtrip OK. More non-stationarity does help, but by two orders of magnitude
+  less than the synthetic demo.
+- Control: the shipped demo on its synthetic stream reproduces the paper exactly
+  (Global 55.96% vs Fractal 31.34%, memcmp OK). So the 24-point fractal win is a
+  property of disjoint alphabets, not of weight data: 4x8 KiB tables are not
+  worth their complexity for real model weights.
 - Side finding: this model builder leaves `Fs=0` for absent symbols and scores
   **32.21%** on the exp plane, vs **34.49%** for the v6 builder in `wild4.c`,
   which gives every one of the 256 symbols at least one state even when absent.

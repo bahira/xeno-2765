@@ -368,9 +368,20 @@ int main(int argc, char **argv) {
     for (uint32_t b = 0; b < nb; b++) bf_enc_blk(b, raw + (size_t)b * XENO_V7_BLK);
     bf_enc_x(x, cols);
     float *ybf = malloc((size_t)nb * rows * sizeof(float));
+    float *yrt = malloc((size_t)nb * rows * sizeof(float));
+
+    // Unified-4K-style router: keep a block compressed only when its ratio pays for the unpack.
+    double thresh = argc > 6 ? atof(argv[6]) : 0.80;
+    uint8_t *route = malloc(nb);
+    uint32_t nrouted = 0;
+    for (uint32_t b = 0; b < nb; b++) {
+        size_t sz = (size_t)((b + 1 < nb ? off[b + 1] : pn) - off[b]);
+        route[b] = (sz / (XENO_V7_BLK * 2.0)) < thresh;
+        nrouted += route[b];
+    }
 
     double best_r = 1e9, best_v = 1e9, best_n = 1e9, best_t = 1e9, best_s = 1e9;
-    double best_dvc = 1e9, best_dvn = 1e9, best_dtc = 1e9, best_dtn = 1e9, best_b = 1e9;
+    double best_dvc = 1e9, best_dvn = 1e9, best_dtc = 1e9, best_dtn = 1e9, best_b = 1e9, best_rt = 1e9;
     for (int it = 0; it < iters + 1; it++) {           // iteration 0 = warmup
         double t0 = xeno_now_sec();
         #pragma omp parallel for schedule(static)
@@ -406,11 +417,19 @@ int main(int argc, char **argv) {
         #pragma omp parallel for schedule(static)
         for (uint32_t b = 0; b < nb; b++) bf_gemv_blk(b, cols, ybf + (size_t)b * rows);
         double tb1 = xeno_now_sec();
+        double tr0 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
+        for (uint32_t b = 0; b < nb; b++) {
+            if (route[b]) xeno_v7_gemv_blk(pay + off[b], x, cols, yrt + (size_t)b * rows);
+            else raw_gemv_blk(raw + (size_t)b * XENO_V7_BLK, x, cols, yrt + (size_t)b * rows);
+        }
+        double tr1 = xeno_now_sec();
         if (it) {
             if (t1 - t0 < best_r) best_r = t1 - t0; if (t2 - t1 < best_v) best_v = t2 - t1; if (t3 - t2 < best_n) best_n = t3 - t2; if (t4 - t3 < best_t) best_t = t4 - t3; if (t5 - t4 < best_s) best_s = t5 - t4;
             if (td1 - td0 < best_dvc) best_dvc = td1 - td0; if (td2 - td1 < best_dvn) best_dvn = td2 - td1;
             if (td3 - td2 < best_dtc) best_dtc = td3 - td2; if (td4 - td3 < best_dtn) best_dtn = td4 - td3;
             if (tb1 - tb0 < best_b) best_b = tb1 - tb0;
+            if (tr1 - tr0 < best_rt) best_rt = tr1 - tr0;
         }
     }
 
@@ -476,6 +495,8 @@ int main(int argc, char **argv) {
            best_b * 1e3, nb * (double)XENO_V7_BLK * 3 / 1e6, 3.0, best_r / best_b);
     printf("bf  exactness: max|err|=%.3e rel=%.3e  bit-identical rows %zu/%zu  argmax %zu/%zu blocks  cover %.2f%%\n",
            maxabs, maxabs / (ymax + 1e-30), nbit, ntot, amax, ablocks, 100.0 * cover / cover_total);
+    printf("routed      : %7.3f ms  %u/%u blocks compressed (thresh %.2f)  speedup vs raw %6.3fx  vs v7 %6.3fx\n",
+           best_rt * 1e3, nrouted, nb, thresh, best_r / best_rt, best_v / best_rt);
     free(ref);
     return 0;
 }

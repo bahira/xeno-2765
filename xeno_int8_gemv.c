@@ -27,3 +27,24 @@ void xeno_int8_linear(const uint8_t *wq, const float *wsc, const int8_t *xq,
         y[r] = (float)((double)s * wsc[r] * xsc);
     }
 }
+
+// Batch version: quantizes each activation row in C (7-bit, no saturation) and
+// runs the GEMV, so the caller pays one call per Linear instead of one per row.
+void xeno_int8_linear_m(const uint8_t *wq, const float *wsc, const float *x,
+                        int M, int K, int rows, float *y) {
+    int8_t *xq = (int8_t *)_mm_malloc((size_t)K, 32);
+    for (int m = 0; m < M; m++) {
+        const float *xr = x + (size_t)m * K;
+        float mx = 0;
+        for (int c = 0; c < K; c++) { float a = xr[c] < 0 ? -xr[c] : xr[c]; if (a > mx) mx = a; }
+        float xsc = mx / 64.0f; if (xsc == 0) xsc = 1;
+        int32_t xsum = 0;
+        for (int c = 0; c < K; c++) {
+            int q = (int)(xr[c] / xsc + (xr[c] < 0 ? -0.5f : 0.5f));
+            if (q > 63) q = 63; if (q < -64) q = -64;
+            xq[c] = (int8_t)q; xsum += q;
+        }
+        xeno_int8_linear(wq, wsc, xq, xsc, xsum, rows, K, y + (size_t)m * rows);
+    }
+    _mm_free(xq);
+}

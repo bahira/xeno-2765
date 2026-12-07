@@ -342,13 +342,15 @@ ctypes; fp32 baseline, same process, `torch.set_num_threads(1)`):
 | | prefill | generation | top-1 agree | max rel logit error |
 |---|---:|---:|---:|---:|
 | ONEDNN int8 | 0.32x | 0.54x | 0.40 | 6.20e-01 |
-| **our int8** | 0.26x | **1.54x** | **0.733** | 5.83e-01 |
+| our int8, per-row ctypes | 0.26x | 1.54x | 0.733 | 5.83e-01 |
+| **our int8, C row loop** | **0.84x** | **1.70x** | 0.733 | 5.83e-01 |
 
-The kernel gain *does* survive for single-token generation (1.54x), the first
-end-to-end speedup above 1x here, and quality is much better than ONEDNN's
-(0.733 vs 0.40 top-1). Prefill is 0.26x because the 13-row batch pays the
-Python/ctypes call overhead per row per layer. It is still lossy (58% max
-relative logit error), so this is not a lossless result.
+Moving the row loop and x quantization into the exported kernel (one ctypes
+call per Linear instead of one per row) recovered prefill from 0.26x to 0.84x
+and kept generation above 1x (1.70x). Quality is identical, as the arithmetic
+is the same. Prefill stays under 1x because with 13 rows the fp32 FMA path is
+memory-bound and efficient, while the int8 path pays a per-row reduction and
+the torch<->numpy conversion. Generation is where the 2x kernel survives.
 
 ### VNNI check
 

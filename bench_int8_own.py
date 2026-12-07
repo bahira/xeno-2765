@@ -23,6 +23,10 @@ lib.xeno_int8_linear.argtypes = [
     ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float),
     ctypes.POINTER(ctypes.c_int8), ctypes.c_float, ctypes.c_int32,
     ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_float)]
+lib.xeno_int8_linear_m.argtypes = [
+    ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float),
+    ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.c_int,
+    ctypes.c_int, ctypes.POINTER(ctypes.c_float)]
 
 u8p = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8))
 f32p = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
@@ -44,15 +48,10 @@ class Int8Linear(nn.Module):
     def forward(self, x):
         shp = x.shape
         xf = x.reshape(-1, shp[-1]).float().contiguous().numpy()
-        out = np.empty((xf.shape[0], self.rows), dtype=np.float32)
-        wq, wsc = self.wq.numpy(), self.wsc.numpy()
-        for m in range(xf.shape[0]):
-            row = xf[m]
-            mx = float(np.abs(row).max()) or 1.0
-            xs = mx / XMAX
-            xq = np.clip(np.rint(row / xs), -XMAX, XMAX - 1).astype(np.int8)
-            lib.xeno_int8_linear(u8p(wq), f32p(wsc), i8p(xq), ctypes.c_float(xs),
-                                 ctypes.c_int32(int(xq.sum())), self.rows, self.cols, f32p(out[m]))
+        M = xf.shape[0]
+        out = np.empty((M, self.rows), dtype=np.float32)
+        lib.xeno_int8_linear_m(u8p(self.wq.numpy()), f32p(self.wsc.numpy()), f32p(xf),
+                               M, self.cols, self.rows, f32p(out))
         y = torch.from_numpy(out).reshape(*shp[:-1], self.rows)
         if self.bias is not None:
             y = y + self.bias

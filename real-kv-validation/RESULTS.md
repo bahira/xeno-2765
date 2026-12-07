@@ -514,6 +514,22 @@ everything (kept 0.01%) and destroys the signal (SNR -73.6 dB). The
 `CleanBitExact=YES` is vacuous there, exactly the caveat in the feature's own
 scope note: the shield is only meaningful for harmonic signals.
 
+## 13. Auto-mode dispatcher on real weights
+
+`xeno_compress_auto` / `xeno_decompress_auto` (the main API, modes 1-5) on
+16 MiB of real weights (`bench_auto.c`):
+
+| | value |
+|---|---|
+| chosen mode | 5 (float: phi + zigzag + 4-plane tANS) |
+| ratio | **87.93%** |
+| roundtrip | **OK** |
+| encode / decode | 14.6 / 52.1 MB/s |
+
+The generic byte/float heuristics pick mode 5 and get 87.93%, far worse than the
+specialized v7 block codec on the same data (75.1%): the dispatcher does not
+recognize BF16 weights, which is why the v7 path exists.
+
 
 
 Interleaved A/B of full inference with XENO-roundtripped weights: median

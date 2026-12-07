@@ -282,6 +282,21 @@ because it reads 4x fewer bytes); the errors are unchanged, as the arithmetic
 is identical. So speed is no longer the limit for int4/int2: accuracy is
 (25% and 62% max relative error), which is the real frontier.
 
+Two-level int8 (coarse int8 + int8 residual plane, per-row scales):
+
+| path | B/weight | speedup vs raw | max rel error |
+|---|---:|---:|---:|
+| int8 | 1.0 | 2.28x | 1.31e-02 |
+| **int8 + residual** | 2.0 | **1.18x** | **7.70e-03** |
+
+Halving the weight error does not halve the end-to-end error: both int8 paths
+quantize the activations to 7 bits, so the activation error is the floor
+(1.31e-2 -> 7.70e-3 only). And at 2 B/weight the residual plane erases the
+bandwidth win (1.18x, essentially raw BF16 parity). The accuracy/speed curve is
+therefore: int8 (1 B, 1.3% err, 2.3x) -> int8+resid (2 B, 0.77% err, 1.2x) ->
+BF16 (2 B, 0% err, 1x); the residual buys 0.6 point of error for the whole
+speedup.
+
 ### End-to-end (Qwen2.5-0.5B-Instruct, fp32 vs dynamic int8, same process)
 
 `bench_int8_e2e.py`, `torch.ao.quantization.quantize_dynamic` on every Linear:

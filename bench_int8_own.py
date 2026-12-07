@@ -28,6 +28,7 @@ P8, PF, PS8 = ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float), ct
 lib.xeno_int8_linear_m.argtypes = [P8, PF, PF, ctypes.c_int, ctypes.c_int, ctypes.c_int, PF]
 lib.xeno_int8_linear_m8row.argtypes = lib.xeno_int8_linear_m.argtypes
 lib.xeno_int8_linear_m8.argtypes = lib.xeno_int8_linear_m.argtypes
+lib.xeno_int8_linear_m8b.argtypes = lib.xeno_int8_linear_m.argtypes
 lib.xeno_int8_linear_m8r.argtypes = [P8, PF, P8, PF, PF, ctypes.c_int, ctypes.c_int, ctypes.c_int, PF]
 
 u8p = lambda a: a.ctypes.data_as(P8)
@@ -62,6 +63,9 @@ class Int8Linear(nn.Module):
             lib.xeno_int8_linear_m8r(u8p(self.wq.numpy()), f32p(self.wsc.numpy()),
                                      u8p(self.wqr.numpy()), f32p(self.wrsc.numpy()),
                                      f32p(xf), M, self.cols, self.rows, f32p(out))
+        elif MODE == "8b":
+            lib.xeno_int8_linear_m8b(u8p(self.wq.numpy()), f32p(self.wsc.numpy()), f32p(xf),
+                                     M, self.cols, self.rows, f32p(out))
         elif MODE == "8":
             lib.xeno_int8_linear_m8(u8p(self.wq.numpy()), f32p(self.wsc.numpy()), f32p(xf),
                                     M, self.cols, self.rows, f32p(out))

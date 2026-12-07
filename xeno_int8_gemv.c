@@ -178,6 +178,48 @@ void xeno_int8_linear_m8(const uint8_t *wq, const float *wsc, const float *x,
     _mm_free(xq);
 }
 
+// --- 8-bit x, 8-row register blocking ---
+static void gemv_sign8(const uint8_t *wq, const float *wsc, const int8_t *xq,
+                       float xsc, int rows, int cols, float *y) {
+    const __m256i ones = _mm256_set1_epi16(1), flip = _mm256_set1_epi8((char)0x80);
+    int r = 0;
+    for (; r + 8 <= rows; r += 8) {
+        const uint8_t *b = wq + (size_t)r * cols;
+        __m256i a0 = _mm256_setzero_si256(), a1 = a0, a2 = a0, a3 = a0, a4 = a0, a5 = a0, a6 = a0, a7 = a0;
+        for (int c = 0; c + 32 <= cols; c += 32) {
+            __m256i xs = _mm256_loadu_si256((const __m256i *)(xq + c));
+            #define SSTEP(k) do { \
+                __m256i w_ = _mm256_xor_si256(_mm256_loadu_si256((const __m256i *)(b + (size_t)(k) * cols + c)), flip); \
+                a##k = _mm256_add_epi32(a##k, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_sign_epi8(w_, w_), _mm256_sign_epi8(xs, w_)), ones)); \
+            } while (0)
+            SSTEP(0); SSTEP(1); SSTEP(2); SSTEP(3); SSTEP(4); SSTEP(5); SSTEP(6); SSTEP(7);
+            #undef SSTEP
+        }
+        #define SSTORE(k) y[r + k] = (float)((double)hsum256_i32(a##k) * wsc[r + k] * xsc)
+        SSTORE(0); SSTORE(1); SSTORE(2); SSTORE(3); SSTORE(4); SSTORE(5); SSTORE(6); SSTORE(7);
+        #undef SSTORE
+    }
+    if (r < rows) gemv_sign1(wq + (size_t)r * cols, wsc + r, xq, xsc, rows - r, cols, y + r);
+}
+
+void xeno_int8_linear_m8b(const uint8_t *wq, const float *wsc, const float *x,
+                          int M, int K, int rows, float *y) {
+    int8_t *xq = (int8_t *)_mm_malloc((size_t)K, 32);
+    for (int m = 0; m < M; m++) {
+        const float *xr = x + (size_t)m * K;
+        float mx = 0;
+        for (int c = 0; c < K; c++) { float a = xr[c] < 0 ? -xr[c] : xr[c]; if (a > mx) mx = a; }
+        float sc = mx / 127.0f; if (sc == 0) sc = 1;
+        for (int c = 0; c < K; c++) {
+            int q = (int)(xr[c] / sc + (xr[c] < 0 ? -0.5f : 0.5f));
+            if (q > 127) q = 127; if (q < -127) q = -127;
+            xq[c] = (int8_t)q;
+        }
+        gemv_sign8(wq, wsc, xq, sc, rows, K, y + (size_t)m * rows);
+    }
+    _mm_free(xq);
+}
+
 // --- 8-bit x + residual weight plane (two-level weights), 4-row blocked ---
 #define SIGN_ROW(wq_, b_, a_) do { \
     __m256i w_ = _mm256_xor_si256(_mm256_loadu_si256((const __m256i *)((b_) + c)), flip); \

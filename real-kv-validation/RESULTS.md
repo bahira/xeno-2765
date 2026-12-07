@@ -365,13 +365,15 @@ Final medians of 3, all four configurations in one process (same load window):
 | 7 (7-bit x, 4-row) | 0.68x | 1.85x | 0.733 | 5.83e-01 |
 | **7b (7-bit x, 8-row)** | **2.01x** | **2.50x** | 0.733 | 5.83e-01 |
 | 8 (8-bit x, 4-row) | 0.79x | 1.62x | **0.867** | 5.62e-01 |
+| **8b (8-bit x, 8-row)** | **1.02x** | **2.10x** | **0.867** | 5.62e-01 |
 | 8r (8-bit x + residual) | 0.30x | 0.82x | 0.800 | 5.46e-01 |
 
-8-row register blocking is the best dense configuration measured: **2.01x
-prefill / 2.50x generation** at identical quality to the 4-row kernel (same
-arithmetic, top-1 0.733). The 8-bit x variant keeps the best quality (0.867)
-but is slower; the residual plane is not worth it (0.82x generation, no top-1
-gain). All of it is lossy, so none of it is an x200 result.
+8-row register blocking is the best dense configuration measured in both
+variants: **7b 2.01x prefill / 2.50x generation** (top-1 0.733) and **8b 1.02x /
+2.10x** with the best quality (top-1 0.867). 8b dominates 8 in speed at
+identical quality (same arithmetic) and is the best quality/speed combination
+so far. The residual plane is not worth it (0.82x generation, no top-1 gain).
+All of it is lossy, so none of it is an x200 result.
 | **our int8, 4-row blocked** | **1.02x / 0.32x** | 1.61x / 0.85x | 0.733 | 5.83e-01 |
 | our int8 8-bit x (sign trick, 4-row blocked) | 0.81x | 1.55x | **0.867** | 5.62e-01 |
 | our int8 8-bit x + residual weights (8r) | 0.17x | 0.98x | 0.800 | 5.46e-01 |

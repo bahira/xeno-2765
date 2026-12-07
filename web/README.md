@@ -75,3 +75,28 @@ What was fixed/optimized here:
 - WebGPU shaders are not executed here (no device); only the JS/CPU path is run.
 - Canvas2D and Three.js both draw points, not real Gaussians: `xeno_3dgs` covers
   splat compression on the C side, but there is no splat rasterizer yet.
+
+## Compression Lab (WebAssembly)
+
+Run `python3 -m http.server 8124 --bind 0.0.0.0 --directory web` and open
+`/`. The lab decodes the included XV7 point cloud locally with `xeno_wasm.wasm`,
+a scalar, bounds-checked C port of the v7 block layout in `xeno_wasm.c`.
+It compares every output float bit pattern with `points.bf16`; T0 omits
+exceptions, while T1 and T2 apply them. The canvas samples one point in four;
+the metrics and comparisons cover all points. The reference fixture is downloaded
+for verification, so this demo does not measure compressed-only network transfer.
+
+To rebuild using a Clang/LLD toolchain with WebAssembly support:
+
+```sh
+clang --target=wasm32 -O3 -nostdlib -Wl,--no-entry \
+  -Wl,--export=decode_xv7 -Wl,--export=dot_xv7 -Wl,--export=__heap_base -Wl,--export-memory \
+  -Wl,--initial-memory=262144 -Wl,--max-memory=268435456 \
+  -o web/xeno_wasm.wasm web/xeno_wasm.c
+```
+
+The lab also computes a deterministic dot product directly from the compressed
+blocks using `dot_xv7`: values are reconstructed individually, with exception
+corrections, without allocating a decoded tensor in this operation. Its result
+is compared with a separate loop over the decoded T2 array. This demonstrates
+a scalar fused operation, not a full GEMV implementation or a model inference.

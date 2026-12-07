@@ -344,17 +344,21 @@ ctypes; fp32 baseline, same process, `torch.set_num_threads(1)`):
 | ONEDNN int8 | 0.32x | 0.54x | 0.40 | 6.20e-01 |
 | our int8, per-row ctypes | 0.26x | 1.54x | 0.733 | 5.83e-01 |
 | our int8, C row loop | 0.84x | 1.70x | 0.733 | 5.83e-01 |
-| **our int8, 4-row blocked** | **1.02x** | 1.61x | 0.733 | 5.83e-01 |
-| our int8 8-bit x (sign trick) | 0.58x | **1.83x** | **0.867** | 5.62e-01 |
+| **our int8, 4-row blocked** | **1.02x / 0.32x** | 1.61x / 0.85x | 0.733 | 5.83e-01 |
+| our int8 8-bit x (sign trick, 4-row blocked) | 0.81x | 1.55x | **0.867** | 5.62e-01 |
+
+Caveat: two runs of the 7-bit blocked variant gave 1.02x/1.61x and 0.32x/0.85x,
+so single-run timings swing 2-3x with machine load (the HF upload shares the
+cores) and the prefill ordering between the 7-bit and 8-bit kernels is **not
+established**. The quality figures are deterministic and are the reliable
+comparison: 8-bit x raises top-1 from 0.733 to 0.867 for a small logit-error
+change (5.83e-01 -> 5.62e-01), confirming weights, not activations, dominate
+the residual error.
 
 Moving the row loop and x quantization into the exported kernel recovered
-prefill from 0.26x to 0.84x; register-blocking 4 output rows per x load lifts it
-to **1.02x** (first dense configuration at or above raw on both), with
-generation at 1.61x. The 8-bit sign-trick variant raises top-1 agreement from
-0.733 to **0.867** and generation to 1.83x, but its prefill is 0.58x because it
-is not register-blocked (two extra sign instructions per chunk), and its logit
-error barely moves (5.62e-01): the remaining error is weight quantization, not
-activation quantization.
+prefill from 0.26x to 0.84x; register-blocking 4 output rows per x load lifted
+the 8-bit variant from 0.58x to 0.81x (and the 7-bit one to 1.02x in its best
+run).
 
 ### VNNI check
 

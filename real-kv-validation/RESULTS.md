@@ -224,6 +224,9 @@ Bidirectional tANS (1 corrupted byte, 16 CRC16 segments, real exp plane):
 
 - Reproduces the paper's error isolation on real data (paper: 54.4% vs 93.8%):
   a single corrupted byte destroys only its own segment.
+- Zero-aware model builder (no state for absent symbols) applied to the v6
+  two-plane bench: **67.53% -> 66.39%**, both planes roundtrip OK. The whole
+  gain is on the exp plane (34.49% -> 32.21%); sign+mantissa stays at 100.58%.
 
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.

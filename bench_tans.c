@@ -21,11 +21,12 @@ typedef struct {
     uint8_t  enc_k[256];
 } TansModel;
 
-static void tans_build_delta(TansModel* m, const uint64_t counts[256], uint32_t delta) {
+static void tans_build_delta(TansModel* m, const uint64_t counts[256], uint32_t delta, int zero_aware) {
     uint64_t sum = 0; for (int s = 0; s < 256; s++) sum += counts[s];
     if (!sum) sum = 1;
     uint16_t norm[256]; int ass = 0, mx = 0;
     for (int s = 0; s < 256; s++) {
+        if (zero_aware && !counts[s]) { norm[s] = 0; continue; }   // no state for absent symbols
         uint64_t f = (counts[s] * L_TANS) / sum; if (!f) f = 1;
         norm[s] = (uint16_t)f; ass += (int)f; if (norm[s] > norm[mx]) mx = s;
     }
@@ -36,7 +37,7 @@ static void tans_build_delta(TansModel* m, const uint64_t counts[256], uint32_t 
     uint16_t cumul[256], sub_cur[256], off = 0;
     for (int s = 0; s < 256; s++) {
         cumul[s] = off; sub_cur[s] = norm[s]; off += norm[s];
-        m->enc_k[s] = (uint8_t)(TLOG - (31 - __builtin_clz((uint32_t)norm[s])));
+        m->enc_k[s] = norm[s] ? (uint8_t)(TLOG - (31 - __builtin_clz((uint32_t)norm[s]))) : 0;
         m->enc_sym_start[s] = cumul[s];
     }
     for (int i = 0; i < L_TANS; i++) {
@@ -110,12 +111,13 @@ int main(int argc, char **argv) {
         ps[i] = (uint8_t)(((w[i] >> 8) & 0x80) | (w[i] & 0x7F));     // sign + mantissa plane
     }
     uint8_t *plane[2] = {pe, ps}; const char *name[2] = {"exp", "s+m"};
-    size_t tot = 0;
+    size_t tot[2] = {0, 0};
+    for (int za = 0; za < 2; za++)
     for (int p = 0; p < 2; p++) {
         uint64_t cnt[256] = {0};
         for (size_t i = 0; i < n; i++) cnt[plane[p][i]]++;
         TansModel *m = malloc(sizeof(TansModel));
-        tans_build_delta(m, cnt, DELTA_TANS);
+        tans_build_delta(m, cnt, DELTA_TANS, za);
         int nc = 4; size_t cn = n / nc;
         uint8_t *cbuf[4]; size_t clen[4] = {0};
         double t0 = now_s();
@@ -137,11 +139,12 @@ int main(int argc, char **argv) {
         }
         int ok = memcmp(db, plane[p], n) == 0;
         size_t cl = 0; for (int ch = 0; ch < nc; ch++) { cl += clen[ch]; free(cbuf[ch]); }
-        printf("%-4s %zu -> %zu B  %6.2f%%  enc %7.1f MB/s  dec %7.1f MB/s  roundtrip=%s\n",
-               name[p], n, cl, 100.0 * cl / n, n / 1e6 / te, n / 1e6 / td, ok ? "OK" : "FAIL");
-        tot += cl + 512;   // + 512 B for the normalized model
+        printf("%s %-4s %zu -> %zu B  %6.2f%%  enc %7.1f MB/s  dec %7.1f MB/s  roundtrip=%s\n",
+               za ? "zero" : "wild", name[p], n, cl, 100.0 * cl / n, n / 1e6 / te, n / 1e6 / td, ok ? "OK" : "FAIL");
+        tot[za] += cl + 512;   // + 512 B for the normalized model
         free(db); free(m);
     }
-    printf("total: %zu -> %zu B  %.2f%%  (v6, 2 planes, model included)\n", rn, tot, 100.0 * tot / rn);
+    printf("total wild4-style: %zu -> %zu B  %.2f%%\n", rn, tot[0], 100.0 * tot[0] / rn);
+    printf("total zero-aware  : %zu -> %zu B  %.2f%%  (v6, 2 planes, model included)\n", rn, tot[1], 100.0 * tot[1] / rn);
     return 0;
 }

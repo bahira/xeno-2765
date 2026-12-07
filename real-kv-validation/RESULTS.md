@@ -192,6 +192,39 @@ streams, shared model, roundtrip verified:
   on a machine shared with the HF upload job, so absolute MB/s are not comparable,
   only the ratio is.
 
+## 8. Fractal-L1 4-table and bidirectional tANS (paper features #4 and #5)
+
+`bench_tans_fractal.c` / `bench_tans_bidir.c` include the shipped feature files
+verbatim (`#define main demo_main`) and drive their static engines on the real
+Qwen exponent plane (67.1 MB), so nothing is reimplemented.
+
+Fractal-L1 (4 contiguous quarters, one 8 KiB table each, headers counted):
+
+| layout | size | ratio | roundtrip |
+|---|---:|---:|---|
+| 1 global table | 21 617 210 B | 32.21% | OK |
+| 4 fractal tables | 21 609 766 B | **32.20%** | OK |
+
+- On real weights the 4-table split buys **nothing** (0.01 point): the plane is
+  stationary, unlike the paper's synthetic stream that alternates 4 alphabets.
+  The fractal win is a non-stationarity win, and real weights are not that.
+- Decode 818 MB/s (1 stream) vs 2034 MB/s (4 streams): a parallelism effect,
+  not a table effect; both decoders are the same code.
+- Side finding: this model builder leaves `Fs=0` for absent symbols and scores
+  **32.21%** on the exp plane, vs **34.49%** for the v6 builder in `wild4.c`,
+  which gives every one of the 256 symbols at least one state even when absent.
+  Roughly 2.3 points of the v6 total are wasted on symbols that never occur.
+
+Bidirectional tANS (1 corrupted byte, 16 CRC16 segments, real exp plane):
+
+| layout | recovery |
+|---|---:|
+| 1-way stream | 57.4% (2296/4000 B) |
+| 16 bidirectional segments | **93.8%** (3750/4000 B, 1/16 segment lost) |
+
+- Reproduces the paper's error isolation on real data (paper: 54.4% vs 93.8%):
+  a single corrupted byte destroys only its own segment.
+
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 

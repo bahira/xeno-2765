@@ -85,6 +85,23 @@ traffic, so the decode path gets 1.2-1.5x faster and stays bit-exact. The exact
 HF upload job: the pure-read ceiling measured 12.46 GB/s in this run vs 21.27 GB/s
 idle). This is the one compute-side place where XENO's bandwidth advantage shows.
 
+Repeated 5 times (machine still shared, so each run records its own read ceiling;
+every decode verified bit-exact):
+
+| run | read ceiling | v7 cached | v7 NT | v7 RFO gain | Top7 NT gain |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 11.24 GB/s | 4.77 | 6.94 | 1.46x | 0.87x |
+| 2 | 7.01 GB/s | 3.66 | 5.79 | 1.58x | 0.95x |
+| 3 | 7.94 GB/s | 4.13 | 6.40 | 1.55x | 0.65x |
+| 4 | 10.07 GB/s | 5.06 | 7.88 | 1.56x | 0.93x |
+| 5 | 11.02 GB/s | 3.48 | 4.63 | 1.33x | 0.80x |
+
+- v7 RFO bypass is robust: median **1.55x**, never below 1.33x.
+- Top7 NT is **not** a win (median 0.87x): its decode is ALU-bound, so bypassing
+  the cache buys nothing; the single earlier 1.21x was not reproducible.
+- v7 GEMV vs raw: one run reached 1.093x, the other four 0.57-0.77x (median 0.73x),
+  so the >1x is not reproducible either.
+
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 

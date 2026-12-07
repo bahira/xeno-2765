@@ -113,6 +113,33 @@ idle level; publication not touched):
   unpack ALU cost, not bandwidth, keeps compressed-domain GEMV below 1x here.
 - v7 GEMV vs raw over all runs: one 1.093x, the rest 0.57-0.77x (not reproducible).
 
+## 5. Real KV-cache compression (the paper's E3 claim)
+
+`python bench_kv.py` on the real Qwen2.5-0.5B attention keys in
+`kv_layer{0,12,23}.npz` (2048 tokens x 2 KV heads x 64 dim per layer, rounded to
+BF16, every roundtrip verified bit-exact):
+
+| layer | v7 | xnt (the .xnt shard codec) |
+|---|---:|---:|
+| 0 | 75.98% | 73.25% |
+| 12 | 75.15% | 66.78% |
+| 23 | 75.15% | 68.10% |
+| mean | 75.43% | **69.38%** |
+
+Extrapolated to the full 24 layers (128 K elements/token/layer, x2 for K+V):
+
+| | K | K+V |
+|---|---:|---:|
+| fp16 baseline | 6.00 KB/token | 12.00 KB/token |
+| v7 | 4.53 KB/token | 9.05 KB/token |
+| **xnt** | **4.16 KB/token** | **8.33 KB/token** |
+| paper E3 | - | 8.09 KB/token |
+
+So the E3 claim is reproduced within 3% (8.33 vs 8.09 KB/token), and the roundtrip
+is bit-exact. Caveat: the npz stores only k (no v), so K+V is extrapolated as 2x K;
+v may have slightly different statistics. Throughput on these 0.5 MB tensors is
+noisy; v7 decode reaches 1.7-2.0 GB/s, xnt ~0.3 GB/s.
+
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 

@@ -40,6 +40,15 @@ Removing the sparse-exception correction changes nothing (15.26 vs 15.08 ms):
 the v7 GEMV is **ALU-bound** on 2 cores, so it does not win here. The paper's
 1.05x cold-DRAM result is bandwidth-bound on 8 cores.
 
+Top7-3Bit (paper §4.2, implemented here from the paper's 4-instruction
+`vpshufb/vpmullw/vpsrlw/vpand` unpack, 32 weights/iteration, 4 accumulators,
+mandatory code-7 escape masking + CSR patch): ratio **72.79%** (2.65% escapes),
+`max|dy| = 2.98e-07`, GEMV **52.6 ms** vs raw 22.1 ms -> **0.42x**. It is *slower*
+than v7 because the 3-bit exponent unpack costs more ALU than the nibble path
+(4 x {shuffle, mullo, srli, and} per 32 weights vs 2 and + 2 srli + 1 shuffle).
+Cheaper unpack does not flip compressed-domain GEMV past 1x on this ALU-bound
+machine; the paper's own ceiling is 1.33x memory-bound minus unpack latency.
+
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 

@@ -58,6 +58,102 @@ static void v7_gemv_noexc(const uint8_t *restrict in, const float *restrict x, u
     }
 }
 
+// --- XENO-Top7-3Bit (paper §4.2): 3-bit exponent codes + sign/mantissa plane + CSR escapes ---
+typedef struct { uint8_t lut8[8]; uint32_t n_exc, exc_off, total_bytes; } __attribute__((packed)) XenoT7Hdr;
+typedef struct { uint16_t idx; uint8_t exp_val; } __attribute__((packed)) XenoT7Exc;
+#define T7_CODES (XENO_V7_BLK * 3 / 8)
+
+static size_t t7_enc_blk(const uint16_t *restrict w, uint8_t *restrict out) {
+    XenoT7Hdr *hdr = (XenoT7Hdr *)out;
+    uint8_t *codes = out + sizeof(XenoT7Hdr), *sm = codes + T7_CODES;
+    XenoT7Exc *exc = (XenoT7Exc *)(sm + XENO_V7_BLK);
+    uint32_t hist[256] = {0};
+    for (uint32_t i = 0; i < XENO_V7_BLK; i++) hist[(w[i] >> 7) & 0xFF]++;
+    int top[7];
+    for (int k = 0; k < 7; k++) {
+        int best = -1;
+        for (int e = 0; e < 256; e++) {
+            int used = 0;
+            for (int q = 0; q < k; q++) if (top[q] == e) used = 1;
+            if (!used && (best < 0 || hist[e] > hist[best])) best = e;
+        }
+        top[k] = best; hdr->lut8[k] = (uint8_t)best;
+    }
+    hdr->lut8[7] = 0;
+    int8_t map[256];
+    for (int e = 0; e < 256; e++) map[e] = 7;
+    for (int k = 0; k < 7; k++) map[top[k]] = (int8_t)k;
+    memset(codes, 0, T7_CODES);
+    uint32_t ne = 0;
+    for (uint32_t i = 0; i < XENO_V7_BLK; i++) {
+        uint16_t wi = w[i]; uint8_t e = (uint8_t)(wi >> 7);
+        sm[i] = (uint8_t)(((wi >> 8) & 0x80) | (wi & 0x7F));
+        uint8_t code = (uint8_t)map[e];
+        uint32_t bit = 3 * i, by = bit >> 3, sh = bit & 7, v = (uint32_t)code << sh;
+        codes[by] |= (uint8_t)(v & 0xFF); if (sh > 5) codes[by + 1] |= (uint8_t)(v >> 8);
+        if (code == 7) { exc[ne].idx = (uint16_t)i; exc[ne].exp_val = e; ne++; }
+    }
+    hdr->n_exc = ne; hdr->exc_off = (uint32_t)(sizeof(XenoT7Hdr) + T7_CODES + XENO_V7_BLK);
+    hdr->total_bytes = hdr->exc_off + ne * (uint32_t)sizeof(XenoT7Exc);
+    return hdr->total_bytes;
+}
+
+static void t7_gemv_blk(const uint8_t *restrict in, const float *restrict x, uint32_t cols, float *restrict yr) {
+    const XenoT7Hdr *hdr = (const XenoT7Hdr *)in;
+    const uint8_t *codes = in + sizeof(XenoT7Hdr), *sm = codes + T7_CODES;
+    __m256i lut = _mm256_broadcastsi128_si256(_mm_loadl_epi64((const __m128i *)hdr->lut8));
+    const __m128i mul = _mm_setr_epi16(128, 16, 2, 64, 8, 1, 32, 4);                 // 2^(7-s_j)
+    // group g window: byte base 3g, lane j -> 16-bit word at floor(3j/8)
+    const __m128i sh0 = _mm_setr_epi8(0,1,0,1,0,1,1,2,1,2,1,2,2,3,2,3);
+    const __m128i sh1 = _mm_setr_epi8(3,4,3,4,3,4,4,5,4,5,4,5,5,6,5,6);
+    const __m128i sh2 = _mm_setr_epi8(6,7,6,7,6,7,7,8,7,8,7,8,8,9,8,9);
+    const __m128i sh3 = _mm_setr_epi8(9,10,9,10,9,10,10,11,10,11,10,11,11,12,11,12);
+    const __m128i m7 = _mm_set1_epi16(7);
+    const __m256i m80 = _mm256_set1_epi16(0x0080), m7f = _mm256_set1_epi16(0x007F),
+                  mhi = _mm256_set1_epi16(0x8000), c7 = _mm256_set1_epi16(7);
+    uint32_t rows = XENO_V7_BLK / cols;
+    for (uint32_t r = 0; r < rows; r++) {
+        uint32_t base = r * cols;
+        __m256 a0 = _mm256_setzero_ps(), a1 = _mm256_setzero_ps(), a2 = _mm256_setzero_ps(), a3 = _mm256_setzero_ps();
+        for (uint32_t c = 0; c < cols; c += 32) {
+            uint32_t i = base + c;
+            __m128i b = _mm_loadu_si128((const __m128i *)(codes + (i * 3 >> 3)));
+            __m128i g0 = _mm_shuffle_epi8(b, sh0), g1 = _mm_shuffle_epi8(b, sh1),
+                    g2 = _mm_shuffle_epi8(b, sh2), g3 = _mm_shuffle_epi8(b, sh3);
+            g0 = _mm_and_si128(_mm_srli_epi16(_mm_mullo_epi16(g0, mul), 7), m7);       // vpmullw, vpsrlw, vpand
+            g1 = _mm_and_si128(_mm_srli_epi16(_mm_mullo_epi16(g1, mul), 7), m7);
+            g2 = _mm_and_si128(_mm_srli_epi16(_mm_mullo_epi16(g2, mul), 7), m7);
+            g3 = _mm_and_si128(_mm_srli_epi16(_mm_mullo_epi16(g3, mul), 7), m7);
+            __m256i cl = _mm256_set_m128i(g1, g0), ch = _mm256_set_m128i(g3, g2);
+            __m256i el = _mm256_shuffle_epi8(lut, _mm256_or_si256(cl, mhi));         // 8-byte exponent LUT
+            __m256i eh = _mm256_shuffle_epi8(lut, _mm256_or_si256(ch, mhi));
+            __m256i sm32 = _mm256_loadu_si256((const __m256i *)(sm + i));
+            __m256i sl = _mm256_cvtepu8_epi16(_mm256_castsi256_si128(sm32)),
+                    sh = _mm256_cvtepu8_epi16(_mm256_extracti128_si256(sm32, 1));
+            __m256i wl = _mm256_or_si256(_mm256_slli_epi16(el, 7),
+                        _mm256_or_si256(_mm256_and_si256(sl, m7f), _mm256_slli_epi16(_mm256_and_si256(sl, m80), 8)));
+            __m256i wh = _mm256_or_si256(_mm256_slli_epi16(eh, 7),
+                        _mm256_or_si256(_mm256_and_si256(sh, m7f), _mm256_slli_epi16(_mm256_and_si256(sh, m80), 8)));
+            wl = _mm256_andnot_si256(_mm256_cmpeq_epi16(cl, c7), wl);                 // mandatory escape masking
+            wh = _mm256_andnot_si256(_mm256_cmpeq_epi16(ch, c7), wh);
+            a0 = _mm256_fmadd_ps(_mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(_mm256_castsi256_si128(wl)), 16)), _mm256_loadu_ps(x + c), a0);
+            a1 = _mm256_fmadd_ps(_mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(_mm256_extracti128_si256(wl, 1)), 16)), _mm256_loadu_ps(x + c + 8), a1);
+            a2 = _mm256_fmadd_ps(_mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(_mm256_castsi256_si128(wh)), 16)), _mm256_loadu_ps(x + c + 16), a2);
+            a3 = _mm256_fmadd_ps(_mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(_mm256_extracti128_si256(wh, 1)), 16)), _mm256_loadu_ps(x + c + 24), a3);
+        }
+        yr[r] = xeno_hsum256_ps(_mm256_add_ps(_mm256_add_ps(a0, a1), _mm256_add_ps(a2, a3)));
+    }
+    if (__builtin_expect(hdr->n_exc > 0, 0)) {
+        const XenoT7Exc *exc = (const XenoT7Exc *)(in + hdr->exc_off);
+        for (uint32_t k = 0; k < hdr->n_exc; k++) {
+            uint16_t id = exc[k].idx, s = sm[id]; uint32_t r = id / cols, c = id % cols;
+            uint16_t wd = (uint16_t)(((s & 0x80) << 8) | ((uint16_t)hdr->lut8[7] << 7) | (s & 0x7F));
+            uint16_t wt = (uint16_t)(((s & 0x80) << 8) | ((uint16_t)exc[k].exp_val << 7) | (s & 0x7F));
+            yr[r] += (xeno_bf16_to_f32(wt) - xeno_bf16_to_f32(wd)) * x[c];
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc < 6) { fprintf(stderr, "usage: %s raw.bin payload.bin offs.bin cols iters\n", argv[0]); return 1; }
     size_t rn, pn, on;
@@ -74,8 +170,17 @@ int main(int argc, char **argv) {
     float *yr = malloc((size_t)nb * rows * sizeof(float));
     float *yv = malloc((size_t)nb * rows * sizeof(float));
     float *yn = malloc((size_t)nb * rows * sizeof(float));
+    float *yt = malloc((size_t)nb * rows * sizeof(float));
 
-    double best_r = 1e9, best_v = 1e9, best_n = 1e9;
+    // Top7-3Bit payload, encoded once from the same raw weights.
+    size_t t7cap = (size_t)nb * (sizeof(XenoT7Hdr) + T7_CODES + XENO_V7_BLK + XENO_V7_BLK * sizeof(XenoT7Exc)) + 64;
+    uint8_t *t7 = malloc(t7cap);
+    size_t *t7off = malloc(nb * sizeof(size_t));
+    size_t t7pos = 0; uint64_t t7exc = 0;
+    for (uint32_t b = 0; b < nb; b++) { t7off[b] = t7pos; t7pos += t7_enc_blk(raw + (size_t)b * XENO_V7_BLK, t7 + t7pos); }
+    for (uint32_t b = 0; b < nb; b++) t7exc += ((const XenoT7Hdr *)(t7 + t7off[b]))->n_exc;
+
+    double best_r = 1e9, best_v = 1e9, best_n = 1e9, best_t = 1e9;
     for (int it = 0; it < iters + 1; it++) {           // iteration 0 = warmup
         double t0 = xeno_now_sec();
         for (uint32_t b = 0; b < nb; b++) raw_gemv_blk(raw + (size_t)b * XENO_V7_BLK, x, cols, yr + (size_t)b * rows);
@@ -84,21 +189,27 @@ int main(int argc, char **argv) {
         double t2 = xeno_now_sec();
         for (uint32_t b = 0; b < nb; b++) v7_gemv_noexc(pay + off[b], x, cols, yn + (size_t)b * rows);
         double t3 = xeno_now_sec();
-        if (it) { if (t1 - t0 < best_r) best_r = t1 - t0; if (t2 - t1 < best_v) best_v = t2 - t1; if (t3 - t2 < best_n) best_n = t3 - t2; }
+        for (uint32_t b = 0; b < nb; b++) t7_gemv_blk(t7 + t7off[b], x, cols, yt + (size_t)b * rows);
+        double t4 = xeno_now_sec();
+        if (it) { if (t1 - t0 < best_r) best_r = t1 - t0; if (t2 - t1 < best_v) best_v = t2 - t1; if (t3 - t2 < best_n) best_n = t3 - t2; if (t4 - t3 < best_t) best_t = t4 - t3; }
     }
 
-    double maxe = 0, maxy = 0;
+    double maxe = 0, maxy = 0, maxet = 0;
     for (size_t i = 0; i < (size_t)nb * rows; i++) {
         double e = fabs((double)yr[i] - yv[i]);
         if (e > maxe) maxe = e;
         if (fabs((double)yr[i]) > maxy) maxy = fabs((double)yr[i]);
+        double et = fabs((double)yr[i] - yt[i]);
+        if (et > maxet) maxet = et;
     }
     printf("matrix      : %u blocks x %u rows x %u cols = %.1f M weights (%.1f MB BF16, %.1f MB v7)\n",
            nb, rows, cols, nb * (double)XENO_V7_BLK / 1e6, rn / 1e6, pn / 1e6);
     printf("raw  BF16   : %7.3f ms  %6.2f GB/s\n", best_r * 1e3, rn / 1e9 / best_r);
     printf("v7  GEMV    : %7.3f ms  %6.2f GB/s (on compressed bytes)\n", best_v * 1e3, pn / 1e9 / best_v);
     printf("v7  no-exc   : %7.3f ms  (diagnostic, NOT exact: exception correction removed)\n", best_n * 1e3);
-    printf("speedup     : %7.3fx\n", best_r / best_v);
-    printf("exactness   : max|dy|=%.3e  rel=%.3e  (same BF16 weights, FMA order)\n", maxe, maxe / (maxy + 1e-30));
+    printf("t7  GEMV    : %7.3f ms  %6.2f GB/s  ratio %5.2f%%  exc %.2f%% of weights\n",
+           best_t * 1e3, t7pos / 1e9 / best_t, 100.0 * t7pos / rn, 100.0 * t7exc / (nb * (double)XENO_V7_BLK));
+    printf("speedup v7  : %7.3fx   speedup t7 : %7.3fx\n", best_r / best_v, best_r / best_t);
+    printf("exactness   : v7 max|dy|=%.3e  t7 max|dy|=%.3e  (same BF16 weights, FMA order)\n", maxe, maxet);
     return 0;
 }

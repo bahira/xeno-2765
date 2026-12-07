@@ -51,6 +51,7 @@ per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 |---:|---:|---:|---:|---:|---:|---|
 | 2^20 = 1.05M | 12.4 s | 0.348 ms | 27.26 ms | **78.4x** | 1 / 65,536 | exact |
 | 2^22 = 4.19M | 28.2 s | 0.607 ms | 104.4 ms | **172.1x** | 1 / 262,144 | exact |
+| 2^23 = 8.39M | 75.9 s | 1.177 ms | 246.5 ms | **209.5x** | 1 / 524,288 | exact |
 
 The query cost grows far slower than N (1.7x when N grows 4x), so the
 speedup grows with N. 0.0015% chunks opened matches the paper's ratio exactly.
@@ -58,6 +59,6 @@ speedup grows with N. 0.0015% chunks opened matches the paper's ratio exactly.
 ## Honest reading
 
 - A measured **>200x** exists for lossless *compression throughput* (340x vs lzma-9)
-  and for exact *retrieval* as N grows (172x at 4M and still rising).
+  and for exact *retrieval* as N grows (**209.5x at 8M keys**, still rising with N).
 - Lossless *inference* of a dense model is at best ~1.05-1.33x (bandwidth-bound);
   there is no 200x there, and claiming one would be false.

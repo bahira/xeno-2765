@@ -107,6 +107,47 @@ def unpack_shard(n: int) -> None:
     print(f"  unpacked {len(tensors)} tensors, {bad} mismatches -> {out.name}", flush=True)
 
 
+def bench_file(path: Path, sample: int = 0) -> None:
+    """Compression ratio and speed per tensor, versus zstd-19 and zlib-9."""
+    import time
+    import zlib
+    import zstandard
+    zc = zstandard.ZstdCompressor(level=19)
+    rows = []
+    with safe_open(str(path), "pt") as f:
+        keys = [k for k in f.keys()]
+        if sample:
+            keys = sorted(keys, key=lambda k: -f.get_slice(k).get_shape().numel())[:sample]
+        for name in keys:
+            t = f.get_tensor(name).contiguous()
+            if t.dtype != torch.bfloat16 or t.numel() < 4096:
+                continue
+            w = t.view(torch.uint16).flatten().numpy()
+            buf = w.tobytes()
+            t0 = time.perf_counter()
+            payload, off = xp.compress_bf16(w)
+            tc = time.perf_counter() - t0
+            t0 = time.perf_counter()
+            back = xp.decompress_bf16(payload, off, w.size)
+            td = time.perf_counter() - t0
+            if not np.array_equal(back, w):
+                print(f"  ROUNDTRIP MISMATCH {name}")
+                continue
+            rows.append((t.numel() * 2, len(payload) + len(off), len(zc.compress(buf)),
+                         len(zlib.compress(buf, 9)), tc, td, name))
+    raw = sum(r[0] for r in rows)
+    xsz = sum(r[1] for r in rows)
+    zsz = sum(r[2] for r in rows)
+    dsz = sum(r[3] for r in rows)
+    tc = sum(r[4] for r in rows)
+    td = sum(r[5] for r in rows)
+    print(f"tensors: {len(rows)}  raw: {raw / 1e9:.3f} GB")
+    print(f"xeno  : {xsz / 1e9:.3f} GB ({100 * xsz / raw:.2f}%)  zstd-19: {100 * zsz / raw:.2f}%  zlib-9: {100 * dsz / raw:.2f}%")
+    print(f"speed : compress {raw / 1e6 / tc:.1f} MB/s   decompress {raw / 1e6 / td:.1f} MB/s   (this machine, shared CPU)")
+    for r in sorted(rows, key=lambda r: -r[0])[:5]:
+        print(f"  {r[6][:60]:60s} {r[0] / 1e6:7.1f} MB -> {100 * r[1] / r[0]:.2f}%")
+
+
 def publish(path: Path, repo: str, token: str) -> None:
     from huggingface_hub import HfApi
     api = HfApi(token=token)
@@ -128,8 +169,10 @@ def parse_shards(spec: str):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["pack", "unpack"])
-    ap.add_argument("--shards", required=True)
+    ap.add_argument("cmd", choices=["pack", "unpack", "bench"])
+    ap.add_argument("--shards", required=True, help="shard range (pack/unpack) or ignored with --file")
+    ap.add_argument("--file", help="safetensors file to bench")
+    ap.add_argument("--sample", type=int, default=0, help="bench only the N largest tensors")
     ap.add_argument("--repo-id", default="ichibanm/Qwen4-35B-A3B-XENO")
     ap.add_argument("--publish", action="store_true")
     args = ap.parse_args()
@@ -138,6 +181,11 @@ def main():
     if args.publish and not token:
         sys.exit("HF_TOKEN is not set")
     WORK.mkdir(exist_ok=True)
+    if args.cmd == "bench":
+        if not args.file:
+            sys.exit("--file is required for bench")
+        bench_file(Path(args.file), args.sample)
+        return
     for n in parse_shards(args.shards):
         print(f"[{n}/{TOTAL_SHARDS}] {shard_name(n)}", flush=True)
         if args.cmd == "pack":

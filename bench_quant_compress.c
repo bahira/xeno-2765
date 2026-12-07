@@ -22,7 +22,7 @@ static void *slurp(const char *p, size_t *n) {
     fclose(f); *n = (size_t)s; return b;
 }
 
-static void report(const char *name, const uint8_t *plane, size_t n, size_t bf16_bytes) {
+static size_t report(const char *name, const uint8_t *plane, size_t n, size_t bf16_bytes) {
     uint8_t *cb = malloc(n * 2 + 4096), *db = malloc(n), *sc = malloc(n * 2);
     double t0 = now_s();
     size_t cl = xeno_tans10_comp(plane, n, cb, sc);
@@ -32,6 +32,7 @@ static void report(const char *name, const uint8_t *plane, size_t n, size_t bf16
     printf("%-5s plane %8zu B -> %8zu B  codec %6.2f%%  of BF16 %6.2f%%  enc %6.1f MB/s  dec %6.1f MB/s  roundtrip=%s\n",
            name, n, cl, 100.0 * cl / n, 100.0 * cl / bf16_bytes, n / 1e6 / te, n / 1e6 / td, ok ? "OK" : "FAIL");
     free(cb); free(db); free(sc);
+    return cl;
 }
 
 int main(int argc, char **argv) {
@@ -55,7 +56,15 @@ int main(int argc, char **argv) {
         }
     }
     printf("real weights %zu (%zu B BF16)\n", N, N * 2);
-    report("int8", q8, N, N * 2);
+    size_t raw8 = report("int8", q8, N, N * 2);
     report("int4", q4, N / 2, N * 2);
+    // split the int8 byte plane into sign bit and magnitude, coded independently
+    uint8_t *ps = malloc(N), *pm = malloc(N);
+    for (size_t i = 0; i < N; i++) { ps[i] = q8[i] >> 7; pm[i] = q8[i] & 0x7F; }
+    size_t cs = report("sign", ps, N, N * 2);
+    size_t cm = report("mag", pm, N, N * 2);
+    printf("split : %zu B = %.2f%% of BF16  vs raw byte plane %.2f%%  (%+.2f pt)\n",
+           cs + cm, 100.0 * (cs + cm) / (N * 2), 100.0 * raw8 / (N * 2),
+           100.0 * ((double)cs + (double)cm - (double)raw8) / (N * 2));
     return 0;
 }

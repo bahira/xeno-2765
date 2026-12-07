@@ -573,6 +573,20 @@ its 25.00% is purely the quantization. For scale: the lossless v7 codec stores
 BF16 at 75.1% with zero error, so int8 + codec halves storage for 1.3% relative
 error, and int4 + codec quarters it for 25%.
 
+Splitting the int8 plane into sign and magnitude before tANS does **not**
+recover that redundancy:
+
+| plane | codec ratio | of BF16 |
+|---|---:|---:|
+| raw int8 bytes | 91.83% | **45.92%** |
+| sign (0/1) | 12.50% | 6.25% |
+| magnitude (0..127) | 86.82% | 43.41% |
+| **split total** | 99.32% | **49.66% (+3.74 pt worse)** |
+
+The raw 256-symbol codec already captures the joint entropy; coding the two
+planes independently loses the sign/magnitude correlation (each roundtrip OK).
+The ~8% gap is real entropy, not a modeling artifact that a split can recover.
+
 
 
 Interleaved A/B of full inference with XENO-roundtripped weights: median

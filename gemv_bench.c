@@ -16,6 +16,42 @@ static void *slurp(const char *p, size_t *n) {
 }
 
 // Raw BF16 GEMV, same loop shape as xeno_v7_gemv_blk so FMA order matches.
+// Two-row v7 GEMV: the x loads are shared across two output rows. Eight rows
+// are impossible on AVX2 (8 rows x 4 accumulators = 32 YMM > 16 registers).
+static void v7_gemv_blk2(const uint8_t *restrict in, const float *restrict x, uint32_t cols, float *restrict yr) {
+    const XenoV7Hdr *hdr = (const XenoV7Hdr *)in; const uint8_t *nib = in + sizeof(XenoV7Hdr), *sm = nib + (XENO_V7_BLK / 2);
+    __m256i lut = _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *)hdr->lut16));
+    const __m128i m0f = _mm_set1_epi8(0x0F); const __m256i m80 = _mm256_set1_epi16(0x0080), m7f = _mm256_set1_epi16(0x007F);
+    uint32_t rows = XENO_V7_BLK / cols;
+    for (uint32_t r = 0; r + 2 <= rows; r += 2) {
+        uint32_t base0 = r * cols;
+        __m256 a0[2], a1[2], a2[2], a3[2];
+        for (int k = 0; k < 2; k++) { a0[k] = a1[k] = a2[k] = a3[k] = _mm256_setzero_ps(); }
+        for (uint32_t c = 0; c < cols; c += 32) {
+            __m256 x0 = _mm256_loadu_ps(x + c), x1 = _mm256_loadu_ps(x + c + 8);
+            __m256 x2 = _mm256_loadu_ps(x + c + 16), x3 = _mm256_loadu_ps(x + c + 24);
+            #pragma GCC unroll 2
+            for (int k = 0; k < 2; k++) {
+                uint32_t i = base0 + (uint32_t)k * cols + c;
+                __m128i nb = _mm_loadu_si128((const __m128i *)(nib + (i >> 1)));
+                __m256i exp32 = _mm256_shuffle_epi8(lut, _mm256_set_m128i(_mm_and_si128(_mm_srli_epi16(nb, 4), m0f), _mm_and_si128(nb, m0f)));
+                __m256i sm32 = _mm256_loadu_si256((const __m256i *)(sm + i));
+                __m256i el = _mm256_cvtepu8_epi16(_mm256_castsi256_si128(exp32)), eh = _mm256_cvtepu8_epi16(_mm256_extracti128_si256(exp32, 1));
+                __m256i sl = _mm256_cvtepu8_epi16(_mm256_castsi256_si128(sm32)), sh = _mm256_cvtepu8_epi16(_mm256_extracti128_si256(sm32, 1));
+                __m256i wl = _mm256_or_si256(_mm256_slli_epi16(_mm256_and_si256(sl, m80), 8), _mm256_or_si256(_mm256_slli_epi16(el, 7), _mm256_and_si256(sl, m7f)));
+                __m256i wh = _mm256_or_si256(_mm256_slli_epi16(_mm256_and_si256(sh, m80), 8), _mm256_or_si256(_mm256_slli_epi16(eh, 7), _mm256_and_si256(sh, m7f)));
+                a0[k] = _mm256_fmadd_ps(_mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(_mm256_castsi256_si128(wl)), 16)), x0, a0[k]);
+                a1[k] = _mm256_fmadd_ps(_mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(_mm256_extracti128_si256(wl, 1)), 16)), x1, a1[k]);
+                a2[k] = _mm256_fmadd_ps(_mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(_mm256_castsi256_si128(wh)), 16)), x2, a2[k]);
+                a3[k] = _mm256_fmadd_ps(_mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(_mm256_extracti128_si256(wh, 1)), 16)), x3, a3[k]);
+            }
+        }
+        for (int k = 0; k < 2; k++) yr[r + k] = xeno_hsum256_ps(_mm256_add_ps(_mm256_add_ps(a0[k], a1[k]), _mm256_add_ps(a2[k], a3[k])));
+    }
+    if (rows & 1) xeno_v7_gemv_blk(in, x, cols, yr + rows - 1);
+    if (__builtin_expect(hdr->n_exc > 0, 0)) { const XenoV7Exc *exc = (const XenoV7Exc *)(in + hdr->exc_off); for (uint32_t k = 0; k < hdr->n_exc; k++) { uint16_t id = exc[k].idx, s = sm[id]; uint32_t r = id / cols, c = id % cols; uint16_t wd = (uint16_t)(((s & 0x80) << 8) | ((uint16_t)hdr->lut16[15] << 7) | (s & 0x7F)), wt = (uint16_t)(((s & 0x80) << 8) | ((uint16_t)exc[k].exp_val << 7) | (s & 0x7F)); yr[r] += (xeno_bf16_to_f32(wt) - xeno_bf16_to_f32(wd)) * x[c]; } }
+}
+
 static void raw_gemv_blk(const uint16_t *restrict w, const float *restrict x, uint32_t cols, float *restrict yr) {
     uint32_t rows = XENO_V7_BLK / cols;
     for (uint32_t r = 0; r < rows; r++) {
@@ -629,6 +665,7 @@ int main(int argc, char **argv) {
     for (uint32_t c = 0; c < cols; c++) x[c] = (float)((int)(c * 2654435761u % 1000) - 500) / 500.0f;
     float *yr = malloc((size_t)nb * rows * sizeof(float));
     float *yv = malloc((size_t)nb * rows * sizeof(float));
+    float *yv2 = malloc((size_t)nb * rows * sizeof(float));
     float *yn = malloc((size_t)nb * rows * sizeof(float));
     float *yt = malloc((size_t)nb * rows * sizeof(float));
     // 134 MB output buffer for the decode path; 64-byte aligned so vmovntdq is legal.
@@ -677,7 +714,7 @@ int main(int argc, char **argv) {
     float *yib = malloc((size_t)nb * rows * sizeof(float));
     double best_i8 = 1e9, best_i4 = 1e9, best_i2 = 1e9, best_ib = 1e9, best_i8r = 1e9, best_i8s = 1e9, best_i8rs = 1e9;
 
-    double best_r = 1e9, best_v = 1e9, best_n = 1e9, best_t = 1e9, best_s = 1e9;
+    double best_r = 1e9, best_v = 1e9, best_v2 = 1e9, best_n = 1e9, best_t = 1e9, best_s = 1e9;
     double best_dvc = 1e9, best_dvn = 1e9, best_dtc = 1e9, best_dtn = 1e9, best_b = 1e9, best_rt = 1e9;
     for (int it = 0; it < iters + 1; it++) {           // iteration 0 = warmup
         double t0 = xeno_now_sec();
@@ -687,6 +724,9 @@ int main(int argc, char **argv) {
         #pragma omp parallel for schedule(static)
         for (uint32_t b = 0; b < nb; b++) xeno_v7_gemv_blk(pay + off[b], x, cols, yv + (size_t)b * rows);
         double t2 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
+        for (uint32_t b = 0; b < nb; b++) v7_gemv_blk2(pay + off[b], x, cols, yv2 + (size_t)b * rows);
+        double t2b = xeno_now_sec();
         #pragma omp parallel for schedule(static)
         for (uint32_t b = 0; b < nb; b++) v7_gemv_noexc(pay + off[b], x, cols, yn + (size_t)b * rows);
         double t3 = xeno_now_sec();
@@ -744,7 +784,7 @@ int main(int argc, char **argv) {
         for (uint32_t b = 0; b < nb; b++) i8rs_gemv_blk(b, cols, yi8rs + (size_t)b * rows);
         double ti7 = xeno_now_sec();
         if (it) {
-            if (t1 - t0 < best_r) best_r = t1 - t0; if (t2 - t1 < best_v) best_v = t2 - t1; if (t3 - t2 < best_n) best_n = t3 - t2; if (t4 - t3 < best_t) best_t = t4 - t3; if (t5 - t4 < best_s) best_s = t5 - t4;
+            if (t1 - t0 < best_r) best_r = t1 - t0; if (t2 - t1 < best_v) best_v = t2 - t1; if (t2b - t2 < best_v2) best_v2 = t2b - t2; if (t3 - t2b < best_n) best_n = t3 - t2b; if (t4 - t3 < best_t) best_t = t4 - t3; if (t5 - t4 < best_s) best_s = t5 - t4;
             if (td1 - td0 < best_dvc) best_dvc = td1 - td0; if (td2 - td1 < best_dvn) best_dvn = td2 - td1;
             if (td3 - td2 < best_dtc) best_dtc = td3 - td2; if (td4 - td3 < best_dtn) best_dtn = td4 - td3;
             if (tb1 - tb0 < best_b) best_b = tb1 - tb0;
@@ -774,11 +814,13 @@ int main(int argc, char **argv) {
     for (uint32_t b = 0; b < nb; b++) t7_dec_nt(t7 + t7off[b], out + (size_t)b * XENO_V7_BLK);
     oktn = memcmp(out, raw, rn) == 0;
 
-    double maxe = 0, maxy = 0, maxet = 0;
+    double maxe = 0, maxy = 0, maxet = 0, maxe2 = 0;
     for (size_t i = 0; i < (size_t)nb * rows; i++) {
         double e = fabs((double)yr[i] - yv[i]);
         if (e > maxe) maxe = e;
         if (fabs((double)yr[i]) > maxy) maxy = fabs((double)yr[i]);
+        double e2 = fabs((double)yr[i] - yv2[i]);
+        if (e2 > maxe2) maxe2 = e2;
         double et = fabs((double)yr[i] - yt[i]);
         if (et > maxet) maxet = et;
     }
@@ -786,6 +828,7 @@ int main(int argc, char **argv) {
            nb, rows, cols, nb * (double)XENO_V7_BLK / 1e6, rn / 1e6, pn / 1e6);
     printf("raw  BF16   : %7.3f ms  %6.2f GB/s\n", best_r * 1e3, rn / 1e9 / best_r);
     printf("v7  GEMV    : %7.3f ms  %6.2f GB/s (on compressed bytes)\n", best_v * 1e3, pn / 1e9 / best_v);
+    printf("v7  2-row   : %7.3f ms  %6.2f GB/s  (x loads shared across 2 rows; max|dy|=%.3e)\n", best_v2 * 1e3, pn / 1e9 / best_v2, maxe2);
     printf("v7  no-exc   : %7.3f ms  (diagnostic, NOT exact: exception correction removed)\n", best_n * 1e3);
     printf("t7  GEMV    : %7.3f ms  %6.2f GB/s  ratio %5.2f%%  exc %.2f%% of weights\n",
            best_t * 1e3, t7pos / 1e9 / best_t, 100.0 * t7pos / rn, 100.0 * t7exc / (nb * (double)XENO_V7_BLK));

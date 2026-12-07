@@ -40,6 +40,17 @@ Removing the sparse-exception correction changes nothing (15.26 vs 15.08 ms):
 the v7 GEMV is **ALU-bound** on 2 cores, so it does not win here. The paper's
 1.05x cold-DRAM result is bandwidth-bound on 8 cores.
 
+**2-row register blocking on the lossless v7 GEMV is a loss.** The int8 kernel
+gained 0.68x -> 2.01x from 8-row blocking (one x load reused across 8 output
+rows), so the same trick was tried on v7. It does not transfer: a second row is
+~9% *slower* (14.0 ms vs 12.8 ms, 0.541x vs 0.591x at OMP_NUM_THREADS=4) while
+staying numerically identical (max|dy| = 5.96e-08, same as 1-row). Reason: the
+v7 decode is register-bound, not load-bound. Each row already holds 4 float FMA
+accumulators plus the LUT, sign/mask and nibble temporaries, so two rows exceed
+AVX2's 16 YMM registers and spill. int8's `maddubs` decode is cheap enough per
+row that 8 rows fit; v7's 16-bit->32-bit expansion is not. The lossless dense
+path stays at 0.59-0.71x on this hardware.
+
 Top7-3Bit (paper §4.2, implemented here from the paper's 4-instruction
 `vpshufb/vpmullw/vpsrlw/vpand` unpack, 32 weights/iteration, 4 accumulators,
 mandatory code-7 escape masking + CSR patch): ratio **72.79%** (2.65% escapes),

@@ -600,6 +600,14 @@ A small but real gain: splitting into three smaller alphabets reduces the
 normalization loss of L=1024, so the contextual model edges past the single
 256-symbol codec. All roundtrips OK.
 
+Confirmed on a second weight slice (offset 16M): raw 45.69%, contextual
+**45.45% (-0.25 pt)**, i.e. the same ~0.24 pt gain.
+
+The same conditioning on int4 is a **loss**: sign + magnitude|sign stores at
+45.92% of BF16 (slice 1) / 45.69% (slice 2) vs **25.00%** for the packed nibbles,
+because the split spends a full byte per weight before coding and the packed
+int4 plane is already incompressible. Int4 should stay packed.
+
 
 
 Interleaved A/B of full inference with XENO-roundtripped weights: median

@@ -346,6 +346,16 @@ ctypes; fp32 baseline, same process, `torch.set_num_threads(1)`):
 | our int8, C row loop | 0.84x | 1.70x | 0.733 | 5.83e-01 |
 | **our int8, 4-row blocked** | **1.02x / 0.32x** | 1.61x / 0.85x | 0.733 | 5.83e-01 |
 | our int8 8-bit x (sign trick, 4-row blocked) | 0.81x | 1.55x | **0.867** | 5.62e-01 |
+| our int8 8-bit x + residual weights (8r) | 0.17x | 0.98x | 0.800 | 5.46e-01 |
+
+The residual weight plane at model level is **not worth it**: max relative
+logit error moves only 5.62e-01 -> 5.46e-01, top-1 does not improve (0.867 ->
+0.800, within the 0.077 granularity of a 13-position metric), and the doubled
+work halves the speed (0.17x prefill, 0.98x generation). Medians of 3 runs were
+used, but the load still swings the timings, so only the quality numbers are
+firm. At the model level the residual buys almost nothing, unlike the kernel
+micro-benchmark where it cut the error 1.7x: the end-to-end error is dominated
+by accumulation across 24 layers, not by one layer's weight precision.
 
 Caveat: two runs of the 7-bit blocked variant gave 1.02x/1.61x and 0.32x/0.85x,
 so single-run timings swing 2-3x with machine load (the HF upload shares the

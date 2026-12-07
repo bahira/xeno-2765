@@ -145,3 +145,52 @@ void xeno_int8_linear_m8(const uint8_t *wq, const float *wsc, const float *x,
     }
     _mm_free(xq);
 }
+
+// --- 8-bit x + residual weight plane (two-level weights), 4-row blocked ---
+#define SIGN_ROW(wq_, b_, a_) do { \
+    __m256i w_ = _mm256_xor_si256(_mm256_loadu_si256((const __m256i *)((b_) + c)), flip); \
+    a_ = _mm256_add_epi32(a_, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_sign_epi8(w_, w_), _mm256_sign_epi8(xs, w_)), ones)); \
+} while (0)
+
+void xeno_int8_linear_m8r(const uint8_t *wq, const float *wsc, const uint8_t *wqr, const float *wrsc,
+                         const float *x, int M, int K, int rows, float *y) {
+    int8_t *xq = (int8_t *)_mm_malloc((size_t)K, 32);
+    const __m256i ones = _mm256_set1_epi16(1), flip = _mm256_set1_epi8((char)0x80);
+    for (int m = 0; m < M; m++) {
+        const float *xr = x + (size_t)m * K;
+        float mx = 0;
+        for (int c = 0; c < K; c++) { float a = xr[c] < 0 ? -xr[c] : xr[c]; if (a > mx) mx = a; }
+        float xsc = mx / 127.0f; if (xsc == 0) xsc = 1;
+        for (int c = 0; c < K; c++) {
+            int q = (int)(xr[c] / xsc + (xr[c] < 0 ? -0.5f : 0.5f));
+            if (q > 127) q = 127; if (q < -127) q = -127;
+            xq[c] = (int8_t)q;
+        }
+        float *ym = y + (size_t)m * rows;
+        int r = 0;
+        for (; r + 4 <= rows; r += 4) {
+            const uint8_t *b0 = wq + (size_t)r * K, *b1 = b0 + K, *b2 = b1 + K, *b3 = b2 + K;
+            const uint8_t *e0 = wqr + (size_t)r * K, *e1 = e0 + K, *e2 = e1 + K, *e3 = e2 + K;
+            __m256i a0 = _mm256_setzero_si256(), a1 = a0, a2 = a0, a3 = a0;
+            __m256i d0 = a0, d1 = a0, d2 = a0, d3 = a0;
+            for (int c = 0; c + 32 <= K; c += 32) {
+                __m256i xs = _mm256_loadu_si256((const __m256i *)(xq + c));
+                SIGN_ROW(wq, b0, a0); SIGN_ROW(wq, b1, a1); SIGN_ROW(wq, b2, a2); SIGN_ROW(wq, b3, a3);
+                SIGN_ROW(wqr, e0, d0); SIGN_ROW(wqr, e1, d1); SIGN_ROW(wqr, e2, d2); SIGN_ROW(wqr, e3, d3);
+            }
+            #define OUT(k) ym[r + k] = (float)(((double)hsum256_i32(a##k) * wsc[r + k] + (double)hsum256_i32(d##k) * wrsc[r + k]) * xsc)
+            OUT(0); OUT(1); OUT(2); OUT(3);
+            #undef OUT
+        }
+        for (; r < rows; r++) {
+            const uint8_t *bb = wq + (size_t)r * K, *ee = wqr + (size_t)r * K;
+            __m256i a = _mm256_setzero_si256(), d = a;
+            for (int c = 0; c + 32 <= K; c += 32) {
+                __m256i xs = _mm256_loadu_si256((const __m256i *)(xq + c));
+                SIGN_ROW(wq, bb, a); SIGN_ROW(wqr, ee, d);
+            }
+            ym[r] = (float)(((double)hsum256_i32(a) * wsc[r] + (double)hsum256_i32(d) * wrsc[r]) * xsc);
+        }
+    }
+    _mm_free(xq);
+}

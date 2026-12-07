@@ -18,7 +18,9 @@ PROMPT = "Explain in two sentences why lossless compression helps deploy large l
 XMAX = 64
 
 import os
+import statistics
 import sys
+import time
 lib = ctypes.CDLL(os.path.abspath("xeno_int8_gemv.dll"))
 lib.xeno_int8_linear.argtypes = [
     ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float),
@@ -29,7 +31,12 @@ lib.xeno_int8_linear_m.argtypes = [
     ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.c_int,
     ctypes.c_int, ctypes.POINTER(ctypes.c_float)]
 lib.xeno_int8_linear_m8.argtypes = lib.xeno_int8_linear_m.argtypes
-USE8 = len(sys.argv) > 1 and sys.argv[1] == "8"
+lib.xeno_int8_linear_m8r.argtypes = [
+    ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float),
+    ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float),
+    ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.c_int,
+    ctypes.c_int, ctypes.POINTER(ctypes.c_float)]
+MODE = sys.argv[1] if len(sys.argv) > 1 else "7"   # 7 | 8 | 8r
 
 u8p = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8))
 f32p = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
@@ -45,6 +52,13 @@ class Int8Linear(nn.Module):
         q = torch.round(w / sc).clamp(-127, 127)
         self.register_buffer("wq", (q.to(torch.int16) + 128).to(torch.uint8).contiguous())
         self.register_buffer("wsc", sc.squeeze(1).contiguous())
+        if MODE == "8r":
+            res = w - q * sc
+            rmx = res.abs().amax(1, keepdim=True)
+            rsc = (rmx / 127.0).clamp(min=1e-30)
+            rq = torch.round(res / rsc).clamp(-127, 127)
+            self.register_buffer("wqr", (rq.to(torch.int16) + 128).to(torch.uint8).contiguous())
+            self.register_buffer("wrsc", rsc.squeeze(1).contiguous())
         self.bias = lin.bias.detach() if lin.bias is not None else None
         self.rows, self.cols = w.shape
 
@@ -53,9 +67,16 @@ class Int8Linear(nn.Module):
         xf = x.reshape(-1, shp[-1]).float().contiguous().numpy()
         M = xf.shape[0]
         out = np.empty((M, self.rows), dtype=np.float32)
-        fn = lib.xeno_int8_linear_m8 if USE8 else lib.xeno_int8_linear_m
-        fn(u8p(self.wq.numpy()), f32p(self.wsc.numpy()), f32p(xf),
-           M, self.cols, self.rows, f32p(out))
+        if MODE == "8r":
+            lib.xeno_int8_linear_m8r(u8p(self.wq.numpy()), f32p(self.wsc.numpy()),
+                                     u8p(self.wqr.numpy()), f32p(self.wrsc.numpy()),
+                                     f32p(xf), M, self.cols, self.rows, f32p(out))
+        elif MODE == "8":
+            lib.xeno_int8_linear_m8(u8p(self.wq.numpy()), f32p(self.wsc.numpy()), f32p(xf),
+                                    M, self.cols, self.rows, f32p(out))
+        else:
+            lib.xeno_int8_linear_m(u8p(self.wq.numpy()), f32p(self.wsc.numpy()), f32p(xf),
+                                   M, self.cols, self.rows, f32p(out))
         y = torch.from_numpy(out).reshape(*shp[:-1], self.rows)
         if self.bias is not None:
             y = y + self.bias
@@ -75,17 +96,18 @@ model = AutoModelForCausalLM.from_pretrained(MID, torch_dtype=torch.float32, loc
 ids = tok(PROMPT, return_tensors="pt").input_ids
 
 
-def measure(m, n=32, reps=2):
-    best_pf, best_gen = 1e9, 1e9
+def measure(m, n=32, reps=3):
+    """Median over `reps` full measurements: the load swings single runs 2-3x."""
+    pfs, gs = [], []
+    outs = None
     with torch.no_grad():
-        m(ids)
+        m(ids)                                             # warmup
         for _ in range(reps):
-            t0 = __import__("time").perf_counter(); m(ids); best_pf = min(best_pf, __import__("time").perf_counter() - t0)
-        for _ in range(reps):
-            t0 = __import__("time").perf_counter()
-            out = m.generate(ids, max_new_tokens=n, do_sample=False)
-            best_gen = min(best_gen, __import__("time").perf_counter() - t0)
-    return best_pf, n / best_gen, out
+            t0 = time.perf_counter(); m(ids); pfs.append(time.perf_counter() - t0)
+            t0 = time.perf_counter()
+            outs = m.generate(ids, max_new_tokens=n, do_sample=False)
+            gs.append(n / (time.perf_counter() - t0))
+    return statistics.median(pfs), statistics.median(gs), outs
 
 
 with torch.no_grad():

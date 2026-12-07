@@ -343,14 +343,18 @@ ctypes; fp32 baseline, same process, `torch.set_num_threads(1)`):
 |---|---:|---:|---:|---:|
 | ONEDNN int8 | 0.32x | 0.54x | 0.40 | 6.20e-01 |
 | our int8, per-row ctypes | 0.26x | 1.54x | 0.733 | 5.83e-01 |
-| **our int8, C row loop** | **0.84x** | **1.70x** | 0.733 | 5.83e-01 |
+| our int8, C row loop | 0.84x | 1.70x | 0.733 | 5.83e-01 |
+| **our int8, 4-row blocked** | **1.02x** | 1.61x | 0.733 | 5.83e-01 |
+| our int8 8-bit x (sign trick) | 0.58x | **1.83x** | **0.867** | 5.62e-01 |
 
-Moving the row loop and x quantization into the exported kernel (one ctypes
-call per Linear instead of one per row) recovered prefill from 0.26x to 0.84x
-and kept generation above 1x (1.70x). Quality is identical, as the arithmetic
-is the same. Prefill stays under 1x because with 13 rows the fp32 FMA path is
-memory-bound and efficient, while the int8 path pays a per-row reduction and
-the torch<->numpy conversion. Generation is where the 2x kernel survives.
+Moving the row loop and x quantization into the exported kernel recovered
+prefill from 0.26x to 0.84x; register-blocking 4 output rows per x load lifts it
+to **1.02x** (first dense configuration at or above raw on both), with
+generation at 1.61x. The 8-bit sign-trick variant raises top-1 agreement from
+0.733 to **0.867** and generation to 1.83x, but its prefill is 0.58x because it
+is not register-blocked (two extra sign instructions per chunk), and its logit
+error barely moves (5.62e-01): the remaining error is weight quantization, not
+activation quantization.
 
 ### VNNI check
 

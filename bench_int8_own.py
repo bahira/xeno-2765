@@ -18,6 +18,7 @@ PROMPT = "Explain in two sentences why lossless compression helps deploy large l
 XMAX = 64
 
 import os
+import sys
 lib = ctypes.CDLL(os.path.abspath("xeno_int8_gemv.dll"))
 lib.xeno_int8_linear.argtypes = [
     ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float),
@@ -27,6 +28,8 @@ lib.xeno_int8_linear_m.argtypes = [
     ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_float),
     ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.c_int,
     ctypes.c_int, ctypes.POINTER(ctypes.c_float)]
+lib.xeno_int8_linear_m8.argtypes = lib.xeno_int8_linear_m.argtypes
+USE8 = len(sys.argv) > 1 and sys.argv[1] == "8"
 
 u8p = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8))
 f32p = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
@@ -50,8 +53,9 @@ class Int8Linear(nn.Module):
         xf = x.reshape(-1, shp[-1]).float().contiguous().numpy()
         M = xf.shape[0]
         out = np.empty((M, self.rows), dtype=np.float32)
-        lib.xeno_int8_linear_m(u8p(self.wq.numpy()), f32p(self.wsc.numpy()), f32p(xf),
-                               M, self.cols, self.rows, f32p(out))
+        fn = lib.xeno_int8_linear_m8 if USE8 else lib.xeno_int8_linear_m
+        fn(u8p(self.wq.numpy()), f32p(self.wsc.numpy()), f32p(xf),
+           M, self.cols, self.rows, f32p(out))
         y = torch.from_numpy(out).reshape(*shp[:-1], self.rows)
         if self.bias is not None:
             y = y + self.bias

@@ -274,9 +274,13 @@ fp32 x (speeds are load-noisy on the shared machine; error is not):
 | int2 | 0.250 | 6.25e-01 | 8.27e-02 |
 | binary | 0.125 | 1.31e+00 | 1.67e-01 |
 
-Error grows ~20x per halving of the weight bits while speed does not follow
-(int4 measured 0.83-1.34x, int2 1.15-1.68x, binary 2.09-2.85x in two loaded
-runs): int8 is the only useful point on this frontier.
+Error grows ~20x per halving of the weight bits: int8 is the only accurate point.
+After widening the int4/int2 unpack to 256-bit (64 and 128 weights per
+iteration instead of 16 and 32), the low-bit kernels became genuinely fast
+(int4 3.06-5.34x, int2 4.98-5.88x vs raw in two loaded runs, int2 at 23.3 GB/s
+because it reads 4x fewer bytes); the errors are unchanged, as the arithmetic
+is identical. So speed is no longer the limit for int4/int2: accuracy is
+(25% and 62% max relative error), which is the real frontier.
 
 ### End-to-end (Qwen2.5-0.5B-Instruct, fp32 vs dynamic int8, same process)
 

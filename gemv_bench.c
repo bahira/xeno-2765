@@ -374,11 +374,6 @@ static void i8_gemv_blk(uint32_t b, uint32_t cols, float *restrict yr) {
 // int4 u=q+8, int2 u=q+2, binary u=bit. Corrections: 8*sum(x), 2*sum(x), 2*sum(bit*x)-sum(x).
 static uint8_t *i4w, *i2w, *ibw; static float *i4ws, *i2ws, *ibws;
 
-static inline int32_t hsum128_i32(__m128i v) {
-    v = _mm_hadd_epi32(v, v); v = _mm_hadd_epi32(v, v);
-    return _mm_cvtsi128_si32(v);
-}
-
 static void lowbit_enc(const uint16_t *raw, uint32_t nb, uint32_t cols) {
     uint32_t rows = XENO_V7_BLK / cols;
     i4w = malloc((size_t)nb * XENO_V7_BLK / 2); i2w = malloc((size_t)nb * XENO_V7_BLK / 4);
@@ -413,20 +408,20 @@ static void lowbit_enc(const uint16_t *raw, uint32_t nb, uint32_t cols) {
 static void i4_gemv_blk(uint32_t b, uint32_t cols, float *restrict yr) {
     uint32_t rows = XENO_V7_BLK / cols;
     const uint8_t *w = i4w + (size_t)b * (XENO_V7_BLK / 2);
-    const __m128i m4 = _mm_set1_epi8(0x0F), ones = _mm_set1_epi16(1);
+    const __m256i m4 = _mm256_set1_epi8(0x0F), ones = _mm256_set1_epi16(1);
     for (uint32_t r = 0; r < rows; r++) {
         const uint8_t *base = w + (size_t)r * cols / 2;
-        __m128i acc = _mm_setzero_si128();
+        __m256i acc = _mm256_setzero_si256();
         uint32_t c = 0;
-        for (; c + 16 <= cols; c += 16) {
-            __m128i v = _mm_loadl_epi64((const __m128i *)(base + (c >> 1)));
-            __m128i lo = _mm_and_si128(v, m4), hi = _mm_and_si128(_mm_srli_epi16(v, 4), m4);
-            __m128i xl = _mm_loadu_si128((const __m128i *)(i8xe + (c >> 1)));
-            __m128i xh = _mm_loadu_si128((const __m128i *)(i8xo + (c >> 1)));
-            acc = _mm_add_epi32(acc, _mm_madd_epi16(_mm_maddubs_epi16(lo, xl), ones));
-            acc = _mm_add_epi32(acc, _mm_madd_epi16(_mm_maddubs_epi16(hi, xh), ones));
+        for (; c + 64 <= cols; c += 64) {   // 32 packed bytes = 64 weights per iteration
+            __m256i v = _mm256_loadu_si256((const __m256i *)(base + (c >> 1)));
+            __m256i lo = _mm256_and_si256(v, m4), hi = _mm256_and_si256(_mm256_srli_epi16(v, 4), m4);
+            __m256i xl = _mm256_loadu_si256((const __m256i *)(i8xe + (c >> 1)));
+            __m256i xh = _mm256_loadu_si256((const __m256i *)(i8xo + (c >> 1)));
+            acc = _mm256_add_epi32(acc, _mm256_madd_epi16(_mm256_maddubs_epi16(lo, xl), ones));
+            acc = _mm256_add_epi32(acc, _mm256_madd_epi16(_mm256_maddubs_epi16(hi, xh), ones));
         }
-        int32_t s = hsum128_i32(acc) - 8 * i8xsum;
+        int32_t s = (int32_t)hsum_i32(acc) - 8 * i8xsum;
         for (; c < cols; c++) {
             int u = (base[c >> 1] >> (4 * (c & 1))) & 0xF;
             s += (u - 8) * (int)i8x[c];
@@ -438,21 +433,21 @@ static void i4_gemv_blk(uint32_t b, uint32_t cols, float *restrict yr) {
 static void i2_gemv_blk(uint32_t b, uint32_t cols, float *restrict yr) {
     uint32_t rows = XENO_V7_BLK / cols;
     const uint8_t *w = i2w + (size_t)b * (XENO_V7_BLK / 4);
-    const __m128i m2 = _mm_set1_epi8(0x03), ones = _mm_set1_epi16(1);
+    const __m256i m2 = _mm256_set1_epi8(0x03), ones = _mm256_set1_epi16(1);
     for (uint32_t r = 0; r < rows; r++) {
         const uint8_t *base = w + (size_t)r * cols / 4;
-        __m128i acc = _mm_setzero_si128();
+        __m256i acc = _mm256_setzero_si256();
         uint32_t c = 0;
-        for (; c + 32 <= cols; c += 32) {
-            __m128i v = _mm_loadl_epi64((const __m128i *)(base + (c >> 2)));
+        for (; c + 128 <= cols; c += 128) {   // 32 packed bytes = 128 weights per iteration
+            __m256i v = _mm256_loadu_si256((const __m256i *)(base + (c >> 2)));
             #pragma GCC unroll 4
             for (int k = 0; k < 4; k++) {
-                __m128i q = _mm_and_si128(_mm_srli_epi16(v, 2 * k), m2);
-                __m128i xq = _mm_loadu_si128((const __m128i *)(i8xq[k] + (c >> 2)));
-                acc = _mm_add_epi32(acc, _mm_madd_epi16(_mm_maddubs_epi16(q, xq), ones));
+                __m256i q = _mm256_and_si256(_mm256_srli_epi16(v, 2 * k), m2);
+                __m256i xq = _mm256_loadu_si256((const __m256i *)(i8xq[k] + (c >> 2)));
+                acc = _mm256_add_epi32(acc, _mm256_madd_epi16(_mm256_maddubs_epi16(q, xq), ones));
             }
         }
-        int32_t s = hsum128_i32(acc) - 2 * i8xsum;
+        int32_t s = (int32_t)hsum_i32(acc) - 2 * i8xsum;
         for (; c < cols; c++) {
             int u = (base[c >> 2] >> (2 * (c & 3))) & 0x3;
             s += (u - 2) * (int)i8x[c];

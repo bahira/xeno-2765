@@ -154,6 +154,23 @@ static void t7_gemv_blk(const uint8_t *restrict in, const float *restrict x, uin
     }
 }
 
+// Pure streaming read of every weight byte, minimal ALU: the machine's read-bandwidth ceiling.
+static void stream_blk(const uint16_t *restrict w, uint32_t cols, float *restrict yr) {
+    uint32_t rows = XENO_V7_BLK / cols;
+    for (uint32_t r = 0; r < rows; r++) {
+        const uint16_t *base = w + (size_t)r * cols;
+        __m256i acc = _mm256_setzero_si256();
+        for (uint32_t c = 0; c < cols; c += 32) {
+            acc = _mm256_add_epi16(acc, _mm256_loadu_si256((const __m256i *)(base + c)));
+            acc = _mm256_add_epi16(acc, _mm256_loadu_si256((const __m256i *)(base + c + 16)));
+        }
+        __m128i s = _mm_add_epi16(_mm256_castsi256_si128(acc), _mm256_extracti128_si256(acc, 1));
+        s = _mm_add_epi16(s, _mm_srli_si128(s, 8)); s = _mm_add_epi16(s, _mm_srli_si128(s, 4));
+        s = _mm_add_epi16(s, _mm_srli_si128(s, 2));
+        yr[r] = (float)_mm_extract_epi16(s, 0);
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc < 6) { fprintf(stderr, "usage: %s raw.bin payload.bin offs.bin cols iters\n", argv[0]); return 1; }
     size_t rn, pn, on;
@@ -180,18 +197,25 @@ int main(int argc, char **argv) {
     for (uint32_t b = 0; b < nb; b++) { t7off[b] = t7pos; t7pos += t7_enc_blk(raw + (size_t)b * XENO_V7_BLK, t7 + t7pos); }
     for (uint32_t b = 0; b < nb; b++) t7exc += ((const XenoT7Hdr *)(t7 + t7off[b]))->n_exc;
 
-    double best_r = 1e9, best_v = 1e9, best_n = 1e9, best_t = 1e9;
+    double best_r = 1e9, best_v = 1e9, best_n = 1e9, best_t = 1e9, best_s = 1e9;
     for (int it = 0; it < iters + 1; it++) {           // iteration 0 = warmup
         double t0 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
         for (uint32_t b = 0; b < nb; b++) raw_gemv_blk(raw + (size_t)b * XENO_V7_BLK, x, cols, yr + (size_t)b * rows);
         double t1 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
         for (uint32_t b = 0; b < nb; b++) xeno_v7_gemv_blk(pay + off[b], x, cols, yv + (size_t)b * rows);
         double t2 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
         for (uint32_t b = 0; b < nb; b++) v7_gemv_noexc(pay + off[b], x, cols, yn + (size_t)b * rows);
         double t3 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
         for (uint32_t b = 0; b < nb; b++) t7_gemv_blk(t7 + t7off[b], x, cols, yt + (size_t)b * rows);
         double t4 = xeno_now_sec();
-        if (it) { if (t1 - t0 < best_r) best_r = t1 - t0; if (t2 - t1 < best_v) best_v = t2 - t1; if (t3 - t2 < best_n) best_n = t3 - t2; if (t4 - t3 < best_t) best_t = t4 - t3; }
+        #pragma omp parallel for schedule(static)
+        for (uint32_t b = 0; b < nb; b++) stream_blk(raw + (size_t)b * XENO_V7_BLK, cols, yn + (size_t)b * rows);
+        double t5 = xeno_now_sec();
+        if (it) { if (t1 - t0 < best_r) best_r = t1 - t0; if (t2 - t1 < best_v) best_v = t2 - t1; if (t3 - t2 < best_n) best_n = t3 - t2; if (t4 - t3 < best_t) best_t = t4 - t3; if (t5 - t4 < best_s) best_s = t5 - t4; }
     }
 
     double maxe = 0, maxy = 0, maxet = 0;
@@ -210,6 +234,7 @@ int main(int argc, char **argv) {
     printf("t7  GEMV    : %7.3f ms  %6.2f GB/s  ratio %5.2f%%  exc %.2f%% of weights\n",
            best_t * 1e3, t7pos / 1e9 / best_t, 100.0 * t7pos / rn, 100.0 * t7exc / (nb * (double)XENO_V7_BLK));
     printf("speedup v7  : %7.3fx   speedup t7 : %7.3fx\n", best_r / best_v, best_r / best_t);
+    printf("stream read : %7.3f ms  %6.2f GB/s  (pure read ceiling, same threads)\n", best_s * 1e3, rn / 1e9 / best_s);
     printf("exactness   : v7 max|dy|=%.3e  t7 max|dy|=%.3e  (same BF16 weights, FMA order)\n", maxe, maxet);
     return 0;
 }

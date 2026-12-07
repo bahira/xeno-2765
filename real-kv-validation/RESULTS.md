@@ -49,6 +49,23 @@ than v7 because the 3-bit exponent unpack costs more ALU than the nibble path
 Cheaper unpack does not flip compressed-domain GEMV past 1x on this ALU-bound
 machine; the paper's own ceiling is 1.33x memory-bound minus unpack latency.
 
+### Bandwidth-bound test: OpenMP across cores + measured pure-read ceiling
+
+`gemv_bench.exe gemv-work\raw.bin gemv-work\payload.bin gemv-work\offs.bin 512 10`
+with `OMP_NUM_THREADS=1|2|4`. The last column is a pure streaming read of the
+same 134 MB (minimal ALU), i.e. this machine's read-bandwidth ceiling.
+
+| threads | raw BF16 | v7 GEMV | Top7 GEMV | pure read ceiling | v7 / raw |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 11.74 GB/s | 5.81 GB/s | 3.13 GB/s | 15.57 GB/s | 0.66x |
+| 2 | 11.92 GB/s | 5.96 GB/s | 3.25 GB/s | 18.74 GB/s | 0.67x |
+| 4 | **19.29 GB/s** | 10.30 GB/s | 4.88 GB/s | **21.27 GB/s** | **0.71x** |
+
+At 4 threads raw BF16 reaches 91% of the pure-read ceiling, so the workload is
+genuinely DRAM-bandwidth-bound there. Even in that regime v7 stays at 0.71x and
+Top7 at 0.35x: the unpack ALU, not memory traffic, is the binding constraint.
+The paper's 1.05-1.33x ceiling does not appear on this 2-core (4 SMT) machine.
+
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 

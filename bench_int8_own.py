@@ -20,7 +20,15 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 torch.set_num_threads(1)
 MID = "Qwen/Qwen2.5-0.5B-Instruct"
-PROMPT = "Explain in two sentences why lossless compression helps deploy large language models."
+PROMPT = (
+    "Explain in two sentences why lossless compression helps deploy large language models. "
+    "Then describe, in a short paragraph, how a block codec splits a 16-bit float into an "
+    "exponent code and a sign-mantissa plane, why the exponent plane carries most of the "
+    "redundancy, and how a table-driven asymmetric numeral system turns symbol frequencies "
+    "into bits without arithmetic coding. Finish with one sentence on the difference between "
+    "a lossless codec and 8-bit weight quantization, mentioning bandwidth, memory footprint, "
+    "and numerical error."
+)
 MODE = "7"
 
 lib = ctypes.CDLL(os.path.abspath("xeno_int8_gemv.dll"))

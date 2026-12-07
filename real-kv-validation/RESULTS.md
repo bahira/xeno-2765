@@ -374,6 +374,17 @@ variants: **7b 2.01x prefill / 2.50x generation** (top-1 0.733) and **8b 1.02x /
 identical quality (same arithmetic) and is the best quality/speed combination
 so far. The residual plane is not worth it (0.82x generation, no top-1 gain).
 All of it is lossy, so none of it is an x200 result.
+
+Re-run with 7b and 8b in one window and a longer prompt (~300 positions, so the
+top-1 estimate is no longer 13-sample noise):
+
+| mode | prefill | generation | top-1 agree | max rel logit error |
+|---|---:|---:|---:|---:|
+| 7b | 0.78x | 1.65x | 0.816 | 5.83e-01 |
+| 8b | 0.75x | 1.10x | **0.903** | 5.62e-01 |
+
+With the larger sample the quality ranking is clear: 8-bit x is better (0.903
+vs 0.816). Speeds are still load-noisy and are not a ranking.
 | **our int8, 4-row blocked** | **1.02x / 0.32x** | 1.61x / 0.85x | 0.733 | 5.83e-01 |
 | our int8 8-bit x (sign trick, 4-row blocked) | 0.81x | 1.55x | **0.867** | 5.62e-01 |
 | our int8 8-bit x + residual weights (8r) | 0.17x | 0.98x | 0.800 | 5.46e-01 |

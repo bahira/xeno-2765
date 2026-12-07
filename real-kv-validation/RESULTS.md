@@ -315,6 +315,36 @@ cost of removing it (full 8-bit x, same kernel):
 Full 8-bit x is ~6x worse in max error: the int16 pair saturates silently. On an
 AVX2-only CPU the 7-bit clamp is therefore not a choice but a requirement.
 
+## 10. Coprime-Cipher and ARC-2099 (paper components)
+
+`bench_coprime.c` and `bench_arc2099.c` include the shipped engines verbatim and
+run them on the real Qwen exponent plane.
+
+Coprime-Cipher (tANS spread delta as key, `tans_build_delta` with `delta_k`):
+
+| | value |
+|---|---|
+| cipher size | 21 618 279 B = **32.21%** of the plane |
+| correct key d=1397 | **memcmp OK (0)** |
+| wrong key d=1399 | byte match **20.71%**, H=2.65 b/B |
+
+The cipher is a permutation of the same symbol multiset, so the ratio is exactly
+the baseline tANS ratio: it encrypts without costing compression. The wrong key
+collapses the output, matching the paper's 11.1-21.4% range (20.71% here).
+
+ARC-2099 Q16.16 logistic mixer (the shipped engine is a scorer, no coder, and its
+int32 result is meant for 4 KiB calls, so it is chunked and summed in int64):
+
+| stream | score / chance |
+|---|---:|
+| real exp plane | **0.4826** |
+| random bytes (sanity) | 1.0000 |
+
+It predicts the real weight bits ~2x better than chance (random data gives
+exactly 1.0000), so the mixer does extract structure from weight data, but no
+compression ratio can be claimed from a scorer without an outer coder.
+
+
 
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.

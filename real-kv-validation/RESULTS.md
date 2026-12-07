@@ -253,6 +253,42 @@ paths (v7, Top7, bucket, tANS) all stay below raw BF16 here, while every
 above-1x number requires either exact retrieval (209.5x), encode (340x), or
 lossy quantization (2.1-2.4x).
 
+### Low-bit frontier (same harness)
+
+Deterministic error vs the float64 reference on the original BF16 weights and
+fp32 x (speeds are load-noisy on the shared machine; error is not):
+
+| weights | B/weight | max rel error | mean abs error |
+|---|---:|---:|---:|
+| int8 | 1.000 | 1.31e-02 | 1.78e-03 |
+| int4 | 0.500 | 2.55e-01 | 2.36e-02 |
+| int2 | 0.250 | 6.25e-01 | 8.27e-02 |
+| binary | 0.125 | 1.31e+00 | 1.67e-01 |
+
+Error grows ~20x per halving of the weight bits while speed does not follow
+(int4 measured 0.83-1.34x, int2 1.15-1.68x, binary 2.09-2.85x in two loaded
+runs): int8 is the only useful point on this frontier.
+
+### End-to-end (Qwen2.5-0.5B-Instruct, fp32 vs dynamic int8, same process)
+
+`bench_int8_e2e.py`, `torch.ao.quantization.quantize_dynamic` on every Linear:
+
+| | prefill | generation |
+|---|---:|---:|
+| fp32 | baseline | baseline |
+| int8 | **0.32x** | **0.54x** |
+
+| quality | value |
+|---|---:|
+| max abs logit diff | 1.64e+01 |
+| relative | 6.20e-01 |
+| top-1 agreement | 0.40 |
+
+The 2x kernel gain does **not** survive at the model level on this 2-core CPU:
+the ONEDNN int8 dynamic path is slower than fp32 (quantization overhead per
+call dominates small matrices) and top-1 agreement drops to 0.40. The kernel
+micro-benchmark is real, but it does not translate into a faster model here.
+
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 

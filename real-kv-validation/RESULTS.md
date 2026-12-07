@@ -663,6 +663,32 @@ the lever to push retrieval past 8M; the RAM ceiling is set by the int8 index
 plus the FP32 K/V the brute-force baseline needs, and XENO only trims ~9% of the
 index slice. All roundtrips OK.
 
+### Manifold robustness, and a reproducibility caveat on the 1M number
+
+`test_xpv4_manifold.py` runs the same needle-retrieval query on a clustered
+manifold (4096 clusters, the paper's layout) and a uniform manifold (keys ~
+N(0,1), no cluster structure - the worst case for pruning). At 1M keys, with the
+HF upload dropped to Idle priority:
+
+| manifold | chunks opened | query | brute FP32 | speedup | argmax |
+|---|---:|---:|---:|---:|---|
+| clustered | 1 / 65,536 | 0.450 ms | 16.9 ms | 37.5x | exact |
+| uniform | 1 / 65,536 | 0.467 ms | 20.9 ms | 44.7x | exact |
+
+The robust result is qualitative: **both manifolds prune to a single chunk with
+exact argmax**, so XPv4's pruning is manifold-independent for needle retrieval -
+the cluster structure does not change how many chunks open. The speedup
+*difference* between the two is within brute-force timing noise (the `K @ Q`
+scan is the same operation for both).
+
+Caveat surfaced by this run: the absolute 1M speedup is **not stable across
+machine states**. The same clustered manifold measured 78.4x in an earlier
+session (query 0.348 ms, brute 27.3 ms) and 37.5x here (query 0.450 ms, brute
+16.9 ms) - a 2x swing, driven by brute-force BLAS timing and background load,
+not by the algorithm. The *trend* (brute O(N), query sublinear, speedup rising
+with N) and the chunk-opened ratio (0.0015%) are the reproducible facts; the
+single-point speedup depends on machine state and should be quoted as a range.
+
 ## Honest reading
 
 - A measured **>200x** exists for lossless *compression throughput* (340x vs lzma-9)

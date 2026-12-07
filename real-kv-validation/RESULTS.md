@@ -333,6 +333,23 @@ the ONEDNN int8 dynamic path is slower than fp32 (quantization overhead per
 call dominates small matrices) and top-1 agreement drops to 0.40. The kernel
 micro-benchmark is real, but it does not translate into a faster model here.
 
+### Our own int8 kernel wired into the forward
+
+`xeno_int8_gemv.c` (the measured kernel, exported) + `bench_int8_own.py`
+(every `nn.Linear` replaced by a per-row-scaled int8 module calling it via
+ctypes; fp32 baseline, same process, `torch.set_num_threads(1)`):
+
+| | prefill | generation | top-1 agree | max rel logit error |
+|---|---:|---:|---:|---:|
+| ONEDNN int8 | 0.32x | 0.54x | 0.40 | 6.20e-01 |
+| **our int8** | 0.26x | **1.54x** | **0.733** | 5.83e-01 |
+
+The kernel gain *does* survive for single-token generation (1.54x), the first
+end-to-end speedup above 1x here, and quality is much better than ONEDNN's
+(0.733 vs 0.40 top-1). Prefill is 0.26x because the 13-row batch pays the
+Python/ctypes call overhead per row per layer. It is still lossy (58% max
+relative logit error), so this is not a lossless result.
+
 ### VNNI check
 
 `gcc -march=native -dM -E` on the Intel i7-7660U (Kaby Lake): AVX2, FMA, BMI2,

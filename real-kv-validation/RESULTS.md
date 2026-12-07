@@ -165,6 +165,33 @@ raw BF16 here, because exact bucketing needs each element separated into its
 compaction the masks dominate. Its value is determinism and cancellation
 immunity, not throughput, and on this 2-core machine it cannot compete.
 
+## 7. v6 GPR-only tANS (paper §4.1)
+
+`bench_tans.c` reuses the shipped v6 engine verbatim from `usecases/xeno_wild/wild4.c`
+(TLOG=11, 5-lane interleaved, `_bzhi_u64`, Δ=1283), applied to the two BF16 planes
+of the real Qwen weights (exponent plane, sign+mantissa plane), 4 independent
+streams, shared model, roundtrip verified:
+
+| plane | size | ratio |
+|---|---:|---:|
+| exp | 67.1 MB -> 23.1 MB | **34.49%** |
+| s+m | 67.1 MB -> 67.5 MB | 100.58% |
+| **total** | 134.2 MB -> 90.6 MB | **67.53%** |
+
+| threads | encode | decode |
+|---:|---:|---:|
+| 1 | ~47 MB/s | ~265 MB/s |
+| 4 | ~85 MB/s | ~410 MB/s |
+
+- Best ratio of all codecs tested here: **67.53%** vs v7 75.1%, Top7 72.79%.
+- Decode is 10-20x slower than v7 (6.5-10.3 GB/s at 4 threads), as expected from a
+  purely scalar GPR decoder: one 8-byte load per 5 symbols, no SIMD.
+- The exponent plane is where the gain is (34.5%); the sign+mantissa plane is
+  incompressible (100.6%), matching the paper's entropy split.
+- The paper's 5.93-6.86 GiB/s decode is on 8 cores; here 4 threads give ~0.4 GB/s
+  on a machine shared with the HF upload job, so absolute MB/s are not comparable,
+  only the ratio is.
+
 Interleaved A/B of full inference with XENO-roundtripped weights: median
 per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 

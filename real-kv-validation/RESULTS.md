@@ -192,6 +192,19 @@ streams, shared model, roundtrip verified:
   on a machine shared with the HF upload job, so absolute MB/s are not comparable,
   only the ratio is.
 
+The core also ships a **10-bit** tANS (`xeno_tans10_comp/decomp`, L=1024, 4 KiB LUT,
+8-lane interleaved), measured on the same planes with `bench_tans10.c`:
+
+| | exp | s+m | total |
+|---|---:|---:|---:|
+| 10-bit tANS | 32.37% | 99.77% | **66.07%** |
+| 11-bit v6 (zero-aware) | 32.21% | 100.58% | 66.39% |
+
+The 10-bit variant is 0.32 point better in ratio with half the table (4 KiB, truly
+L1-resident), but decodes at 98-127 MB/s single-thread vs ~265 MB/s for the 5-lane
+11-bit decoder: the smaller LUT does not pay for the scalar 8-lane decoder. Both
+roundtrip OK.
+
 ## 8. Fractal-L1 4-table and bidirectional tANS (paper features #4 and #5)
 
 `bench_tans_fractal.c` / `bench_tans_bidir.c` include the shipped feature files

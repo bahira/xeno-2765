@@ -556,6 +556,23 @@ m4 is the best generic mode on weights (81.41%) but at 0.1 MB/s it is unusable,
 and still worse than v7 (75.1%). m1 is only safe for the small alphabets the
 dispatcher gates it to.
 
+## 14. XENO on the quantized planes themselves
+
+`bench_quant_compress.c`: build the int8 (per-row scale, +128) and int4 (packed)
+weight planes from real weights, then the shipped 10-bit tANS on them. The last
+column is the storage that matters: quantization ratio x codec ratio.
+
+| plane | bytes | codec ratio | of BF16 | enc / dec | roundtrip |
+|---|---:|---:|---:|---|---|
+| int8 | 16.78 MB | 91.83% | **45.92%** | 70.3 / 256.1 MB/s | OK |
+| int4 | 8.39 MB | 100.01% | **25.00%** | 57.8 / 194.1 MB/s | OK |
+
+The int8 plane still carries ~8% redundancy and stores at 45.92% of BF16; the
+packed int4 plane is already incompressible (100.01%, i.e. slightly larger), so
+its 25.00% is purely the quantization. For scale: the lossless v7 codec stores
+BF16 at 75.1% with zero error, so int8 + codec halves storage for 1.3% relative
+error, and int4 + codec quarters it for 25%.
+
 
 
 Interleaved A/B of full inference with XENO-roundtripped weights: median

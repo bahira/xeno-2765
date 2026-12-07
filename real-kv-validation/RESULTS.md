@@ -637,6 +637,32 @@ per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 The query cost grows far slower than N (1.7x when N grows 4x), so the
 speedup grows with N. 0.0015% chunks opened matches the paper's ratio exactly.
 
+### Is the retrieval index itself compressible with XENO?
+
+`bench_index_compress.c` builds the index with the shipped engine
+(`xp_v4_portable.c`, verbatim) on the same clustered manifold, then runs the
+shipped 10-bit tANS on each plane. The index is already int8-quantized, so the
+question is whether XENO can shrink it further to push retrieval past the 8M
+RAM ceiling.
+
+| plane | size (1M keys) | codec ratio |
+|---|---:|---:|
+| k_i8 (quantized keys) | 64 MB | 91.73% |
+| v_i8 (quantized values) | 64 MB | 91.72% |
+| k_l2 / v_l2 (chunk means) | 4 MB each | 95.53% |
+| C_L_q / C_U_q (chunk bounds) | 4 MB each | 80.20% |
+| pages (SuperPage structs) | 1.25 MB | 90.29% |
+| **index total** | **145.2 B/key** | **91.29% (132.6 B/key)** |
+
+The index is already compact: 145 B/key vs 512 B/key for raw FP32 K+V (3.5x
+smaller, purely from int8 quantization). XENO shaves only ~9% more, because the
+dominant k_i8/v_i8 planes sit at 91.7% - the same near-incompressible floor as
+the int8 weight planes (91.83%). For scale: an 8M-key index is 1.22 GB raw ->
+1.11 GB compressed; 16M is 2.44 GB -> 2.22 GB. So index compression is **not**
+the lever to push retrieval past 8M; the RAM ceiling is set by the int8 index
+plus the FP32 K/V the brute-force baseline needs, and XENO only trims ~9% of the
+index slice. All roundtrips OK.
+
 ## Honest reading
 
 - A measured **>200x** exists for lossless *compression throughput* (340x vs lzma-9)

@@ -289,6 +289,15 @@ Two-level int8 (coarse int8 + int8 residual plane, per-row scales):
 | int8 (7-bit x) | 1.0 | 2.07x | 1.31e-02 |
 | int8, full 8-bit x (sign trick) | 1.0 | 1.62x | 1.22e-02 |
 | int8 + residual | 2.0 | 1.16x | 7.70e-03 |
+| int8 + sparse residual | 2.0 | **0.72x** | 7.70e-03 |
+
+The sparse-residual variant skips 32-weight chunks whose residual is all zero
+(so its result is bit-identical to the dense two-level: 7.70e-03 confirmed).
+But **100.00% of chunks are non-zero** (2 097 152 / 2 097 152): the residual
+scale is the row max, so residuals fill the whole int8 range and no chunk is
+exactly zero. Sparsity therefore cannot recover the bandwidth; the id-list
+indirection just makes it slower (0.72x vs 1.47x). To get sparsity the residual
+would have to be coarser (e.g. 4-bit) or thresholded, which trades accuracy.
 
 Full 8-bit activations remove the saturation limit (`maddubs(|w|, x*sign(w))`,
 safe since |w| <= 127) but buy only **7% error for ~25% less speed**: weight

@@ -320,6 +320,7 @@ static uint8_t *i8w; static float *i8ws; static int8_t *i8x; static float i8xs; 
 static int8_t *i8xf; static float i8xfs; static int32_t i8xfsum;   // full 8-bit activations (sign-trick path)
 static int8_t *i8xe, *i8xo, *i8xq[4];
 static uint8_t *i8rw; static float *i8rws;   // int8 residual plane (two-level int8)
+static uint16_t *i8r_ids; static uint8_t *i8r_n; static int32_t *i8xcs;   // sparse residual: non-zero chunk ids
 static int i8_xmax = 64;   // activation magnitude bound; 64 => no maddubs saturation, 127 => full 8-bit
 
 static void i8_enc(const uint16_t *raw, uint32_t nb, uint32_t cols, const float *x) {
@@ -377,6 +378,24 @@ static void i8_enc(const uint16_t *raw, uint32_t nb, uint32_t cols, const float 
                 d[c] = (uint8_t)(rq + 128);
             }
         }
+
+    // sparse-residual index: per row, the 32-weight chunks whose residual is not all zero
+    uint32_t nch = cols / 32;
+    i8r_ids = malloc((size_t)nb * rows * nch * sizeof(uint16_t));
+    i8r_n = malloc((size_t)nb * rows);
+    for (uint32_t b = 0; b < nb; b++)
+        for (uint32_t r = 0; r < rows; r++) {
+            const uint8_t *d = i8rw + (size_t)b * XENO_V7_BLK + (size_t)r * cols;
+            uint8_t m = 0;
+            for (uint32_t k = 0; k < nch; k++) {
+                int nz = 0;
+                for (uint32_t j = 0; j < 32; j++) if (d[k * 32 + j] != 128) { nz = 1; break; }
+                if (nz) i8r_ids[((size_t)b * rows + r) * nch + m++] = (uint16_t)k;
+            }
+            i8r_n[(size_t)b * rows + r] = m;
+        }
+    i8xcs = malloc(nch * sizeof(int32_t));
+    for (uint32_t k = 0; k < nch; k++) { int32_t s = 0; for (uint32_t j = 0; j < 32; j++) s += i8x[k * 32 + j]; i8xcs[k] = s; }
 }
 
 static void i8_gemv_blk(uint32_t b, uint32_t cols, float *restrict yr) {
@@ -438,6 +457,32 @@ static void i8r_gemv_blk(uint32_t b, uint32_t cols, float *restrict yr) {
         int32_t sc_ = (int32_t)hsum_i32(ac) - 128 * i8xsum;
         int32_t sr_ = (int32_t)hsum_i32(ar) - 128 * i8xsum;
         for (; c < cols; c++) { sc_ += ((int)base[c] - 128) * (int)i8x[c]; sr_ += ((int)baser[c] - 128) * (int)i8x[c]; }
+        float sc = i8ws[(size_t)b * rows + r], rs = i8rws[(size_t)b * rows + r];
+        yr[r] = (float)((double)(sc_ * sc + sr_ * rs) * i8xs);
+    }
+}
+
+// --- sparse two-level int8: same result as dense two-level (skipped chunks are exactly 0) ---
+static void i8rs_gemv_blk(uint32_t b, uint32_t cols, float *restrict yr) {
+    uint32_t rows = XENO_V7_BLK / cols, nch = cols / 32;
+    const uint8_t *w = i8w + (size_t)b * XENO_V7_BLK, *wr = i8rw + (size_t)b * XENO_V7_BLK;
+    const __m256i ones = _mm256_set1_epi16(1);
+    for (uint32_t r = 0; r < rows; r++) {
+        const uint8_t *base = w + (size_t)r * cols, *baser = wr + (size_t)r * cols;
+        __m256i ac = _mm256_setzero_si256(), ar = _mm256_setzero_si256();
+        for (uint32_t c = 0; c < cols; c += 32) {
+            __m256i xs = _mm256_loadu_si256((const __m256i *)(i8x + c));
+            ac = _mm256_add_epi32(ac, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_loadu_si256((const __m256i *)(base + c)), xs), ones));
+        }
+        int32_t sc_ = (int32_t)hsum_i32(ac) - 128 * i8xsum;
+        int32_t sr_ = 0;
+        const uint16_t *ids = i8r_ids + ((size_t)b * rows + r) * nch;
+        for (uint8_t k = 0; k < i8r_n[(size_t)b * rows + r]; k++) {
+            uint32_t c = (uint32_t)ids[k] * 32;
+            __m256i xs = _mm256_loadu_si256((const __m256i *)(i8x + c));
+            __m256i a = _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_loadu_si256((const __m256i *)(baser + c)), xs), ones);
+            sr_ += (int32_t)hsum_i32(a) - 128 * i8xcs[ids[k]];
+        }
         float sc = i8ws[(size_t)b * rows + r], rs = i8rws[(size_t)b * rows + r];
         yr[r] = (float)((double)(sc_ * sc + sr_ * rs) * i8xs);
     }
@@ -625,11 +670,12 @@ int main(int argc, char **argv) {
     float *yi8 = malloc((size_t)nb * rows * sizeof(float));
     float *yi8r = malloc((size_t)nb * rows * sizeof(float));
     float *yi8s = malloc((size_t)nb * rows * sizeof(float));
+    float *yi8rs = malloc((size_t)nb * rows * sizeof(float));
     lowbit_enc(raw, nb, cols);
     float *yi4 = malloc((size_t)nb * rows * sizeof(float));
     float *yi2 = malloc((size_t)nb * rows * sizeof(float));
     float *yib = malloc((size_t)nb * rows * sizeof(float));
-    double best_i8 = 1e9, best_i4 = 1e9, best_i2 = 1e9, best_ib = 1e9, best_i8r = 1e9, best_i8s = 1e9;
+    double best_i8 = 1e9, best_i4 = 1e9, best_i2 = 1e9, best_ib = 1e9, best_i8r = 1e9, best_i8s = 1e9, best_i8rs = 1e9;
 
     double best_r = 1e9, best_v = 1e9, best_n = 1e9, best_t = 1e9, best_s = 1e9;
     double best_dvc = 1e9, best_dvn = 1e9, best_dtc = 1e9, best_dtn = 1e9, best_b = 1e9, best_rt = 1e9;
@@ -694,6 +740,9 @@ int main(int argc, char **argv) {
         #pragma omp parallel for schedule(static)
         for (uint32_t b = 0; b < nb; b++) i8s_gemv_blk(b, cols, yi8s + (size_t)b * rows);
         double ti6 = xeno_now_sec();
+        #pragma omp parallel for schedule(static)
+        for (uint32_t b = 0; b < nb; b++) i8rs_gemv_blk(b, cols, yi8rs + (size_t)b * rows);
+        double ti7 = xeno_now_sec();
         if (it) {
             if (t1 - t0 < best_r) best_r = t1 - t0; if (t2 - t1 < best_v) best_v = t2 - t1; if (t3 - t2 < best_n) best_n = t3 - t2; if (t4 - t3 < best_t) best_t = t4 - t3; if (t5 - t4 < best_s) best_s = t5 - t4;
             if (td1 - td0 < best_dvc) best_dvc = td1 - td0; if (td2 - td1 < best_dvn) best_dvn = td2 - td1;
@@ -706,6 +755,7 @@ int main(int argc, char **argv) {
             if (ti4 - ti3 < best_ib) best_ib = ti4 - ti3;
             if (ti5 - ti4 < best_i8r) best_i8r = ti5 - ti4;
             if (ti6 - ti5 < best_i8s) best_i8s = ti6 - ti5;
+            if (ti7 - ti6 < best_i8rs) best_i8rs = ti7 - ti6;
         }
     }
 
@@ -776,26 +826,29 @@ int main(int argc, char **argv) {
 
     // low-bit error vs a float64 reference on the ORIGINAL BF16 weights and fp32 x
     {
-        float *outs[6] = {yi8, yi8r, yi8s, yi4, yi2, yib};
-        const char *nm[6] = {"i8", "i8+", "i8s", "i4", "i2", "ib"};
-        const double bpp[6] = {1.0, 2.0, 1.0, 0.5, 0.25, 0.125};
-        const double ms[6] = {best_i8, best_i8r, best_i8s, best_i4, best_i2, best_ib};
-        double se[6] = {0}, me[6] = {0}, ym = 0;
+        float *outs[7] = {yi8, yi8r, yi8s, yi8rs, yi4, yi2, yib};
+        const char *nm[7] = {"i8", "i8+", "i8s", "i8sp", "i4", "i2", "ib"};
+        const double bpp[7] = {1.0, 2.0, 1.0, 2.0, 0.5, 0.25, 0.125};
+        const double ms[7] = {best_i8, best_i8r, best_i8s, best_i8rs, best_i4, best_i2, best_ib};
+        double se[7] = {0}, me[7] = {0}, ym = 0;
         for (uint32_t b = 0; b < nb; b++)
             for (uint32_t r = 0; r < rows; r++) {
                 const uint16_t *base = raw + (size_t)b * XENO_V7_BLK + (size_t)r * cols; double ref = 0;
                 for (uint32_t c = 0; c < cols; c++) ref += (double)xeno_bf16_to_f32(base[c]) * (double)x[c];
                 if (fabs(ref) > ym) ym = fabs(ref);
-                for (int k = 0; k < 6; k++) {
+                for (int k = 0; k < 7; k++) {
                     double e = fabs((double)outs[k][(size_t)b * rows + r] - ref);
                     se[k] += e; if (e > me[k]) me[k] = e;
                 }
             }
         double nrows = (double)nb * rows;
-        for (int k = 0; k < 6; k++)
+        for (int k = 0; k < 7; k++)
             printf("%s  GEMV    : %7.3f ms  %6.2f GB/s  speedup vs raw %6.3fx  (LOSSY, %.3f B/weight)\n",
                    nm[k], ms[k] * 1e3, nb * (double)XENO_V7_BLK / 1e9 / ms[k], best_r / ms[k], bpp[k]);
-        for (int k = 0; k < 6; k++)
+        uint64_t nz = 0, tot_ch = 0;
+        for (uint32_t b = 0; b < nb; b++) for (uint32_t r = 0; r < rows; r++) { nz += i8r_n[(size_t)b * rows + r]; tot_ch += cols / 32; }
+        printf("sparse residual   : %llu/%llu chunks non-zero (%.2f%%)\n", (unsigned long long)nz, (unsigned long long)tot_ch, 100.0 * nz / tot_ch);
+        for (int k = 0; k < 7; k++)
             printf("%s  error   : mean|dy|=%.3e  max|dy|=%.3e rel=%.3e\n", nm[k], se[k] / nrows, me[k], me[k] / (ym + 1e-30));
     }
     free(ref);

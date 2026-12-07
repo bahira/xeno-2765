@@ -344,6 +344,43 @@ It predicts the real weight bits ~2x better than chance (random data gives
 exactly 1.0000), so the mixer does extract structure from weight data, but no
 compression ratio can be claimed from a scorer without an outer coder.
 
+## 11. Piggyback telemetry, KV semantic eviction, lazy safetensors (#6-#8)
+
+**#6 Piggyback-Telemetry** (`bench_piggyback.c`, engine verbatim, real BF16
+weights as the float32 stream, 256 B payload in the mantissa LSB):
+
+| | value |
+|---|---|
+| Mode-5 ratio | 86.50% |
+| telemetry recovery | **100% EXACT** |
+| stream roundtrip | **OK (0)** |
+
+The LSB payload survives a full lossless roundtrip on real weights, which is the
+point of the feature. The ratio is far worse than the paper's 60.53% because the
+AR(2) predictor is tuned for a smooth sinusoid and does nothing on weights.
+
+**#7 KV-Semantic-Eviction**: the shipped demo reproduces exactly (FIFO 0/10 vs
+ExpNorm 10/10), but its anchors are built to have a high exponent, i.e. the
+policy wins by construction, as its own scope note says. Premise tested on the
+real KV keys instead (`test_kv_evict_real.py`, importance = top-10% by key norm,
+25% budget):
+
+| layer | Spearman(max_exp, norm) | FIFO recall | ExpNorm recall |
+|---|---:|---:|---:|
+| 0 | undefined (constant exponent) | 55/204 | 204/204 |
+| 12 | **+0.415** | 111/204 | 202/204 |
+| 23 | **+0.491** | 97/204 | 203/204 |
+
+Max exponent is a moderate proxy for key norm (rho ~0.4-0.5), and ExpNorm keeps
+~99% of the top-norm tokens vs ~50% for FIFO at the same budget. Two caveats the
+real data exposes: layer 0 has a constant exponent, where the policy degenerates
+and does **not** enforce its budget (it keeps every token), and key norm is not
+attention weight.
+
+**#8 Lazy-Safetensors**: not testable here. It needs `sys/mman.h`, `mmap` and
+`sigaction`; the MinGW build fails with `fatal error: sys/mman.h: No such file or
+directory`. POSIX-only, as its own header says.
+
 
 
 Interleaved A/B of full inference with XENO-roundtripped weights: median

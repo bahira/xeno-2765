@@ -645,6 +645,14 @@ per-pair ratio **1.006** (min 0.711, max 3.035) -> no speed change.
 The query cost grows far slower than N (1.7x when N grows 4x), so the
 speedup grows with N. 0.0015% chunks opened matches the paper's ratio exactly.
 
+Re-verification of the 8M headline (upload at Idle, same command): index build
+56.9 s, query 1.039 ms, brute FP32 121.5 ms -> **117.0x**, argmax 77 exact,
+1 / 524,288 chunks. The brute-force BLAS scan halved (246.5 -> 121.5 ms) while
+the query stayed near 1 ms, so - like the 1M point - the 8M speedup is
+machine-state-dependent: **117x-209x** measured, both above x100 but not both
+above x200. The reproducible facts are the sublinear query (1.7x for 4x N), the
+0.0015% chunks-opened ratio, and exact argmax; the multiplier is a band.
+
 ### Is the retrieval index itself compressible with XENO?
 
 `bench_index_compress.c` builds the index with the shipped engine
@@ -726,7 +734,8 @@ queries would open more pages per query and amortize somewhat less.
   straddle or sit just above x200 depending on machine state:
   - encode vs lzma-9: **~186x-340x** (ratios deterministic at 66.29% vs 70.34%;
     speeds swing with CPU/cache/load).
-  - exact retrieval: **209.5x at 8M keys** (still rising with N), but the same
+  - exact retrieval: **117x-209x at 8M keys** (still rising with N; the first
+    8M run was 209.5x, a re-run with the upload idle was 117.0x), and the same
     1M clustered manifold measured 78.4x in one session and 37.5x in another -
     the reproducible facts are the O(N) brute vs sublinear query trend and the
     0.0015% chunk-opened ratio, not a fixed multiplier.

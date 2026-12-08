@@ -787,6 +787,14 @@ clustered near-duplicate atoms, matching pursuit itself picks wrong atoms
 pays if chunks are much tighter than the atoms (small radius), which is a data
 property, not an algorithm property.
 
+### XPv4 on a real Qwen KV cache (roadmap #6/#43)
+
+`test_xpv4_real_kv.py 512`: 24,576 keys x 64 dims from 24 layers x 512 tokens of
+real K/V/Q (Qwen2.5-0.5B GQA), one real query. build 307 ms, query 0.527 ms,
+brute 0.528 ms -> **1.0x**, chunks 12/1536 (0.78%), argmax exact. Pruning and
+exactness hold on real KV; at 24k keys there is no speedup yet (query overhead
+dominates) - the x200 needs millions of keys.
+
 ## Honest reading
 
 - A measured **>200x** exists for lossless *compression throughput* and for exact

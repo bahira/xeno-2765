@@ -46,16 +46,17 @@ ids = tok(text, return_tensors="pt").input_ids[:, :n_tok]
 
 ks, vs, qs = [], [], []
 with torch.no_grad():
-    h = model.model.embed_tokens(ids)
-    for layer in model.model.layers:
+    out = model(ids, output_hidden_states=True)
+    hs = out.hidden_states                        # per-layer inputs, correct RoPE path
+    for i, layer in enumerate(model.model.layers):
         att = layer.self_attn
+        h = hs[i]
         k = att.k_proj(h)                        # [1, T, kv_heads*64]
         v = att.v_proj(h)
         q = att.q_proj(h)
         ks.append(k[0].reshape(-1, 64))          # flatten (token, kv_head) -> rows of 64
         vs.append(v[0].reshape(-1, 64))
         qs.append(q[0, -1].reshape(-1, 64))      # query = last token, all heads
-        h = layer(h)[0]
 K = torch.cat(ks).numpy().astype(np.float32)
 V = torch.cat(vs).numpy().astype(np.float32)
 Q = torch.cat(qs).numpy().astype(np.float32)[0]   # one real query vector, d=64

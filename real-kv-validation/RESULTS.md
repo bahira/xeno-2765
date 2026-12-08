@@ -795,6 +795,24 @@ brute 0.528 ms -> **1.0x**, chunks 12/1536 (0.78%), argmax exact. Pruning and
 exactness hold on real KV; at 24k keys there is no speedup yet (query overhead
 dominates) - the x200 needs millions of keys.
 
+### Privacy by rotation on the XPv4 index (roadmap jewel #3)
+
+`test_xpv4_rotation.py`: the server stores R*K and receives R*Q for a secret
+orthogonal R. At 1M keys:
+
+| | query | chunks | argmax |
+|---|---:|---:|---:|
+| plain | 0.945 ms | 1/65536 | 77 (exact) |
+| rotated | 18.176 ms | 1/65536 | 77 (exact) |
+
+The math is exact: argmax and chunk count are identical (inner products are
+preserved). But the query is **19.2x slower**: int8 quantization is not
+rotation-invariant, so the per-page bounds become looser and more pages pass
+the filter even though only one chunk is finally checked. Privacy by rotation
+is correct but not free - it degrades pruning efficiency in the quantized
+index. Leak note: R hides direction but not norm, and reusing one R across many
+queries leaks correlation between them.
+
 ## Honest reading
 
 - A measured **>200x** exists for lossless *compression throughput* and for exact

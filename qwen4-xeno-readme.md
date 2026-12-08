@@ -59,3 +59,7 @@ shards 1-32 finishes.
 ## Attribution
 
 Model weights and tokenizer: the Qwen team, Apache-2.0. See `LICENSE`.
+
+## Support
+
+If you find XENO useful, consider [buying me a coffee on Ko-fi](https://ko-fi.com/bahira).

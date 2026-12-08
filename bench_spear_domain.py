@@ -22,12 +22,18 @@ text = ("The quick brown fox jumps over the lazy dog in the KV cache of a langua
 ids = tok(text, return_tensors="pt").input_ids[:, :512]
 
 collected = []
-hooks = [m.register_forward_hook(lambda mod, i, o: collected.append(i[0].detach().flatten()))
-         for m in model.modules() if isinstance(m, nn.SiLU)]
+orig_silu = F.silu
+
+
+def record(x):
+    collected.append(x.detach().flatten())
+    return orig_silu(x)
+
+
+F.silu = record
 with torch.no_grad():
     model(ids)
-for h in hooks:
-    h.remove()
+F.silu = orig_silu
 real = torch.cat(collected).numpy()
 print(f"real SiLU inputs: {real.size} values, |x| p50 {np.median(np.abs(real)):.2f}, "
       f"p99 {np.percentile(np.abs(real), 99):.2f}, p99.9 {np.percentile(np.abs(real), 99.9):.2f}, "

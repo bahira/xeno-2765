@@ -127,7 +127,34 @@ that: same op count, far smaller error where the model actually operates.
 
 ## 7. Domain-restricted discovery (bench_spear_domain.py)
 
-PENDING - background run, numbers to be filled from its output.
+Real SiLU inputs in Qwen2.5-0.5B-Instruct (59.8M values, hook on `F.silu`): |x| median
+0.62, p99 2.96, p99.9 4.93, max 39.91 - mass near 0, long tail. Re-fitting the fast forms on
+smaller domains (RMSE / max error against the exact function):
+
+silu:
+
+| domain | 2-param RMSE / max | hinge max | pw-linear K=8 RMSE / max |
+|---|---:|---:|---:|
+| [-1, 1] | 7.04e-2 / 1.44e-1 | **3.58e-2** | **1.01e-3 / 2.61e-3** |
+| [-2, 2] | 6.91e-2 / 1.99e-1 | 9.41e-2 | 3.13e-3 / 1.05e-2 |
+| [-3, 3] | 6.38e-2 / 2.05e-1 | 1.51e-1 | 5.89e-3 / 2.38e-2 |
+| [-6, 6] (full) | 8.56e-2 / 1.59e-1 | 1.39e-1 | 1.84e-2 / 8.99e-2 |
+| real 99.9% [-4.84, 5.32] | 7.81e-2 / 1.81e-1 | 1.53e-1 | 1.40e-2 / 6.52e-2 |
+
+gelu:
+
+| domain | 2-param RMSE / max | hinge max | pw-linear K=8 RMSE / max |
+|---|---:|---:|---:|
+| [-1, 1] | 4.45e-2 / 1.14e-1 | 4.82e-2 | **1.43e-3 / 4.18e-3** |
+| [-6, 6] (full) | 5.46e-2 / 1.20e-1 | 1.16e-1 | 2.40e-2 / 1.20e-1 |
+
+Reading: domain restriction is a big lever for the **richer** forms - pw-linear K=8 on
+[-1, 1] is ~34x more accurate than on [-6, 6] (max 2.6e-3 vs 9.0e-2) for silu, and the
+hinge gains ~4x - while the plain 2-param form barely improves (a line cannot fit the
+curvature near 0 on any domain). Since the real distribution has a long tail (max 39.9),
+the domain must be picked by an acceptable tail error, not blindly: 99.92% of activations
+are inside [-4.84, 5.32], but most of the mass is inside [-1, 1], where the error is 34x
+smaller. The practical recipe is to fit on the high-density range and clip the tail.
 
 ## 8. Honest limits
 

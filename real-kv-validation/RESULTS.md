@@ -795,6 +795,13 @@ brute 0.528 ms -> **1.0x**, chunks 12/1536 (0.78%), argmax exact. Pruning and
 exactness hold on real KV; at 24k keys there is no speedup yet (query overhead
 dominates) - the x200 needs millions of keys.
 
+`test_xpv4_real_kv.py 4096`: 196,608 keys x 64 dims from 24 layers x 4096 tokens,
+one real query. build 10,444 ms, query 13.644 ms, brute 4.549 ms -> **0.3x**,
+chunks 12/12288 (0.10%), argmax exact. Pruning and exactness still hold (0.1% of
+chunks opened), but wall-clock is *slower* than brute force: at 196k keys the
+bounded page scan costs more than a BLAS matmul. The crossover to a speedup is
+above 196k - the x200 figures come only from the multi-million-key regime.
+
 ### Privacy by rotation on the XPv4 index (roadmap jewel #3)
 
 `test_xpv4_rotation.py`: the server stores R*K and receives R*Q for a secret

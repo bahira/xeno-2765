@@ -1,0 +1,38 @@
+{
+  "shard": "robustness-sample-17.safetensors",
+  "n_tensors": 2,
+  "sha256_exact": "2/2",
+  "raw_bytes": 536936448,
+  "stored_bytes": 356120107,
+  "aggregate_ratio_pct": 66.32,
+  "per_tensor_ratio_pct": {
+    "min": 66.32,
+    "median": 68.62,
+    "max": 70.92
+  },
+  "wall_s": 21.2,
+  "rows": [
+    {
+      "name": "model.language_model.layers.12.linear_attn.conv1d.weight",
+      "numel": 32768,
+      "raw_bytes": 65536,
+      "stored_bytes": 46481,
+      "ratio_pct": 70.92437744140625,
+      "sha256_match": true,
+      "orig_sha256": "6d936ebb3f820553d759fe3931bf410c9352af6b82352d9b3e7f68321a673044",
+      "compress_s": 0.003,
+      "decompress_s": 0.001
+    },
+    {
+      "name": "model.language_model.layers.11.mlp.experts.down_proj",
+      "numel": 268435456,
+      "raw_bytes": 536870912,
+      "stored_bytes": 356073626,
+      "ratio_pct": 66.3238812237978,
+      "sha256_match": true,
+      "orig_sha256": "3e0730cd8a15604c9eef23495721d474bd402dd2ff46c5d1c960759056751078",
+      "compress_s": 4.196,
+      "decompress_s": 5.096
+    }
+  ]
+}

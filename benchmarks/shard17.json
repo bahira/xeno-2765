@@ -1,0 +1,71 @@
+{
+  "shard": "robustness-sample-17.safetensors",
+  "n_tensors": 5,
+  "sha256_exact": "5/5",
+  "raw_bytes": 3221291008,
+  "stored_bytes": 2136142164,
+  "aggregate_ratio_pct": 66.31,
+  "per_tensor_ratio_pct": {
+    "min": 66.29,
+    "median": 66.32,
+    "max": 70.92
+  },
+  "wall_s": 312.0,
+  "rows": [
+    {
+      "name": "model.language_model.layers.12.linear_attn.conv1d.weight",
+      "numel": 32768,
+      "raw_bytes": 65536,
+      "stored_bytes": 46481,
+      "ratio_pct": 70.92437744140625,
+      "sha256_match": true,
+      "orig_sha256": "6d936ebb3f820553d759fe3931bf410c9352af6b82352d9b3e7f68321a673044",
+      "compress_s": 0.062,
+      "decompress_s": 0.006
+    },
+    {
+      "name": "model.language_model.layers.11.mlp.experts.down_proj",
+      "numel": 268435456,
+      "raw_bytes": 536870912,
+      "stored_bytes": 356073626,
+      "ratio_pct": 66.3238812237978,
+      "sha256_match": true,
+      "orig_sha256": "3e0730cd8a15604c9eef23495721d474bd402dd2ff46c5d1c960759056751078",
+      "compress_s": 5.039,
+      "decompress_s": 14.016
+    },
+    {
+      "name": "model.language_model.layers.12.mlp.experts.down_proj",
+      "numel": 268435456,
+      "raw_bytes": 536870912,
+      "stored_bytes": 356141099,
+      "ratio_pct": 66.3364490494132,
+      "sha256_match": true,
+      "orig_sha256": "1daf058dde6599012d674f2d00e323a60f3e5d919010ebaf9afac9bc887621a5",
+      "compress_s": 4.191,
+      "decompress_s": 6.9
+    },
+    {
+      "name": "model.language_model.layers.11.mlp.experts.gate_up_proj",
+      "numel": 536870912,
+      "raw_bytes": 1073741824,
+      "stored_bytes": 711827273,
+      "ratio_pct": 66.29408085718751,
+      "sha256_match": true,
+      "orig_sha256": "2f976b3a68f2cc11b8a4292849e6a27557c45c0cf89846133de36c9c9b34faa0",
+      "compress_s": 12.984,
+      "decompress_s": 16.245
+    },
+    {
+      "name": "model.language_model.layers.12.mlp.experts.gate_up_proj",
+      "numel": 536870912,
+      "raw_bytes": 1073741824,
+      "stored_bytes": 712053685,
+      "ratio_pct": 66.3151671178639,
+      "sha256_match": true,
+      "orig_sha256": "2db27986d246ddc89566fe03d0da7c603b68837c19324d0a85245b006c40607d",
+      "compress_s": 58.434,
+      "decompress_s": 12.82
+    }
+  ]
+}

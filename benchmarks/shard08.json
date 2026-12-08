@@ -1,0 +1,60 @@
+{
+  "shard": "model-00008-of-00033.safetensors",
+  "n_tensors": 4,
+  "sha256_exact": "4/4",
+  "raw_bytes": 1280028672,
+  "stored_bytes": 847140635,
+  "aggregate_ratio_pct": 66.18,
+  "per_tensor_ratio_pct": {
+    "min": 66.18,
+    "median": 66.18,
+    "max": 66.18
+  },
+  "wall_s": 33.0,
+  "rows": [
+    {
+      "name": "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.shard_84.weight",
+      "numel": 160003584,
+      "raw_bytes": 320007168,
+      "stored_bytes": 211788147,
+      "ratio_pct": 66.18231345367863,
+      "sha256_match": true,
+      "orig_sha256": "7e7d15c43de2c42af3ed7311d02aa0f9a33b462beea07e622cb746a3f90c8e82",
+      "compress_s": 1.785,
+      "decompress_s": 1.948
+    },
+    {
+      "name": "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.shard_85.weight",
+      "numel": 160003584,
+      "raw_bytes": 320007168,
+      "stored_bytes": 211782848,
+      "ratio_pct": 66.1806575532708,
+      "sha256_match": true,
+      "orig_sha256": "a31c30ecf06ff47111aca5ce67e87dc850b72d78cb9afb505896db8cb730aa78",
+      "compress_s": 1.826,
+      "decompress_s": 1.934
+    },
+    {
+      "name": "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.shard_86.weight",
+      "numel": 160003584,
+      "raw_bytes": 320007168,
+      "stored_bytes": 211787483,
+      "ratio_pct": 66.18210595832653,
+      "sha256_match": true,
+      "orig_sha256": "892abe208024a85800b43163ff30c9a468046bf9a66f44f8e9c77f0e3da79fde",
+      "compress_s": 2.16,
+      "decompress_s": 1.898
+    },
+    {
+      "name": "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.shard_87.weight",
+      "numel": 160003584,
+      "raw_bytes": 320007168,
+      "stored_bytes": 211782157,
+      "ratio_pct": 66.1804416206077,
+      "sha256_match": true,
+      "orig_sha256": "4d40ca673f8cbbf080e1ac50b1bc2fbbce7ea3898aadf794bd7f1f64adf417eb",
+      "compress_s": 1.81,
+      "decompress_s": 1.91
+    }
+  ]
+}

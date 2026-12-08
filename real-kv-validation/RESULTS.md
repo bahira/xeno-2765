@@ -727,6 +727,14 @@ headline single-query x200 (209.5x at 8M) is unaffected, and the 8M batch ratio
 is unmeasured (RAM ceiling). Also this used B identical queries; distinct
 queries would open more pages per query and amortize somewhat less.
 
+Re-run at 4M keys (`python test_xpv4_batch.py 22`) flips the picture: XPv4
+amortized only 1.75x / 1.37x / 1.95x (B=4/8/16) while brute amortized 2.37x /
+3.80x (B=8/16), so the batch **ratio** fell from 104x single to ~60x (B=8) and
+~53x (B=16). At larger N the brute scan is bandwidth-bound and batching hides
+the K load better, while XPv4's page walk is latency-bound and does not
+amortize further. So the batch gain is a small-N effect only; it does not
+raise the x200 at large N.
+
 ## Honest reading
 
 - A measured **>200x** exists for lossless *compression throughput* and for exact

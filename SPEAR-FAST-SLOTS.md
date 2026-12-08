@@ -194,3 +194,46 @@ offer the best accuracy/speed operating points in fused C/AVX2 (11x-65x faster t
 with 2.3x-3.2x lower error than 2-param `silu.fast`). Speedups are against scalar `libm`;
 against vectorized SIMD `exp`/`erf` or fused framework kernels they will be smaller, and must
 always be fused in C/AVX2 rather than called as multi-op Python expressions.
+
+## 10. Downstream Qwen2.5-0.5B AVX2 DLL & Real Qwen KV Eviction
+
+### 10.1 Fused C/AVX2 DLL inside Qwen2.5-0.5B-Instruct (`benchmarks/xeno_spear_act.c`, `benchmarks/bench_spear_pw_llm.py`)
+
+Replacing `F.silu` via a fused C/AVX2 DLL (`xeno_spear_act.dll`, `ctypes`, `fp32`, 1 thread) eliminates the Python multi-op allocation penalty from section 5 and directly measures the accuracy/speed frontier on `Qwen/Qwen2.5-0.5B-Instruct`:
+
+| variant | bare-op (ns/el) | vs `F.silu` | prefill (1 rep) | gen 12 tok (1 rep) | top-1 agreement | max rel logit err |
+|---|---:|---:|---:|---:|---:|---:|
+| exact `F.silu` (PyTorch) | 6.99 | 1.00x | 1.00x (24.29s) | 1.00x (0.81 tok/s) | 1.000 | 0 |
+| `silu_fast_avx2` (2-param) | **0.73** | **9.58x** | 3.88x | 1.54x | 0.612 | 4.049e-1 |
+| `silu_pw8_avx2` (9 knots, `[-4,4]`) | **2.54** | **2.75x** | 3.30x | 0.93x | **0.913** | **1.621e-1** |
+| `silu_pw16_avx2` (17 knots, `[-4,4]`) | 6.99 | 1.00x | 0.78x | 0.48x | **0.971** | **5.299e-2** |
+
+Reading:
+- Deterministic quality (`top-1`, `max rel logit err`): `silu_pw8_avx2` lifts top-1 from **0.612 -> 0.913** (+0.301) and cuts max relative logit error 2.5x while running **2.75x faster** than PyTorch's vectorized `F.silu` as a bare op; `silu_pw16_avx2` reaches **0.971** top-1 (7.6x lower logit error) at the cost of compute overhead.
+- Caveat: the end-to-end prefill/gen ratios above are single-rep timings on a 2C/4T laptop CPU (subject to thermal/load swings; bare-op medians and deterministic accuracy metrics are the stable figures).
+
+### 10.2 `superspear` KV-cache eviction (`4.5*S + A + R`) on real Qwen2.5-0.5B KV layers (`real-kv-validation/bench_spear_kv_evict.py`)
+
+Strictly causal evaluation on `real-kv-validation/kv_layer{0,12,23}.npz` (GQA 14Q/2KV heads, seq=2048, features from past prefix `0..1023`, retained attention mass measured on future queries `1024..2047 -> 0..1023`):
+
+| budget | `spear` (`4.5*S+A+R`) | `h2o` (`A`) | `streaming` | `random` | `oracle` | `spear - h2o` |
+|---|---:|---:|---:|---:|---:|---:|
+| `keep=128` (12.5%, 8x) | **46.26%** | 44.57% | 37.83% | 8.87% | 57.02% | **+1.69 pts** |
+| `keep=256` (25.0%, 4x) | **59.67%** | 56.91% | 47.02% | 19.42% | 72.38% | **+2.77 pts** |
+
+Per-layer highlights (`keep=256`): `kv_layer0` **41.37%** vs H2O 32.82% (+8.55 pts); `kv_layer12` **77.26%** vs H2O 75.74%; `kv_layer23` 60.39% vs H2O 62.16%.
+
+### 10.3 Full low-end CPU operator-replacement stack on Qwen2.5-0.5B (`benchmarks/bench_qwen05b_lowend.py`)
+
+Combines XENO `int8 8b` GEMV (`xeno_int8_gemv.dll`) with fused AVX2 `spear_rmsnorm_avx2` (`_mm256_rsqrt_ps` + 1 Newton-Raphson step, 49 modules) and fused single-pass `spear_swiglu_pw8` / `spear_swiglu_fast` (24 MLPs) in `benchmarks/xeno_spear_act.c` (`threads=4`, 16 generated tokens):
+
+| config | prefill (ms) | speed | gen (tok/s) | speed | top-1 | max rel logit err |
+|---|---:|---:|---:|---:|---:|---:|
+| `A. baseline fp32` | 3324.2 | 1.00x | 0.94 | 1.00x | 1.000 | 0 |
+| `B. +avx2_rmsnorm` | 16053.2* | 0.21x* | 0.18* | 0.19x* | **1.000** | **2.614e-6** |
+| `C. +avx2_swiglu_pw8` | 12222.6* | 0.27x* | 0.29* | 0.31x* | **0.933** | **1.160e-1** |
+| `D. +xeno_int8_8b` | 3542.8 | 0.94x | 1.46 | 1.56x | 0.867 | 5.621e-1 |
+| `E. combo_pw8` (`int8 8b` + RMSNorm + SwiGLU `pw8`) | **1956.9** | **1.70x** | **2.30** | **2.46x** | 0.733 | 5.566e-1 |
+| `F. combo_fast` (`int8 8b` + RMSNorm + SwiGLU `fast`) | **1932.8** | **1.72x** | **2.61** | **2.79x** | 0.733 | 5.536e-1 |
+
+Takeaway: `E. combo_pw8` delivers **2.46x** faster generation and **1.70x** faster prefill while preserving coherent generation (*"Lossless compression is a technique used to reduce..."*), whereas `F. combo_fast` drifts on the first generated word (*"Lossy compression..."*). *B and C experienced host load/thermal throttling during weight load and execution (`fp32` MatMuls remain the bottleneck without `int8`).

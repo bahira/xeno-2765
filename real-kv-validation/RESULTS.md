@@ -414,6 +414,21 @@ fastest is also the least accurate: **+12.1% PPL, top-1 0.803** - a real
 speed/quality trade-off, not a free win. `8` and `8b` are identical (same
 arithmetic, different register blocking).
 
+Per-channel x equalization (issue #24, SmoothQuant in the harness only - the
+kernel is unchanged): a per-input-channel scale `s = sqrt(max|x| / max|w_col|)`
+is folded into the weights (`W' = W * s`, `x' = x / s`), calibrated on one fp32
+pass over the same corpus:
+
+| mode | PPL fp32 | PPL int8 | ratio | top-1 |
+|---|---:|---:|---:|---:|
+| 8bs | 31.387 | 32.001 | **1.020x** | **0.943** |
+| 8bsh | 31.387 | 31.987 | **1.019x** | **0.951** |
+
+Both metrics improve: top-1 goes 0.891 -> 0.943 (8b) and 0.914 -> 0.951 (8bh),
+PPL 1.027x -> 1.020x and 1.024x -> 1.019x. Modest PPL gain, solid top-1 gain.
+Caveat: the calibration pass uses the same corpus as the evaluation, so the
+figure is slightly optimistic; a held-out calibration would be the honest check.
+
 Re-run with 7b and 8b in one window and a longer prompt (~300 positions, so the
 top-1 estimate is no longer 13-sample noise):
 

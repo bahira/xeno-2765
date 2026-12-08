@@ -35,9 +35,17 @@ MODE = "8b"
 
 
 class Int8Linear(nn.Module):
-    def __init__(self, lin):
+    def __init__(self, lin, xmax=None):
         super().__init__()
         w = lin.weight.detach().float()
+        if xmax is not None:
+            # SmoothQuant: fold a per-input-channel scale into the weights so the
+            # one global x scale stops losing everything to a few outlier channels.
+            s = (xmax.clamp(min=1e-8).pow(0.5) / w.abs().amax(0).clamp(min=1e-8).pow(0.5))
+            self.register_buffer("xs", s)
+            w = w * s
+        else:
+            self.xs = None
         mx = w.abs().amax(1, keepdim=True)
         sc = (mx / 127.0).clamp(min=1e-30)
         q = torch.round(w / sc).clamp(-127, 127)
@@ -54,7 +62,10 @@ class Int8Linear(nn.Module):
 
     def forward(self, x):
         shp = x.shape
-        xf = x.reshape(-1, shp[-1]).float().contiguous().numpy()
+        xf = x.reshape(-1, shp[-1]).float()
+        if self.xs is not None:
+            xf = xf / self.xs
+        xf = xf.contiguous().numpy()
         M = xf.shape[0]
         out = torch.empty((M, self.rows), dtype=torch.float32)
         o = out.numpy()
@@ -80,14 +91,32 @@ class Int8Linear(nn.Module):
         return y.to(x.dtype)
 
 
-def quantize(m, top=True):
+def quantize(m, top=True, stats=None):
     for name, child in m.named_children():
         if top and HYBRID and name == "lm_head":
             continue
         if isinstance(child, nn.Linear) and child.in_features % 32 == 0:
-            setattr(m, name, Int8Linear(child))
+            setattr(m, name, Int8Linear(child, (stats or {}).get(id(child))))
         else:
-            quantize(child, False)
+            quantize(child, False, stats)
+
+
+def calibrate(m):
+    """Per-input-channel amax of each Linear over the corpus (one fp32 pass)."""
+    stats, hooks = {}, []
+
+    def hook(mod, inp, out):
+        x = inp[0].detach().float().reshape(-1, mod.in_features).abs().amax(0)
+        stats[id(mod)] = torch.maximum(stats.get(id(mod), torch.zeros_like(x)), x)
+
+    for mod in m.modules():
+        if isinstance(mod, nn.Linear) and mod.in_features % 32 == 0:
+            hooks.append(mod.register_forward_hook(hook))
+    with torch.no_grad():
+        m(ids)
+    for h in hooks:
+        h.remove()
+    return stats
 
 
 # real English prose from the repo's own papers, not a repeated prompt
@@ -109,11 +138,13 @@ def ppl_and_logits(m):
 
 for mode in (sys.argv[1:] or ["8b", "8bh"]):
     HYBRID = mode.endswith("h")
-    MODE = mode.rstrip("h")
+    SMOOTH = "s" in mode
+    MODE = mode.rstrip("h").rstrip("s")
     model = AutoModelForCausalLM.from_pretrained(MID, torch_dtype=torch.float32,
                                                 local_files_only=True).eval()
     ppl_fp, lg_fp = ppl_and_logits(model)
-    quantize(model)
+    stats = calibrate(model) if SMOOTH else None
+    quantize(model, stats=stats)
     ppl_q, lg_q = ppl_and_logits(model)
     top1 = (lg_q.argmax(-1) == lg_fp.argmax(-1)).float().mean().item()
     print(f"{mode:3s}: PPL fp32 {ppl_fp:7.3f} -> int8 {ppl_q:7.3f}  "

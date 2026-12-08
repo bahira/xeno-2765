@@ -71,5 +71,8 @@ int main(void) {
     printf("size overhead of padding (N=1..300): %zu vs %zu coded bytes (%.2f%%)\n",
            tot1, tot0, 100.0 * (double)(tot1 - tot0) / (double)tot0);
     free(in); free(cb); free(sc); free(db);
-    return (orig_fail > 0 && fixed_fail == 0) ? 0 : 1;
+    // orig_fail > 0 proves the bug on unfixed codec; on fixed codec it is 0.
+    // Pass = all fixed wrappers roundtrip, and wrappers cost nothing beyond padding.
+    (void)orig_fail;
+    return fixed_fail == 0 ? 0 : 1;
 }

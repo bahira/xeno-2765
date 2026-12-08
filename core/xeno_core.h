@@ -209,6 +209,18 @@ static inline void xeno_norm_freqs(const uint32_t counts[256], uint16_t norm[256
 }
 
 static inline size_t xeno_tans10_comp(const uint8_t *in, size_t N, uint8_t *out, uint8_t *scratch) {
+    // The 8-lane codec processes N/8 groups: pad the tail (issue #31).
+    // Contract: decomp must be called with the SAME N; old N%8 streams that
+    // dropped the tail are not decodable by the fixed decomp.
+    if (N & 7) {
+        size_t Np = (N + 7) & ~(size_t)7;
+        uint8_t *p = (uint8_t *)malloc(Np);
+        if (!p) return 0;
+        memcpy(p, in, N); memset(p + N, in[N - 1], Np - N);
+        size_t r = xeno_tans10_comp(p, Np, out, scratch);
+        free(p);
+        return r;
+    }
     const uint32_t L=1024, SP=643;
     uint32_t cnt[256]={0}; for(size_t i=0;i<N;i++) cnt[in[i]]++;
     uint16_t norm[256]; xeno_norm_freqs(cnt,norm,L);
@@ -238,6 +250,16 @@ static inline size_t xeno_tans10_comp(const uint8_t *in, size_t N, uint8_t *out,
 }
 
 static inline void xeno_tans10_decomp(const uint8_t *in, size_t N, uint8_t *out) {
+    // Mirror of the tail padding in comp (issue #31): decode Np, keep N.
+    if (N & 7) {
+        size_t Np = (N + 7) & ~(size_t)7;
+        uint8_t *t = (uint8_t *)malloc(Np);
+        if (!t) return;
+        xeno_tans10_decomp(in, Np, t);
+        memcpy(out, t, N);
+        free(t);
+        return;
+    }
     if(in[0]==0xFF){ memset(out,in[1],N); return; }
     const uint32_t L=1024, SP=643;
     uint16_t norm[256]={0}, ns=(uint16_t)in[1]+1; size_t pos=2;

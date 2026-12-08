@@ -164,3 +164,33 @@ smaller. The practical recipe is to fit on the high-density range and clip the t
   where the activations actually land in the network distribution.
 - The pw-linear K=16 form has 32 ops: on a bandwidth-bound CPU the speed gain may vanish;
   precision and speed must be measured together, not assumed.
+
+## 9. Full AVX2+FMA fast-slot suite & pw-linear K=8 (`benchmarks/bench_superspear_fast_avx2.c`)
+
+All 8 LLM-relevant `.fast` slots from `superspear/packages/spear-kernels/index.cjs` plus a
+branchless 9-knot `silu.pw8` (hat basis on `[-4, 4]` with linear tail `x > 4`) compiled as
+fused C AVX2+FMA kernels (`gcc -O3 -mavx2 -mfma -Wall -Wextra`), benchmarked against scalar
+`libm` (`expf`/`erff`/`tanhf`/`logf`) on `N = 4,194,304` floats (16 MiB, `> L3`) drawn from
+`N(0, 1.5)` (best of 5 reps, same 2C/4T i7-7660U rig):
+
+| kernel | exact (ns/el) | fast AVX2 (ns/el) | speedup | RMSE | max abs err |
+|---|---:|---:|---:|---:|---:|
+| `silu.fast` | 52.12 | **0.84** | **61.94x** | 9.451e-2 | 1.585e-1 |
+| `silu.pw8` (hat, branchless) | 67.05 | **5.94** | **11.29x** | **2.935e-2** | **6.917e-2** |
+| `gelu.fast` | 131.70 | **0.87** | **151.82x** | 7.363e-2 | 1.205e-1 |
+| `sigmoid.fast` (rational) | 58.68 | **0.90** | **65.50x** | **3.335e-2** | **5.137e-2** |
+| `softplus.fast` | 223.46 | **1.19** | **188.12x** | 1.986e-1 | 4.332e-1 |
+| `mish.fast` | 269.29 | **1.07** | **250.55x** | 8.946e-2 | 1.716e-1 |
+| `tanh_sat.fast` | 118.23 | **0.99** | **118.95x** | 8.909e-2 | 2.128e-1 |
+| `temp_softmax.fast` | 46.16 | **1.29** | **35.87x** | 4.363e-2 | 6.386e-2 |
+| `logsumexp2.fast` | 179.01 | **1.12** | **159.47x** | 2.023e-1 | 6.230e-1 |
+
+Cross-repo bridge checks run in the same session (`superspear` <-> `XENO-2765`):
+- `superspear/scripts/xpv4-index-demo.mjs`: 90 real SPEAR formulas (`SCORE_EXACT=true`, rank 1 at 5% noise); 65,536 clustered mutants -> **65.0x fewer dot products** (`1,008 / 65,536`, `63 / 4,096` chunks) at 5% and 10% noise, `SCORE_EXACT=true`.
+- `superspear/scripts/xeno-ledger.mjs`: 91/91 ledger JSON files bit-exact round-trip (`sha256` verified) with `XENO-2765/bin/xeno.exe`: `2,953,233 B -> 114,483 B` (**3.88%**) vs `deflate -9` `135,578 B` (4.59%) -> **1.18x smaller than deflate-9**.
+
+Takeaway: rational `.fast` forms (`sigmoid.fast`, `temp_softmax.fast`) and branchless `silu.pw8`
+offer the best accuracy/speed operating points in fused C/AVX2 (11x-65x faster than scalar `libm`
+with 2.3x-3.2x lower error than 2-param `silu.fast`). Speedups are against scalar `libm`;
+against vectorized SIMD `exp`/`erf` or fused framework kernels they will be smaller, and must
+always be fused in C/AVX2 rather than called as multi-op Python expressions.

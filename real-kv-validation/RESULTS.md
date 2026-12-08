@@ -21,6 +21,14 @@ Nothing is copied from a paper.
 - vs zstd-19: 340x faster encode, 8.5x faster decode, 10.5 points smaller.
 - The roundtrip is asserted bit-exact (`np.array_equal`) on the uint16 payload.
 
+Reproducibility caveat (re-run with the HF upload at Idle priority): the
+**compression ratios are deterministic** (XENO 66.29%, lzma-9 70.34%, identical),
+but the **encode speeds are machine-state-dependent**. That re-run measured XENO
+167.8 MB/s and lzma-9 0.9 MB/s -> a **186x** encode speedup, not 340x. So the
+encode-vs-lzma-9 multiplier lives in a ~186x-340x band and straddles x200; the
+honest claim is "~200x-class faster to encode than lzma-9 at a better ratio",
+not a single stable 340x. The decode side is likewise ~10-16x, not fixed.
+
 ## 2. Compressed-domain GEMV vs raw BF16 (inference)
 
 `gemv_bench.exe gemv-work\raw.bin gemv-work\payload.bin gemv-work\offs.bin 512 10`
@@ -691,7 +699,18 @@ single-point speedup depends on machine state and should be quoted as a range.
 
 ## Honest reading
 
-- A measured **>200x** exists for lossless *compression throughput* (340x vs lzma-9)
-  and for exact *retrieval* as N grows (**209.5x at 8M keys**, still rising with N).
+- A measured **>200x** exists for lossless *compression throughput* and for exact
+  *retrieval* as N grows, but both are **bands, not single points**, and both
+  straddle or sit just above x200 depending on machine state:
+  - encode vs lzma-9: **~186x-340x** (ratios deterministic at 66.29% vs 70.34%;
+    speeds swing with CPU/cache/load).
+  - exact retrieval: **209.5x at 8M keys** (still rising with N), but the same
+    1M clustered manifold measured 78.4x in one session and 37.5x in another -
+    the reproducible facts are the O(N) brute vs sublinear query trend and the
+    0.0015% chunk-opened ratio, not a fixed multiplier.
 - Lossless *inference* of a dense model is at best ~1.05-1.33x (bandwidth-bound);
-  there is no 200x there, and claiming one would be false.
+  there is no 200x there, and claiming one would be false. On this 2-core Kaby
+  Lake (no VNNI) every lossless dense path measured is at or below raw BF16
+  (v7 0.59-0.71x, 2-row blocking 0.54x, Top7 0.35-0.42x, bucket 0.04x); the
+  above-1x dense kernels are lossy (7b 2.01x/2.50x top-1 0.733, 8b 1.02x/2.10x
+  top-1 0.903).

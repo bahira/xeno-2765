@@ -403,10 +403,16 @@ int8 kernel wired in, same process:
 | mode | PPL fp32 | PPL int8 | ratio | top-1 |
 |---|---:|---:|---:|---:|
 | 8b | 31.387 | 32.231 | 1.027x | 0.891 |
+| 8bh | 31.387 | 32.141 | 1.024x | 0.914 |
+| 8 | 31.387 | 32.231 | 1.027x | 0.891 |
+| 7b | 31.387 | 35.189 | 1.121x | 0.803 |
 
-So the fastest dense int8 path costs **+2.7% perplexity** end to end - the
-quality number the papers only had as a top-1 logit agreement (0.867) until now.
-Other modes are being measured.
+So the fastest dense int8 path costs **+2.4 to +2.7% perplexity** end to end (8bh
+is the best: +2.4% PPL, top-1 0.914, keeping lm_head fp32) - the quality number
+the papers only had as a top-1 logit agreement until now. The 7-bit path that is
+fastest is also the least accurate: **+12.1% PPL, top-1 0.803** - a real
+speed/quality trade-off, not a free win. `8` and `8b` are identical (same
+arithmetic, different register blocking).
 
 Re-run with 7b and 8b in one window and a longer prompt (~300 positions, so the
 top-1 estimate is no longer 13-sample noise):

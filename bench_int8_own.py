@@ -6,6 +6,7 @@ window is shared and the comparison is fair; each measurement is the median of
 
 modes: 7 = 7-bit x, 4-row blocked      7b = 7-bit x, 8-row blocked
        8 = 8-bit x (sign trick), 4-row 8r = 8-bit x + residual weight plane
+Suffix h = keep lm_head in fp32 (hybrid): e.g. 8bh = 8b blocks, fp32 lm_head.
 """
 import ctypes
 import os
@@ -89,12 +90,14 @@ class Int8Linear(nn.Module):
         return y.to(x.dtype)
 
 
-def quantize(m):
+def quantize(m, top=True):
     for name, child in m.named_children():
+        if top and HYBRID and name == "lm_head":
+            continue
         if isinstance(child, nn.Linear) and child.in_features % 32 == 0:
             setattr(m, name, Int8Linear(child))
         else:
-            quantize(child)
+            quantize(child, False)
 
 
 tok = AutoTokenizer.from_pretrained(MID, local_files_only=True)
@@ -114,7 +117,8 @@ def measure(m, n=32, reps=3):
 
 
 for mode in (sys.argv[1:] or ["7", "7b", "8", "8r"]):
-    MODE = mode
+    HYBRID = mode.endswith("h")
+    MODE = mode.rstrip("h")
     model = AutoModelForCausalLM.from_pretrained(MID, torch_dtype=torch.float32, local_files_only=True).eval()
     with torch.no_grad():
         logits_f = model(ids).logits

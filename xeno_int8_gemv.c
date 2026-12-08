@@ -10,6 +10,17 @@ static inline int32_t hsum256_i32(__m256i v) {
     return _mm_cvtsi128_si32(s);
 }
 
+// Unsigned-w x signed-x dot accumulated in int32. VNNI does it in one
+// instruction; the AVX2 fallback (maddubs+madd) is bit-identical here because
+// 7-bit x keeps every maddubs pair below the int16 saturation bound. The VNNI
+// branch compiles only where the CPU/compiler has it; the fallback is what this
+// machine runs and tests.
+#if defined(__AVXVNNI__) || (defined(__AVX512VNNI__) && defined(__AVX512VL__))
+#define DOT_U8S8(acc, w, x) ((acc) = _mm256_dpbusd_epi32((acc), (w), (x)))
+#else
+#define DOT_U8S8(acc, w, x) ((acc) = _mm256_add_epi32((acc), _mm256_madd_epi16(_mm256_maddubs_epi16((w), (x)), ones)))
+#endif
+
 void xeno_int8_linear(const uint8_t *wq, const float *wsc, const int8_t *xq,
                       float xsc, int32_t xsum, int rows, int cols, float *y) {
     const __m256i ones = _mm256_set1_epi16(1);
@@ -20,7 +31,7 @@ void xeno_int8_linear(const uint8_t *wq, const float *wsc, const int8_t *xq,
         for (; c + 32 <= cols; c += 32) {
             __m256i w = _mm256_loadu_si256((const __m256i *)(base + c));
             __m256i x = _mm256_loadu_si256((const __m256i *)(xq + c));
-            acc = _mm256_add_epi32(acc, _mm256_madd_epi16(_mm256_maddubs_epi16(w, x), ones));
+            DOT_U8S8(acc, w, x);
         }
         int32_t s = hsum256_i32(acc) - 128 * xsum;
         for (; c < cols; c++) s += ((int)base[c] - 128) * xq[c];
@@ -90,7 +101,7 @@ static void gemv_blocked8(const uint8_t *wq, const float *wsc, const int8_t *xq,
         __m256i a0 = _mm256_setzero_si256(), a1 = a0, a2 = a0, a3 = a0, a4 = a0, a5 = a0, a6 = a0, a7 = a0;
         for (int c = 0; c + 32 <= cols; c += 32) {
             __m256i x = _mm256_loadu_si256((const __m256i *)(xq + c));
-            #define STEP(k) a##k = _mm256_add_epi32(a##k, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_loadu_si256((const __m256i *)(b + (size_t)(k) * cols + c)), x), ones))
+            #define STEP(k) DOT_U8S8(a##k, _mm256_loadu_si256((const __m256i *)(b + (size_t)(k) * cols + c)), x)
             STEP(0); STEP(1); STEP(2); STEP(3); STEP(4); STEP(5); STEP(6); STEP(7);
             #undef STEP
         }

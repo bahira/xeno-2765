@@ -109,7 +109,27 @@ So the lever is not swapping a torch formula - it is a **fused custom kernel** o
 is the same lesson as the int8 kernel: the win came from moving the loop into C, not from
 a better expression in Python.
 
-## 6. Honest limits
+## 6. Fused kernel: where the speed actually is (bench_silu_kernel.c)
+
+The in-model slowdown above is an allocation artifact, not the formula. Implemented as a
+fused AVX2 kernel in C (`fmsub(1.016356, max(x,0), 0.15849)` vs scalar `x/(1+expf(-x))`),
+on 16M samples from N(0, 1.5):
+
+| kernel | ns/element | speedup | max abs error |
+|---|---:|---:|---:|
+| exact (libm expf) | 22.53 | 1.00x | - |
+| fast slot (AVX2) | **0.89** | **25.2x** | 1.585e-1 |
+
+So once fused, the fast formula IS a huge win - 25x on the activation - and the honest
+question becomes only whether the 1.6e-1 max error is acceptable downstream (it was not
+for top-1: 0.612 in section 5). Domain-restricted re-fitting (section 7) attacks exactly
+that: same op count, far smaller error where the model actually operates.
+
+## 7. Domain-restricted discovery (bench_spear_domain.py)
+
+PENDING - background run, numbers to be filled from its output.
+
+## 8. Honest limits
 
 - Gains and ns/element are machine-specific (2-core Kaby Lake, no VNNI); the accuracy
   numbers are deterministic and portable.

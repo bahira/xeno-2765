@@ -92,7 +92,22 @@ notices.
 `F.silu` in Qwen2.5-0.5B-Instruct (the SwiGLU activation) replaced by the SPEAR fast slot,
 same process window, fp32 baseline:
 
-PENDING - measured in the background run, numbers to be filled from its output.
+| metric | exact silu | fast silu |
+|---|---:|---:|
+| bare-op cost | 8.05 ns/el | **3.31 ns/el (2.4x faster)** |
+| model prefill | 1.00x | 0.66x |
+| model generation | 1.00x | 0.74x |
+| top-1 agreement | - | 0.612 |
+| max relative logit error | - | 4.05e-1 |
+
+The honest answer to "faster formula even if not 100% accurate": at the bare-op level the
+fast slot IS 2.4x faster, but inside the model it is **slower** (0.66x/0.74x), because
+`F.silu` is one fused kernel while the fast formula is three separate torch ops with
+intermediate allocations. And the accuracy loss is not cosmetic: top-1 drops to 0.612.
+So the lever is not swapping a torch formula - it is a **fused custom kernel** of the fast
+(or pw-linear) form, where the op count would be paid in registers, not allocations. That
+is the same lesson as the int8 kernel: the win came from moving the loop into C, not from
+a better expression in Python.
 
 ## 6. Honest limits
 

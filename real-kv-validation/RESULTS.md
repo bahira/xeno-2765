@@ -404,6 +404,19 @@ top-1 estimate is no longer 13-sample noise):
 
 With the larger sample the quality ranking is clear: 8-bit x is better (0.903
 vs 0.816). Speeds are still load-noisy and are not a ranking.
+
+Hybrid precision (roadmap idea): keep `lm_head` in fp32 instead of quantizing it
+(`bench_int8_own.py 8b 8bh`, same window):
+
+| mode | prefill | generation | top-1 agree | max rel logit error |
+|---|---:|---:|---:|---:|
+| 8b (all int8) | 0.71x | 1.69x | 0.903 | 5.621e-01 |
+| 8bh (int8 blocks, fp32 lm_head) | 1.09x | 1.09x | **0.922** | 5.623e-01 |
+
+The fp32 lm_head buys +0.019 top-1 but loses the 1.69x generation gain (it is
+27% of the parameters, so leaving it dense is expensive per token). Quality vs
+speed, not a free lunch - and the logit error barely moves, so the residual
+error is in the blocks, not the head.
 | **our int8, 4-row blocked** | **1.02x / 0.32x** | 1.61x / 0.85x | 0.733 | 5.83e-01 |
 | our int8 8-bit x (sign trick, 4-row blocked) | 0.81x | 1.55x | **0.867** | 5.62e-01 |
 | our int8 8-bit x + residual weights (8r) | 0.17x | 0.98x | 0.800 | 5.46e-01 |
@@ -753,6 +766,26 @@ law only enters when it was already the argmax), and its rank after projection e
 joint-fit criterion is even worse. The failure is in the 64-probe measurement, not in the
 search criterion: the fix the README asks for is more measurements or a structural prior
 (a SPEAR-expressible family), not a better pursuit.
+
+### Hierarchical residual pursuit (roadmap jewel #1)
+
+`bench_hier_pursuit.c` (C/AVX2) and `bench_hier_pursuit.py`: 1M unit atoms in 64
+dims, chunks of 16 (XPv4 layout), 3-term signal, matching pursuit where each
+step opens only chunks whose dual bound (inner + norm*radius) beats the best
+exact score. Both dictionaries, 3 steps:
+
+| dictionary | pruned support == full OMP | truth recovered | chunks opened | pruned vs full time |
+|---|---|---:|---:|---|
+| random atoms | YES | YES | 65536, 65536, 55170 / 65536 | 343 vs 122 ms |
+| clustered (4096 centers, sigma 0.02) | YES | **NO** (both) | 65536, 65536, 54285 | 669 vs 174 ms |
+
+Two honest findings: the pruning is exact (same support as full OMP, always),
+but in D=64 the chunk radius is ~1.1, so the bound barely discriminates and
+almost every chunk opens - it is a cost, not a gain, at this scale. And with
+clustered near-duplicate atoms, matching pursuit itself picks wrong atoms
+(full OMP included): the support is exact, the discovery is not. The idea only
+pays if chunks are much tighter than the atoms (small radius), which is a data
+property, not an algorithm property.
 
 ## Honest reading
 

@@ -52,3 +52,6 @@ gamified-research-presentation-project*.zip
 benchmarks/*.exe
 benchmarks/*.o
 benchmarks/*.dll
+
+# vendored llama.cpp clone + build (recreate via docs/vendor-llama-cpp.md)
+vendor/llama.cpp/

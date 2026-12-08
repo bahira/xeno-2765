@@ -49,9 +49,12 @@ bit-exact.
 ## Measured on this machine
 
 Shard 33 (`model-00033-of-00033.safetensors`): 1 775 812 056 B -> 1.19 GB,
-**67.11 %**, 617 tensors, 0 mismatches. The raw-file codec (`xeno c`) only
-reaches 93.53 % on the same shard; the per-tensor BF16 path is what gets the
-savings. Full-model numbers are added as shards are published.
+**67.11 %**, 617 tensors, 0 mismatches. Measured shards land in a **66.2-67.1 %
+band** (shards 1-3 at 66.2 %, shard 33 at 67.11 %): read it as a band, not a
+point, since the ratio moves with each shard's tensor mix. The raw-file codec
+(`xeno c`) only reaches 93.53 % on the same shard; the per-tensor BF16 path is
+what gets the savings. The full-model figure is written when the upload of
+shards 1-32 finishes.
 
 ## Attribution
 

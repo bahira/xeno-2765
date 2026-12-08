@@ -34,7 +34,7 @@ void xeno_int8_linear(const uint8_t *wq, const float *wsc, const int8_t *xq,
             DOT_U8S8(acc, w, x);
         }
         int32_t s = hsum256_i32(acc) - 128 * xsum;
-        for (; c < cols; c++) s += ((int)base[c] - 128) * xq[c];
+        for (; c < cols; c++) s += (int)base[c] * xq[c];  // xsum already covers the tail
         y[r] = (float)((double)s * wsc[r] * xsc);
     }
 }

@@ -813,6 +813,30 @@ is correct but not free - it degrades pruning efficiency in the quantized
 index. Leak note: R hides direction but not norm, and reusing one R across many
 queries leaks correlation between them.
 
+## Two more measured this session
+
+**Conditional entropy of the int8 index planes (#27 first step).**
+`bench_index_compress.exe 20`:
+
+| plane | H0 | H1 | H2 | floor H0 / H1 / H2 |
+|---|---:|---:|---:|---:|
+| k_i8 | 7.277 | 7.273 | 7.042 | 90.96% / 90.91% / 88.03% |
+| v_i8 | 7.277 | 7.273 | 7.042 | 90.96% / 90.91% / 88.02% |
+
+Order-1 context is worthless (0.05 pt): the planes are near-uniform, which is
+why the per-symbol coder sits at 91.29%. Order-2 context does carry signal
+(H2 = 7.042 bits, floor ~88%), so a block-context coder is a real but modest
+lever (~3 pt below the 91.7% wall) - only worth it if decode cost stays low.
+
+**VNNI code path (#26).** `xeno_int8_gemv.c` now has a `DOT_U8S8` macro: VNNI
+`_mm256_dpbusd_epi32` when the compiler targets AVX-VNNI, else the AVX2
+`maddubs+madd` fallback (bit-identical for 7-bit x, no saturation). The VNNI
+branch compiles (`gcc -mavxvnni -c` clean) but cannot run here (no VNNI on the
+i7-7660U). The fallback is verified against a scalar reference
+(`test_int8_dot.c`: max |y - ref| = 1.0e-4, PASS). That test also exposed and
+fixed a latent tail bug: for `cols` not a multiple of 32 the tail was
+double-corrected by 128 (never hit in real models, all dims multiple of 32).
+
 ## Honest reading
 
 - A measured **>200x** exists for lossless *compression throughput* and for exact

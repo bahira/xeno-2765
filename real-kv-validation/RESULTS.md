@@ -697,6 +697,28 @@ not by the algorithm. The *trend* (brute O(N), query sublinear, speedup rising
 with N) and the chunk-opened ratio (0.0015%) are the reproducible facts; the
 single-point speedup depends on machine state and should be quoted as a range.
 
+### Batch query amortization (throughput, and a modest ratio gain)
+
+`test_xpv4_batch.py` queries the same needle B at once via `xpv4_query_batch`,
+which walks the page hierarchy once and checks all B queries per page. At 1M
+keys (upload at Idle), single XPv4 = 0.532 ms, single brute = 19.96 ms (single
+ratio 37.5x, matching the manifold test). Per-query cost under batching:
+
+| B | XPv4 per-query | XPv4 amort. | brute per-query | brute amort. | batch ratio |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 0.205 ms | 2.59x | - | - | - |
+| 8 | 0.148 ms | 3.59x | 9.96 ms | 2.01x | 67.3x |
+| 16 | 0.169 ms | 3.15x | 8.18 ms | 2.44x | 48.4x |
+
+So batching amortizes XPv4 ~2.6x-3.6x per-query - a genuine **throughput** win.
+It also raises the speedup **ratio**, because XPv4 amortizes more than the
+brute-force baseline (3.59x vs 2.01x at B=8): the batch ratio climbs from 37.5x
+to 67.3x (B=8) / 48.4x (B=16), a 1.3x-1.8x gain. But that is a constant-factor
+effect at 1M keys, not a change in the sublinear-vs-linear *scaling*; the
+headline single-query x200 (209.5x at 8M) is unaffected, and the 8M batch ratio
+is unmeasured (RAM ceiling). Also this used B identical queries; distinct
+queries would open more pages per query and amortize somewhat less.
+
 ## Honest reading
 
 - A measured **>200x** exists for lossless *compression throughput* and for exact

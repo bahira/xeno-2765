@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XENO - lossless compression for AI weights, 3D, telemetry, video</title>
+<style>
+  :root { --fg:#1b1b1f; --dim:#5c5c66; --line:#e3e3ea; --bg:#fbfbfd; --accent:#6d28d9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,'Segoe UI',Georgia,sans-serif; color:var(--fg); background:var(--bg); line-height:1.55; }
+  main { max-width: 880px; margin: 0 auto; padding: 48px 24px 80px; }
+  header h1 { font-size: 2.4rem; margin: 0 0 6px; }
+  header p.lead { font-size: 1.1rem; color: var(--dim); margin: 0 0 4px; }
+  .badges { margin: 14px 0 0; }
+  .badges span { display:inline-block; font-size:.78rem; padding: 2px 9px; margin: 0 6px 6px 0;
+                 border:1px solid var(--line); border-radius: 20px; color: var(--dim); background:#fff; }
+  h2 { font-size: 1.3rem; margin: 44px 0 14px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .card { background:#fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .card b { display:block; font-size: 1.15rem; margin-bottom: 2px; }
+  .card small { color: var(--dim); }
+  ul.links { list-style:none; padding:0; margin:0; }
+  ul.links li { padding: 9px 0; border-bottom: 1px solid var(--line); }
+  ul.links li:last-child { border-bottom: 0; }
+  ul.links a { font-weight: 600; color: var(--accent); text-decoration: none; }
+  ul.links a:hover { text-decoration: underline; }
+  ul.links span { color: var(--dim); margin-left: 10px; font-size: .92rem; }
+  a.pdf { font-size:.75rem; border:1px solid var(--line); border-radius:4px; padding:1px 6px; margin-left:8px; }
+  footer { margin-top: 64px; color: var(--dim); font-size: .85rem; border-top: 1px solid var(--line); padding-top: 16px; }
+  code { background:#f1f1f5; padding: 1px 5px; border-radius: 4px; font-size: .9em; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>&#9889; XENO</h1>
+  <p class="lead">Lossless compression that beats the lossy ones. Bit-exact everywhere. <code>memcmp == 0</code>. No asterisks.</p>
+  <p class="lead">BF16 weights @ 75% &middot; screen video @ 3.6% &middot; SIMD decode up to 113 GB/s</p>
+  <div class="badges">
+    <span>C99</span><span>AVX2</span><span>x86_64 asm</span><span>tANS</span><span>range coding</span>
+    <span>Windows</span><span>Linux</span>
+  </div>
+</header>
+
+<h2>What it is</h2>
+<p>Generic compressors see bytes. XENO sees the physics of the data: float exponent
+distributions, temporal autocorrelation, sensor dynamics, planar image structure. It routes
+each stream to the transform that matches its statistics, then vectorizes the decode path
+(<code>vpshufb</code>, fused loads, non-temporal stores, BMI2 bit extraction, hand-written
+assembly where gcc gave up 1.25&ndash;1.61&times;). Every result is verified bit-exact, not
+&ldquo;visually identical&rdquo;.</p>
+<div class="grid">
+  <div class="card"><b>75.11%</b><small>BF16 AI weights (v7), 60&ndash;113 GB/s decode</small></div>
+  <div class="card"><b>3.60%</b><small>screen capture video, 4.5&times; smaller than FFV1</small></div>
+  <div class="card"><b>3.71&times;</b><small>progressive inference, 4-bit tier, cos 0.9997 @ 8-bit</small></div>
+  <div class="card"><b>5.08&times;</b><small>16 model variants (SWARM), 0 ms hot-swap</small></div>
+</div>
+<p style="color:var(--dim);font-size:.9rem">Machine: i7-7660U, 2C/4T. Speedups need bandwidth and cores;
+on 2 cores the ratios and exactness hold, the speedups shrink. Both are published.</p>
+
+<h2>Papers</h2>
+<ul class="links">
+  <li><a href="papers/XPv4.md">XPv4 &mdash; Sub-Millisecond Exact 1M-Token Vector Retrieval</a><a class="pdf" href="papers/XPv4.pdf">PDF</a><span>dual AABB&nbsp;&cap;&nbsp;ball pruning, isometric L2 bounds, Dinkelbach lifting</span></li>
+  <li><a href="papers/XENOTRUEPAPER.md">XENO &mdash; the compression engine</a><a class="pdf" href="papers/XENOTRUEPAPER.pdf">PDF</a><span>exports, tANS, SIMD decode</span></li>
+  <li><a href="papers/XENO-MPPI.md">MPPI &mdash; multi-prompt progressive inference</a><a class="pdf" href="papers/XENO-MPPI.pdf">PDF</a></li>
+  <li><a href="papers/XENO-SCHR%C3%96DINGER-FLOW.md">Schr&ouml;dinger Flow</a><a class="pdf" href="papers/XENO-SCHR%C3%96DINGER-FLOW.pdf">PDF</a></li>
+</ul>
+
+<h2>Documentation</h2>
+<ul class="links">
+  <li><a href="docs/XENO_SYSTEM.md">System overview</a><span>how the engines and modules fit together</span></li>
+  <li><a href="docs/XENO_CERTIFIED.md">Certified results</a><span>what is verified, and how</span></li>
+  <li><a href="docs/XENO_WILD.md">Real-world notes</a></li>
+  <li><a href="docs/XENO_PAPERS_GAP_ANALYSIS.md">Papers gap analysis</a><span>status of every concept, what is missing</span></li>
+  <li><a href="real-kv-validation/RESULTS.md">Measured results log</a><span>entropy, retrieval on real KV, perplexity</span></li>
+</ul>
+
+<h2>Code and tracking</h2>
+<ul class="links">
+  <li><a href="https://github.com/bahira/xeno-2765">GitHub repository</a><span>source, tests, benchmarks</span></li>
+  <li><a href="https://github.com/bahira/xeno-2765/issues">Issues</a><span>open work and evidence per issue</span></li>
+  <li><a href="https://github.com/bahira/xeno-2765/milestones">Milestones</a><span>M1 retrieval &middot; M2 dense inference &middot; M3 compression frontier &middot; M4 integration</span></li>
+  <li><a href="README.md">README</a><span>the full numbers table and public-corpus shootout</span></li>
+</ul>
+
+<footer>XENO-2765 &middot; every number comes from a runnable script &middot; <code>memcmp == 0</code> or it is not claimed.</footer>
+</main>
+</body>
+</html>

@@ -16,6 +16,7 @@ local Markdown documentation.
 |------|---------|
 | `extract_kv.py` | Runs the model, saves post-RoPE `q,k` (`kv_layer<L>.npz`). |
 | `validate_real.py` | Exact top-k guarantee, dual vs box vs ball, TriStream T0, XENO-SORT. |
+| `check_ledger_claims.py` | XENO-PHOTON ledger: tail-bound arithmetic, multi-agent non-collapse under an injected needle, `beta_c(N)` crystallisation. |
 | `chunk_curve.py` | Chunk-size vs work tradeoff (work in dot-equivalents). |
 | `cluster_order.py` | Token order vs SimHash order vs k-means order. |
 | `d128_check.py` | Same bound at D=128 (two KV heads concatenated). |

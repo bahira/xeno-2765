@@ -113,3 +113,32 @@ for h in range(Hkv):
     print(f"   head {h} injected chunk slack over kth: box {np.mean(slack['box']):+.3f} "
           f"ball {np.mean(slack['ball']):+.3f}  (on {used} queries)")
     assert miss["dual"] == 0 and miss["box"] == 0 and miss["ball"] == 0, "upper bound missed top-k"
+
+# ------------------------------------------------- C. crystallisation beta_c(N)
+# The ledger calls beta_c(N) a law tied to the extreme-value scale sqrt(2 ln N).
+# On real scores, find the smallest temperature beta where the top-1 softmax
+# mass reaches 0.9, and see which scale its growth follows.
+print('C. softmax crystallisation on real scores (top-1 mass = 0.9)')
+qs_c = np.linspace(64, S - 1, min(NQ, 32)).astype(int)
+betas = np.arange(0.1, 20.0, 0.1)
+Ns = [128, 256, 512, 1024, 2048]
+for h in range(Hkv):
+    hq = h * GROUP
+    K = k[:, h, :]
+    row = []
+    for N in Ns:
+        bstars = []
+        for i in qs_c:
+            if i + 1 < N:
+                continue
+            Q = q[i, hq, :]
+            s = K[:N] @ Q
+            s = s - s.max()
+            for b in betas:
+                p = np.exp(b * s); p /= p.sum()
+                if p.max() >= 0.9:
+                    bstars.append(b); break
+        row.append(np.mean(bstars) if bstars else np.nan)
+    evt = np.sqrt(2 * np.log(Ns))
+    print(f'   head {h}: ' + '  '.join(f'N={N}: b*={b:.2f} (b*/sqrt2lnN={b/e:.2f})' for N, b, e in zip(Ns, row, evt)))
+

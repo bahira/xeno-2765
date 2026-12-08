@@ -1,17 +1,31 @@
-// unified4k_selfspec.c - EXTERNAL reference source, not built in this repo.
+// unified4k_selfspec.c - EXTERNAL reference source (issue #12: the Unified-4K
+// router is now a library entry point, unified4k_route(), wired into cli/xeno.c
+// as `xeno r`; compile the CLI with -DUNIFIED4K_LIB to drop this file's main()).
 // F. XENO-Unified-4K adaptive tile router (Top7-3bit / v7-4bit / v6-tANS)
 // G. XENO-Self-Speculative TriStream (draft T0 or T0+T1, verify with exact v7)
-// Original Linux source; see external/README.md. Not compiled or verified here.
+// Original Linux source; see external/README.md. Standalone build keeps main().
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-#include <omp.h>
 #include <immintrin.h>
+#include "unified4k_router.h"
+#ifdef _OPENMP
+#include <omp.h>
+#define u4k_wtime() omp_get_wtime()
+#else
+#include <time.h>
+static double u4k_wtime(void) { return (double)clock() / CLOCKS_PER_SEC; }
+#endif
 #if defined(_WIN32)
-#define aligned_alloc(a, s) malloc(s)
+#include <malloc.h>
+// _mm256_stream_si256 needs 32-byte alignment; plain malloc is not enough.
+#define aligned_alloc(a, s) _aligned_malloc((s), (a))
+#define aligned_free(p) _aligned_free(p)
+#else
+#define aligned_free(p) free(p)
 #endif
 
 static inline uint64_t xorshift64(uint64_t *s) {
@@ -150,11 +164,17 @@ typedef struct {
     TANSModel *v6_sm_model;
 } UnifiedTile;
 
-static void run_unified_4k_test(const uint16_t *W, size_t n_weights, const char *dist_name) {
+// Library entry point (issue #12): route a BF16 weight buffer through the
+// Unified-4K adaptive tile router. Each 4096-weight tile is encoded with the
+// cheapest of Top7-3bit / v7-4bit / v6-tANS, then decoded and verified
+// bit-exact. Returns 0 on success, -1 on invalid input or allocation failure.
+int unified4k_route(const uint16_t *W, size_t n_weights, Unified4kResult *out) {
+    if (n_weights % TILE_W) return -1;
     const size_t n_tiles = n_weights / TILE_W;
     const size_t raw_bytes = n_weights * 2;
     UnifiedTile *tiles = calloc(n_tiles, sizeof(UnifiedTile));
     uint16_t *W_rec = aligned_alloc(32, raw_bytes + 64);
+    if (!tiles || !W_rec) { free(tiles); if (W_rec) aligned_free(W_rec); return -1; }
 
     static const uint8_t shuf_a[32] = {
         0, 1, 0, 1, 0, 1, 1, 2, 1, 2, 1, 2, 2, 0x80, 2, 0x80,
@@ -169,7 +189,7 @@ static void run_unified_4k_test(const uint16_t *W, size_t n_weights, const char 
     memcpy(&v_shuf_b, shuf_b, 32);
     __m256i v_mul = _mm256_setr_epi16(128,16,2,64,8,1,32,4, 128,16,2,64,8,1,32,4);
 
-    double t_enc0 = omp_get_wtime();
+    double t_enc0 = u4k_wtime();
     size_t cnt_m[3] = {0, 0, 0};
     #pragma omp parallel
     {
@@ -285,7 +305,7 @@ static void run_unified_4k_test(const uint16_t *W, size_t n_weights, const char 
             }
         }
     }
-    double t_enc1 = omp_get_wtime();
+    double t_enc1 = u4k_wtime();
 
     size_t total_comp = 0;
     for (size_t t = 0; t < n_tiles; t++) {
@@ -295,7 +315,7 @@ static void run_unified_4k_test(const uint16_t *W, size_t n_weights, const char 
 
     double best_dec = 1e9;
     for (int rep = 0; rep < 5; rep++) {
-        double t0 = omp_get_wtime();
+        double t0 = u4k_wtime();
         #pragma omp parallel
         {
             uint8_t exp_dec[TILE_PAD], sm_dec[TILE_PAD];
@@ -372,23 +392,41 @@ static void run_unified_4k_test(const uint16_t *W, size_t n_weights, const char 
                 }
             }
         }
-        double t1 = omp_get_wtime();
+        double t1 = u4k_wtime();
         if (t1 - t0 < best_dec) best_dec = t1 - t0;
     }
 
-    int ok = (memcmp(W, W_rec, raw_bytes) == 0);
-    double gb = (double)raw_bytes / 1e9;
-    printf("[XENO-Unified-4K | %-18s] Ratio=%.2f%% | Tiles(Top7=%zu, v7=%zu, v6=%zu) | Enc=%.2f GB/s | Dec=%.2f GB/s | memcmp=%s\n",
-           dist_name, 100.0 * total_comp / raw_bytes, cnt_m[0], cnt_m[1], cnt_m[2],
-           gb / (t_enc1 - t_enc0), gb / best_dec, ok ? "OK (0)" : "FAIL");
+    out->raw_bytes = raw_bytes;
+    out->comp_bytes = total_comp;
+    out->tiles_top7 = cnt_m[0]; out->tiles_v7 = cnt_m[1]; out->tiles_v6 = cnt_m[2];
+    out->memcmp_ok = (memcmp(W, W_rec, raw_bytes) == 0);
+    out->enc_sec = t_enc1 - t_enc0;
+    out->dec_sec = best_dec;
 
     for (size_t t = 0; t < n_tiles; t++) {
-        free(tiles[t].payload);
+        // v6 payloads come from malloc, Top7/v7 payloads from aligned_alloc.
+        if (tiles[t].mode == MODE_V6_TANS) free(tiles[t].payload);
+        else aligned_free(tiles[t].payload);
         free(tiles[t].v6_exp_model);
         free(tiles[t].v6_sm_model);
     }
-    free(tiles); free(W_rec);
+    free(tiles); aligned_free(W_rec);
+    return 0;
 }
+
+#ifndef UNIFIED4K_LIB
+static void run_unified_4k_test(const uint16_t *W, size_t n_weights, const char *dist_name) {
+    Unified4kResult r;
+    if (unified4k_route(W, n_weights, &r) != 0) {
+        fprintf(stderr, "[XENO-Unified-4K] unified4k_route KO (%zu poids)\n", n_weights);
+        return;
+    }
+    double gb = (double)r.raw_bytes / 1e9;
+    printf("[XENO-Unified-4K | %-18s] Ratio=%.2f%% | Tiles(Top7=%zu, v7=%zu, v6=%zu) | Enc=%.2f GB/s | Dec=%.2f GB/s | memcmp=%s\n",
+           dist_name, 100.0 * r.comp_bytes / r.raw_bytes, r.tiles_top7, r.tiles_v7, r.tiles_v6,
+           r.enc_sec > 0 ? gb / r.enc_sec : 0.0, r.dec_sec > 0 ? gb / r.dec_sec : 0.0, r.memcmp_ok ? "OK (0)" : "FAIL");
+}
+#endif
 
 // =========================================================================
 // MOVEMENT #2: XENO-Self-Speculative TriStream (4-Layer SwiGLU D=2048 Transformer)
@@ -462,7 +500,8 @@ static void trimat_init(TriMat *tm, size_t M, size_t K_dim, uint64_t *seed) {
 }
 
 static void trimat_free(TriMat *tm) {
-    free(tm->W_raw); free(tm->T0); free(tm->T1); free(tm->v7_codes); free(tm->v7_sm);
+    aligned_free(tm->W_raw); aligned_free(tm->T0); aligned_free(tm->T1);
+    aligned_free(tm->v7_codes); aligned_free(tm->v7_sm);
     free(tm->exc_r); free(tm->exc_c); free(tm->exc_v); free(tm->exc_a);
 }
 
@@ -524,6 +563,7 @@ static void forward_batch(const TriMat gate[SPEC_LAYERS], const TriMat up[SPEC_L
 // draft (T0/T1) and v7 matmul helpers are in the original Linux source, which
 // is the one that produced the 0.48x / 0.49x speculative numbers.
 
+#ifndef UNIFIED4K_LIB
 int main(void) {
     uint64_t seed = 0x9988776655443322ULL;
     const size_t N = 8ULL * 1024 * 1024;
@@ -534,6 +574,7 @@ int main(void) {
     run_unified_4k_test(w, N, "Adam v (>=0)");
     for (size_t i = 0; i < N; i++) { float a = rand_normal(&seed, 0.5f); w[i] = float_to_bf16_rne(a > 0 ? a : 0.0f); }
     run_unified_4k_test(w, N, "ReLU (50% zero)");
-    free(w);
+    aligned_free(w);
     return 0;
 }
+#endif

@@ -8,17 +8,25 @@ They are **not executed here**, not covered by CI, and carry no correctness clai
 from this repo. The verified versions of the other prototypes live in
 `usecases/part3/xeno_wild.c`, `xeno_wild2.c` and `xeno_system.c`.
 
+Exception (issue #12): the Unified-4K router in `unified4k_selfspec.c` is now a
+library entry point (`unified4k_route()`, header `unified4k_router.h`) wired into
+`cli/xeno.c` as `xeno r`; it is built by CI and executed here. See
+`benchmarks/RESULTS_ROUTER_CLI.md`. The rest of the file (the TriStream/transformer
+part) is still reference-only.
+
 ## Stored
 
 | File | Prototype | Notes |
 |---|---|---|
-| `unified4k_selfspec.c` | F Unified-4K router + G self-speculative | Unified-4K complete; the transformer keeps the raw path, the T0/T1 draft helpers are not included |
+| `unified4k_selfspec.c` | F Unified-4K router + G self-speculative | Unified-4K complete; the transformer keeps the raw path, the T0/T1 draft helpers are not included. **Router now built into the CLI** (`xeno r`, issue #12); transformer part still reference-only |
 | `coprime_cipher_stego.c` | #1 Coprime-Cipher & Stego | needs a tANS with a parameterizable spread delta |
 | `timetravel_debugger.c` | #5 TimeTravel-Debugger | 100-step reversible replay, long runtime |
 | `zerocopy_moe.c` | #7 ZeroCopy-MoE | 8-expert v7 routing, long runtime |
 
 The four sources pass a **compile-only check** (`gcc -c`) with MinGW on the
-2C/4T Windows rig; they are not executed there.
+2C/4T Windows rig; they are not executed there — except the Unified-4K router of
+`unified4k_selfspec.c`, which is built into `cli/xeno.c` (`-DUNIFIED4K_LIB`) and
+executed by CI and locally (issue #12, `benchmarks/RESULTS_ROUTER_CLI.md`).
 
 ## Batch of 10 (Linux run, AVX2 / POSIX / Python ctypes)
 

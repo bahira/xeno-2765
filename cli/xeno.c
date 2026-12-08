@@ -9,7 +9,10 @@
 //   xeno i <file>        infos du flux
 //   xeno p <u16le> [out] pack BF16 (routeur par bloc v7/v7e/raw, pad 16384)
 //   xeno u <packed> [out] unpack BF16 (v1 = v7 fixe, v2 = routeur par bloc)
+//   xeno r <u16le>       route BF16 via le routeur Unified-4K (issue #12) :
+//                        encode + decode + verification bit-exact, n'ecrit rien
 #include "../core/xeno_core.h"
+#include "../usecases/part3/external/unified4k_router.h"
 #include "miniz/miniz.h"
 #include "xeno_io.h"
 #include <time.h>
@@ -47,7 +50,9 @@ int main(int argc,char **argv){
         "  xeno b <file>         bench vs deflate (miniz -9)\n"
         "  xeno i <file>         infos de flux\n"
         "  xeno p <u16le> [out]  pack BF16, routeur par bloc v7/v7e/raw (pad 16384)\n"
-        "  xeno u <packed> [out] unpack BF16 (v1 = v7 fixe, v2 = routeur)\n"); return 1; }
+        "  xeno u <packed> [out] unpack BF16 (v1 = v7 fixe, v2 = routeur)\n"
+        "  xeno r <u16le>        route BF16 via Unified-4K (Top7/v7/v6 par tuile),\n"
+        "                        verification bit-exact, n'ecrit rien\n"); return 1; }
     char cmd=argv[1][0]; uint64_t n; uint8_t *in=slurp(argv[2],&n);
 
     if(cmd=='c'||cmd=='t'){
@@ -92,6 +97,20 @@ int main(int argc,char **argv){
                (unsigned long long)n,(unsigned long long)on,100.0*n/on,in[4]&0x7F,mode_name(in[4]&0x7F),(in[4]&0x80)?"etendu u64":"legacy u32");
     } else if(cmd=='p') return xeno_bf16_pack(argv[2],argc>3?argv[3]:"out.xv7");
     else if(cmd=='u') return xeno_bf16_unpack(argv[2],argc>3?argv[3]:"out.u16");
+    else if(cmd=='r'){
+        // Unified-4K adaptive tile router (issue #12): route + bit-exact check.
+        if(n%2){ fprintf(stderr,"xeno: r attend un fichier de poids BF16 (octets pairs)\n"); return 1; }
+        Unified4kResult ur;
+        if(unified4k_route((const uint16_t*)in,(size_t)(n/2),&ur)){
+            fprintf(stderr,"xeno: r : le fichier doit contenir un multiple de 4096 poids BF16\n"); return 1;
+        }
+        printf("%s : %llu poids BF16 -> Unified-4K %.2f%% (Top7=%zu v7=%zu v6=%zu) | memcmp=%s | enc %.2f GB/s dec %.2f GB/s\n",
+               argv[2],(unsigned long long)(n/2),100.0*ur.comp_bytes/ur.raw_bytes,
+               ur.tiles_top7,ur.tiles_v7,ur.tiles_v6,ur.memcmp_ok?"OK":"FAIL",
+               ur.enc_sec>0?(ur.raw_bytes/1e9)/ur.enc_sec:0.0,
+               ur.dec_sec>0?(ur.raw_bytes/1e9)/ur.dec_sec:0.0); // 0.00 = sous la resolution de l'horloge
+        return ur.memcmp_ok?0:2;
+    }
     else { fprintf(stderr,"commande inconnue '%s'\n",argv[1]); return 1; }
     return 0;
 }

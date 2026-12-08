@@ -30,7 +30,13 @@ checksum and explicit modes. Verified here, SHA256 before/after on each mode:
 | `bf16` (v7 blocks) | 8 MiB synthetic tensor | 75.12 % | SHA256 OK |
 | `fp32` (Mode 5) | 4 MiB harmonic wave | 59.19 % | SHA256 OK |
 
-The Unified-4K tile router itself is still not wired into this CLI (issue #12).
+The Unified-4K tile router is now wired into the CLI (issue #12): `xeno r <u16le>`
+routes a BF16 weight file through the per-tile Top7-3bit / v7-4bit / v6-tANS router
+(`usecases/part3/external/unified4k_selfspec.c`, library entry `unified4k_route()`),
+verifies bit-exactness and reports ratio + per-mode tile counts. Measured on this
+rig: all three modes bit-exact on crafted tiles; paper distributions route entirely
+to v6 (66.88 % dense, 43.23 % ReLU — the ReLU row matches the paper exactly).
+Details and honest scope: `benchmarks/RESULTS_ROUTER_CLI.md`.
 The BF16 `p`/`u` path now uses the per-block **v7/v7e/raw** router of
 `core/xeno_cross.h` (XV7 container v2; v1 stays decodable): measured on 8 MiB of
 gaussian BF16 weights, 66.17 % versus 75.13 % for fixed v7, and 100.02 % on

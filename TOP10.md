@@ -22,14 +22,14 @@ measured", it says so.
 
 1. **Is there any lossless dense path above 1x?** No: v7 0.59-0.71x, 2-row 0.54x, Top7 0.35-0.42x, bucket 0.04x.
 2. **Why?** Two-core Kaby Lake, no VNNI and no AVX512: compressed-domain compute has no hardware to stand on.
-3. **What about lossy int8?** Yes: 8b gives 1.02x prefill / 2.10x generation at top-1 0.903.
-4. **Is that quality enough?** Not yet: 0.903 top-1 with 5.6e-1 relative logit error.
+3. **What about lossy int8?** Yes: 8b gives 1.02x prefill / 2.10x generation at top-1 0.903. Per-channel x equalization lifts it: 8bs top-1 0.943, 8bsh 0.951 (PPL test, 1.020x / 1.019x).
+4. **Is that quality enough?** Closer: 0.951 top-1 and +1.9% PPL with 8bsh (per-channel x, lm_head fp32); without equalization 0.903 top-1 and 5.6e-1 relative logit error.
 5. **Does keeping lm_head fp32 help?** +0.019 top-1 (0.922), but generation drops 1.69x -> 1.09x.
 6. **Do SPEAR fast activations help?** 2.4x faster as a bare op, but 0.66x in-model (torch overhead) and top-1 0.612.
 7. **Where is the int8 win really coming from?** The fused C kernel with 8-row blocking, not the expression.
-8. **Next quality lever?** Per-channel activation scaling and per-token asymmetric x quantization.
+8. **Next quality lever?** Per-channel activation scaling (done: top-1 0.903 -> 0.951 with 8bsh) and per-token asymmetric x quantization (still open).
 9. **VNNI?** Absent here, present on every modern CPU - the code path is worth writing behind `#ifdef` with the AVX2 fallback tested.
-10. **Honest ceiling on this machine?** Lossless <=0.71x; lossy 2-2.5x at 0.87-0.90 top-1.
+10. **Honest ceiling on this machine?** Lossless <=0.71x; lossy 2-2.5x at 0.87-0.90 top-1 (0.94-0.95 with per-channel x equalization, PPL test).
 
 ## Aspect 3 - Compression frontier
 

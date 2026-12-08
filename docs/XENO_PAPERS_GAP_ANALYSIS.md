@@ -117,7 +117,7 @@ source in the repo.
 | `GGML_TYPE_XENO_Q6/Q8` in llama.cpp | **D** | `xeno-llamacpp` |
 | Qwen4-35B-A3B audit | B (notebook, GPU + 111 GB shards) | not reproducible publicly |
 | Real Qwen2.5-0.5B corpus | B | `xeno-bench` |
-| PPL / loss end-to-end test (cell 24) | **D** (not executed) | `xeno-bench` |
+| PPL / loss end-to-end test (cell 24) | **A** (measured: 8b PPL 31.387 -> 32.231, 1.027x, top-1 0.891; 8bsh 1.019x, top-1 0.951) | `benchmarks/bench_int8_ppl.py` |
 
 ## 4. T4 re-run: what is still open
 

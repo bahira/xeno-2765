@@ -35,7 +35,7 @@ blockquote { border-left: 3px solid #999; margin-left: 0; padding-left: 12px; co
 a { color: #0645ad; }
 img { max-width: 100%; }
 ul, ol { margin: 0.4em 0; }
-.math-display { text-align: center; margin: 0.6em 0; overflow-x: auto; }
+.math-display { text-align: center; margin: 0.6em 0; overflow-x: auto; font-size: 88%; }
 """
 
 

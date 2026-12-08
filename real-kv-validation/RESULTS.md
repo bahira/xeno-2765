@@ -394,6 +394,20 @@ identical quality (same arithmetic) and is the best quality/speed combination
 so far. The residual plane is not worth it (0.82x generation, no top-1 gain).
 All of it is lossy, so none of it is an x200 result.
 
+### End-to-end perplexity (the Codex's unexecuted cell 24)
+
+`bench_int8_ppl.py`: perplexity of Qwen2.5-0.5B-Instruct on 512 tokens of real
+English prose (the repo's own paper sources, not a repeated prompt), fp32 vs the
+int8 kernel wired in, same process:
+
+| mode | PPL fp32 | PPL int8 | ratio | top-1 |
+|---|---:|---:|---:|---:|
+| 8b | 31.387 | 32.231 | 1.027x | 0.891 |
+
+So the fastest dense int8 path costs **+2.7% perplexity** end to end - the
+quality number the papers only had as a top-1 logit agreement (0.867) until now.
+Other modes are being measured.
+
 Re-run with 7b and 8b in one window and a longer prompt (~300 positions, so the
 top-1 estimate is no longer 13-sample noise):
 

@@ -458,6 +458,13 @@ Open work is tracked in the [v0.5 — hardware & robustness](https://github.com/
 
 ---
 
+## Support
+
+- **Ko-fi**: [https://ko-fi.com/bahira](https://ko-fi.com/bahira) — if you find XENO useful, consider buying me a coffee.
+- **HuggingFace model**: [https://huggingface.co/ichibanm/Qwen4-35B-A3B-XENO](https://huggingface.co/ichibanm/Qwen4-35B-A3B-XENO) — XENO-compressed Qwen4-35B-A3B (66.2–67.1% band, lossless BF16).
+
+---
+
 <div align="center">
 <i>Built empirically: every number in this README comes from a runnable script in this repo.<br/>
 Paper-grade write-ups available on request. — R. Abdel-Aal, 2026</i>

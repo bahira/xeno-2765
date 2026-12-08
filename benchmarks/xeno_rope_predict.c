@@ -64,7 +64,9 @@ static void tally(skip_t *s, const uint8_t *lo, const uint8_t *hi, size_t n) {
     }
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    int outliers = argc > 1 && strcmp(argv[1], "outliers") == 0;
+    int frozen = argc > 1 && strcmp(argv[1], "const") == 0;
     const size_t TOT = (size_t)H * T * D;
     uint16_t *K16 = malloc(TOT * 2), *K16_rec = malloc(TOT * 2);
 
@@ -76,9 +78,16 @@ int main(void) {
             hk[d] = 0.5f * (((int64_t)(g_rng >> 52) - 2048) / 2048.0f);
         }
         for (size_t t = 0; t < T; t++) {
-            for (size_t d = 0; d < D; d++) {
+            int frozen_run = frozen && t >= 512 && t < 576; // repeated token: hk constant
+            if (!frozen_run) for (size_t d = 0; d < D; d++) {
                 g_rng = g_rng * 6364136223846793005ULL + 1;
                 hk[d] = 0.985f * hk[d] + 0.03f * (((int64_t)(g_rng >> 52) - 2048) / 2048.0f);
+            }
+            // outlier pages (issue #16): attention-sink tokens with a huge
+            // magnitude, and a run of zero (unused/padding) tokens.
+            if (outliers) {
+                if (t % 16 == 0) for (size_t d = 0; d < D; d++) hk[d] *= 60.0f;
+                if (t >= 512 && t < 576) for (size_t d = 0; d < D; d++) hk[d] = 0.0f;
             }
             for (size_t j = 0; j < D / 2; j++) {
                 double ang = (double)t / pow(10000.0, 2.0 * j / D);

@@ -735,6 +735,25 @@ the K load better, while XPv4's page walk is latency-bound and does not
 amortize further. So the batch gain is a small-N effect only; it does not
 raise the x200 at large N.
 
+### Residual pursuit on the symreg genome (SPEAR combination, roadmap #8/#15)
+
+`bench_symreg_omp.py` replicates the exact xpv4-symreg genome (1M formulas, same
+splitmix64 noise) and tests whether orthogonal matching pursuit - residual pursuit with
+an exact argmax at each step - rescues the documented identifiability failure (true law
+rank 13 at 25% noise, never the argmax), 10 seeds:
+
+| noise | single-shot argmax correct | support contains true law (k=4) | joint 2-atom R^2 rank of true law |
+|---:|---:|---:|---|
+| 0.10 | 6/10 | 6/10 | 3e4 to 1e6 (mostly last) |
+| 0.25 | 0/10 | 0/10 | 3e5 to 1e6 |
+
+Residual pursuit does **not** fix it: the support gains nothing over single-shot (the true
+law only enters when it was already the argmax), and its rank after projection explodes to
+~500k - it is nearly collinear with the best atom, so the residual is mostly noise. The
+joint-fit criterion is even worse. The failure is in the 64-probe measurement, not in the
+search criterion: the fix the README asks for is more measurements or a structural prior
+(a SPEAR-expressible family), not a better pursuit.
+
 ## Honest reading
 
 - A measured **>200x** exists for lossless *compression throughput* and for exact

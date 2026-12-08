@@ -348,28 +348,35 @@ core/      the engine — header-only C, zero deps
 
 cli/       xeno.c → bin/xeno.exe    c · d · t (roundtrip proof) · b (bench vs deflate) · i · p/u (BF16 v7)
            xeno_cli.c → bin/xeno_cli.exe  .xeno v1 container: FNV-1a-64, auto/elf/bf16/fp32
-miniz/     vendored miniz 2.x split (deflate baseline for `b`, MIT)
+  miniz/   vendored miniz 2.x (deflate baseline for `b`, MIT)
+bin/       built CLIs (xeno.exe, xeno_cli.exe)
+
 usecases/  the receipts — one reproducible benchmark per domain, all memcmp == 0
-           part3/external/   reference sources not built here (see its README)
-             features/       one documented file per prototype, for rework
-           hyperion/         compressed-domain systems experiments (see its README)
-           nonllm/           20 non-LLM experiments on one tANS engine (see its README)
-           xeno_miracles/    CFD-Shock, XenoDB, Singularity (see its README)
-           xeno_wild/        20 kernel/hardware/crypto experiments (see its README)
-           xeno_apotheosis/  20 miracles in one binary (see its README)
-           xeno_bucket/      bucket-factoring experiments (see its README)
-           xeno_plusultra/   plus-ultra on the same engine (see its README)
-           xeno_batch/       Batch E/F: 25 experiments, VEH arena + tANS-GPR (see its README)
-           xeno_q6q8/        XENO-Q6 / XENO-Q8 weight format library (see its README)
-docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM)
-papers/    the consolidated monographs (XENO Paper Codex v2.0 + v3.0 GPU addendum)
+           part3/ hyperion/ nonllm/ xeno_miracles/ xeno_wild/ xeno_apotheosis/
+           xeno_bucket/ xeno_plusultra/ xeno_batch/ xeno_q6q8/ … (each has its README)
+
+docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM, …)
+papers/    paper sources (.md), PDF builds (pdf/) and notebooks
 xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
 osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it
-           XNF2 (v7 BF16, auto-align) + XN2G (any file, chunked XN27) + statx/openat hooks
-osfs/asm/  v7 decoder in pure assembly — bit-exact vs C, NASM port for llm.asm/00-engine
+  asm/     v7 decoder in pure assembly — bit-exact vs C, NASM port for llm.asm/00-engine
+  win/     Windows VFS: CreateFileW IAT hook + lazy page store
 video/     the showcase: lossless screen-video codec, 4.5× smaller than FFV1
+web/       WASM/WebGPU render paths for XV7 (wgsl, JS loader, progressive T0/T1/T2)
+bindings/  npm and MCP bindings
+integrations/  llm.asm and MCP integrations
+real-kv-validation/  XPv4 / XENO-PHOTON on real Qwen KV: does the dual bound prune on real attention?
+shor-cpu/  exact Shor at 3000 logical qubits on CPU (private research code)
+xeno_py/   PyPI package `xenocodec` (`import xeno_py`)
 tests/     benches, guards, the asm-vs-intrinsics experiment
 data/      captured streams + FFV1 references (the evidence)
+bench/     public-corpus files for the shootout (tinyshakespeare, Duck.glb, python310.dll, …)
+.github/   CI workflows and funding
+
+root       bench_*.c / bench_*.py + bench_all.ps1  (the benchmarks; bench_all runs them all)
+           xeno_int8_gemv.c · gemv_bench.c · gemv_prep.py · test_int8_dot.c  (int8 GEMV)
+           make_*.py (teaser/banner), md2pdf.py, qwen4_xnt.py, qwen4-xeno-readme.md
+           TOP10.md · SPEAR-FAST-SLOTS.md · fanfare.html · LICENSE
 ```
 
 ## 60-second tour

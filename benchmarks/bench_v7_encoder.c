@@ -9,7 +9,7 @@
 #include <math.h>
 #include <omp.h>
 #include <immintrin.h>
-#include "usecases/part3/external/xeno.h"
+#include "../usecases/part3/external/xeno.h"
 
 static void *slurp(const char *p, size_t *n) {
     FILE *f = fopen(p, "rb");

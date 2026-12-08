@@ -3,7 +3,7 @@
 // The engine is the shipped one: we include 05_bidirectional_tans.c verbatim.
 // Build: gcc -O3 -mavx2 -mbmi2 bench_tans_bidir.c -o bench_tans_bidir.exe -lm
 #define main demo_main
-#include "usecases/part3/external/features/05_bidirectional_tans.c"
+#include "../usecases/part3/external/features/05_bidirectional_tans.c"
 #undef main
 
 static void *slurp(const char *p, size_t *n) {

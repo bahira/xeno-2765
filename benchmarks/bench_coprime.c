@@ -2,7 +2,7 @@
 // delta is the key. Engine included verbatim from the shipped source.
 // Build: gcc -O3 -mavx2 -mbmi2 -fopenmp bench_coprime.c -o bench_coprime.exe -lm
 #define main demo_main
-#include "usecases/part3/external/coprime_cipher_stego.c"
+#include "../usecases/part3/external/coprime_cipher_stego.c"
 #undef main
 
 static void *slurp(const char *p, size_t *n) {

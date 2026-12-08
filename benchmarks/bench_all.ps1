@@ -13,7 +13,7 @@ param([switch]$Quick)
 
 $ErrorActionPreference = "Continue"
 Set-Location $PSScriptRoot
-$env:PYTHONPATH = $PSScriptRoot
+$env:PYTHONPATH = Split-Path $PSScriptRoot -Parent
 
 # pin the HF upload to Idle for the whole run, restore afterwards
 $upload = Get-Process python -ErrorAction SilentlyContinue |
@@ -26,10 +26,10 @@ $benches = @(
     @{ name = "fused SiLU kernel (AVX2)";         cmd = ".\bench_silu_kernel.exe"; quick = $true },
     @{ name = "hierarchical pursuit (C)";         cmd = ".\bench_hier_pursuit.exe"; quick = $false },
     @{ name = "index compression (1M)";           cmd = ".\bench_index_compress.exe 20"; quick = $false },
-    @{ name = "XPv4 1M retrieval";                cmd = "python real-kv-validation\test_xpv4_1m.py 20"; quick = $false },
-    @{ name = "XPv4 manifold robustness";         cmd = "python real-kv-validation\test_xpv4_manifold.py 20"; quick = $false },
-    @{ name = "XPv4 rotation privacy";            cmd = "python real-kv-validation\test_xpv4_rotation.py 20"; quick = $false },
-    @{ name = "XPv4 batch amortization";          cmd = "python real-kv-validation\test_xpv4_batch.py 20"; quick = $false },
+    @{ name = "XPv4 1M retrieval";                cmd = "python ..\real-kv-validation\test_xpv4_1m.py 20"; quick = $false },
+    @{ name = "XPv4 manifold robustness";         cmd = "python ..\real-kv-validation\test_xpv4_manifold.py 20"; quick = $false },
+    @{ name = "XPv4 rotation privacy";            cmd = "python ..\real-kv-validation\test_xpv4_rotation.py 20"; quick = $false },
+    @{ name = "XPv4 batch amortization";          cmd = "python ..\real-kv-validation\test_xpv4_batch.py 20"; quick = $false },
     @{ name = "symreg residual pursuit";          cmd = "python bench_symreg_omp.py 10"; quick = $true }
 )
 

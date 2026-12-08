@@ -1,7 +1,7 @@
 # SPEAR fast slots: what the speed gain costs in accuracy, and how to buy precision back
 
 Sources: `superspear/spear-rs` (registry, `BENCH.md`, `spear verify`), `superspear/packages/spear-kernels`
-(emitted kernels), and the local benches `bench_spear_refit.py` / `bench_spear_activations.py`
+(emitted kernels), and the local benches `benchmarks/bench_spear_refit.py` / `benchmarks/bench_spear_activations.py`
 in this repo. Every number below is measured, not claimed.
 
 ## 1. What a fast slot is
@@ -48,7 +48,7 @@ Champions are essentially exact against their generating law; the fast slots are
 | softplus | 0.000e0 | 1.694e-1 | 4.263e-1 |
 | tanh_sat | 0.000e0 | 8.487e-2 | 2.108e-1 |
 
-## 4. Can we discover something more precise? (bench_spear_refit.py)
+## 4. Can we discover something more precise? (benchmarks/bench_spear_refit.py)
 
 Yes. The fast slots are 2-parameter forms; re-fitting on a dense grid over [-6, 6] with
 the same op vocabulary reproduces them almost exactly (a cross-check of both the ledger
@@ -87,7 +87,7 @@ at ~2 ops per knot. The accuracy/cost frontier is smooth and real - so "more pre
 the baseline fast slot" is achievable, the question is only whether the downstream model
 notices.
 
-## 5. Downstream: does the error matter in a real LLM? (bench_spear_activations.py)
+## 5. Downstream: does the error matter in a real LLM? (benchmarks/bench_spear_activations.py)
 
 `F.silu` in Qwen2.5-0.5B-Instruct (the SwiGLU activation) replaced by the SPEAR fast slot,
 same process window, fp32 baseline:
@@ -109,7 +109,7 @@ So the lever is not swapping a torch formula - it is a **fused custom kernel** o
 is the same lesson as the int8 kernel: the win came from moving the loop into C, not from
 a better expression in Python.
 
-## 6. Fused kernel: where the speed actually is (bench_silu_kernel.c)
+## 6. Fused kernel: where the speed actually is (benchmarks/bench_silu_kernel.c)
 
 The in-model slowdown above is an allocation artifact, not the formula. Implemented as a
 fused AVX2 kernel in C (`fmsub(1.016356, max(x,0), 0.15849)` vs scalar `x/(1+expf(-x))`),

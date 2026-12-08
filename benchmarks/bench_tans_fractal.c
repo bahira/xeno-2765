@@ -3,7 +3,7 @@
 // only replace its demo main, so nothing is reimplemented.
 // Build: gcc -O3 -mavx2 -mbmi2 -fopenmp bench_tans_fractal.c -o bench_tans_fractal.exe -lm
 #define main demo_main
-#include "usecases/part3/external/features/04_fractal_l1_tans.c"
+#include "../usecases/part3/external/features/04_fractal_l1_tans.c"
 #undef main
 
 static void *slurp(const char *p, size_t *n) {

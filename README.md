@@ -371,11 +371,13 @@ xeno_py/   PyPI package `xenocodec` (`import xeno_py`)
 tests/     benches, guards, the asm-vs-intrinsics experiment
 data/      captured streams + FFV1 references (the evidence)
 bench/     public-corpus files for the shootout (tinyshakespeare, Duck.glb, python310.dll, …)
+           the benchmark sources themselves are in benchmarks/
 .github/   CI workflows and funding
 
-root       bench_*.c / bench_*.py + bench_all.ps1  (the benchmarks; bench_all runs them all)
-           xeno_int8_gemv.c · gemv_bench.c · gemv_prep.py · test_int8_dot.c  (int8 GEMV)
-           make_*.py (teaser/banner), md2pdf.py, qwen4_xnt.py, qwen4-xeno-readme.md
+benchmarks/  bench_*.c / bench_*.py + bench_all.ps1 (the benchmarks; bench_all runs them all),
+             xeno_int8_gemv.c · gemv_bench.c · gemv_prep.py · test_int8_dot.c (int8 GEMV)
+
+root       make_*.py (teaser/banner), md2pdf.py, qwen4_xnt.py, qwen4-xeno-readme.md
            TOP10.md · SPEAR-FAST-SLOTS.md · fanfare.html · LICENSE
 ```
 

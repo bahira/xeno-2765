@@ -4,7 +4,7 @@
 // Engine included verbatim; only the driver is rewritten for real weights.
 // Build: gcc -O3 -mavx2 -mbmi2 bench_piggyback.c -o bench_piggyback.exe -lm
 #define main demo_main
-#include "usecases/part3/external/features/06_piggyback_telemetry.c"
+#include "../usecases/part3/external/features/06_piggyback_telemetry.c"
 #undef main
 
 static inline float b2f_local(uint16_t b) { uint32_t u = (uint32_t)b << 16; float f; memcpy(&f, &u, 4); return f; }

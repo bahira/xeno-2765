@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <math.h>
-#include "usecases/xeno_batch/gpr_kern.c"
+#include "../usecases/xeno_batch/gpr_kern.c"
 
 static void *slurp(const char *p, size_t *n) {
     FILE *f = fopen(p, "rb");

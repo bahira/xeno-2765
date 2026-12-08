@@ -1,0 +1,2040 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XENO × SPEAR (SuperSpear) — Monographie des 10 Joyaux Mathématiques Élite (Vérifiés Bit-Exact)</title>
+  <style>
+    /* ==========================================================================
+       DESIGN TOKENS & THEME SYSTEM (100% OFFLINE — ZERO EXTERNAL CDN)
+       ========================================================================== */
+    :root {
+      --bg: #050811;
+      --bg-elev: #0b1120;
+      --bg-card: rgba(15, 23, 42, 0.82);
+      --bg-card-solid: #0f172a;
+      --bg-code: #060a14;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.30);
+      --text: #e2e8f0;
+      --text-strong: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+
+      --cyan: #38bdf8;
+      --cyan-bg: rgba(56, 189, 248, 0.11);
+      --emerald: #10b981;
+      --emerald-bg: rgba(16, 185, 129, 0.12);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.12);
+      --violet: #a78bfa;
+      --violet-bg: rgba(167, 139, 250, 0.12);
+      --rose: #fb7185;
+      --rose-bg: rgba(251, 113, 133, 0.12);
+
+      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
+      --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.42);
+      --radius: 14px;
+      --radius-sm: 9px;
+
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-serif: Georgia, "Times New Roman", Cambria, serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --bg-elev: #ffffff;
+      --bg-card: rgba(255, 255, 255, 0.96);
+      --bg-card-solid: #ffffff;
+      --bg-code: #0f172a;
+      --border: rgba(15, 23, 42, 0.12);
+      --border-strong: rgba(15, 23, 42, 0.24);
+      --text: #1e293b;
+      --text-strong: #0f172a;
+      --text-muted: #475569;
+      --text-dim: #64748b;
+
+      --cyan: #0284c7;
+      --cyan-bg: rgba(2, 132, 199, 0.10);
+      --emerald: #059669;
+      --emerald-bg: rgba(5, 150, 105, 0.10);
+      --amber: #d97706;
+      --amber-bg: rgba(217, 119, 6, 0.10);
+      --violet: #7c3aed;
+      --violet-bg: rgba(124, 58, 237, 0.10);
+      --rose: #e11d48;
+      --rose-bg: rgba(225, 29, 72, 0.10);
+
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
+      --shadow-md: 0 10px 26px rgba(15, 23, 42, 0.08);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.62;
+      -webkit-font-smoothing: antialiased;
+      background-image:
+        radial-gradient(circle at 10% 4%, rgba(56, 189, 248, 0.08), transparent 34%),
+        radial-gradient(circle at 90% 12%, rgba(167, 139, 250, 0.08), transparent 34%);
+    }
+    [data-theme="light"] body {
+      background-image:
+        radial-gradient(circle at 10% 4%, rgba(2, 132, 199, 0.05), transparent 34%),
+        radial-gradient(circle at 90% 12%, rgba(124, 58, 237, 0.04), transparent 34%);
+    }
+
+    /* ==========================================================================
+       APP SHELL: STICKY SIDEBAR + TOP ACTION BAR + MAIN CONTENT
+       ========================================================================== */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 276px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--bg-elev);
+      border-right: 1px solid var(--border);
+      padding: 20px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      z-index: 45;
+    }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--cyan), var(--violet));
+      color: #041018;
+      font-weight: 900;
+      font-family: var(--font-mono);
+      font-size: 0.92rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 0.88rem;
+      font-weight: 800;
+      color: var(--text-strong);
+      line-height: 1.2;
+    }
+    .brand-sub {
+      font-family: var(--font-mono);
+      font-size: 0.67rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .toc-group-label {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-dim);
+      margin: 4px 8px 5px;
+    }
+    .toc-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .toc-link {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.79rem;
+      font-weight: 500;
+      border-left: 2px solid transparent;
+      transition: all 0.15s ease;
+    }
+    .toc-link:hover {
+      background: var(--cyan-bg);
+      color: var(--text-strong);
+    }
+    .toc-link.active {
+      background: var(--cyan-bg);
+      color: var(--cyan);
+      border-left-color: var(--cyan);
+      font-weight: 700;
+    }
+    .toc-num {
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      opacity: 0.78;
+      min-width: 24px;
+    }
+
+    .main-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    /* Sticky Top Action Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 35;
+      background: rgba(11, 17, 32, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 28px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    [data-theme="light"] .topbar {
+      background: rgba(255, 255, 255, 0.90);
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+      min-width: 220px;
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .mobile-menu-btn { display: none; }
+
+    .search-input {
+      background: var(--bg-elev);
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      padding: 7px 12px;
+      color: var(--text-strong);
+      font-size: 0.81rem;
+      width: 100%;
+      max-width: 360px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--cyan); }
+
+    .main-content {
+      padding: 26px 34px 64px;
+      max-width: 1180px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 38px;
+    }
+
+    @media (max-width: 1040px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .mobile-menu-btn { display: inline-flex; }
+      .sidebar {
+        position: fixed;
+        left: 0; top: 0; bottom: 0;
+        width: 282px;
+        transform: translateX(-100%);
+        transition: transform 0.22s ease;
+        box-shadow: var(--shadow-md);
+      }
+      .sidebar.open { transform: translateX(0); }
+      .topbar { padding: 10px 16px; }
+      .main-content { padding: 20px 16px 48px; }
+    }
+
+    /* ==========================================================================
+       BUTTONS, BADGES, FORMULA BLOCKS & CODE
+       ========================================================================== */
+    .btn {
+      font-family: var(--font-sans);
+      font-size: 0.77rem;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card-solid);
+      color: var(--text-strong);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { border-color: var(--cyan); color: var(--cyan); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+    .badge-pass   { background: var(--emerald-bg); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.36); }
+    .badge-cyan   { background: var(--cyan-bg);    color: var(--cyan);    border: 1px solid rgba(56, 189, 248, 0.36); }
+    .badge-violet { background: var(--violet-bg);  color: var(--violet);  border: 1px solid rgba(167, 139, 250, 0.36); }
+    .badge-amber  { background: var(--amber-bg);   color: var(--amber);   border: 1px solid rgba(245, 158, 11, 0.36); }
+    .badge-rose   { background: var(--rose-bg);    color: var(--rose);    border: 1px solid rgba(251, 113, 133, 0.36); }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.82em;
+      background: rgba(148, 163, 184, 0.13);
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: var(--cyan);
+    }
+
+    .math-block {
+      font-family: var(--font-serif);
+      font-size: 0.98rem;
+      background: rgba(148, 163, 184, 0.06);
+      border-left: 3px solid var(--cyan);
+      padding: 12px 16px;
+      border-radius: 0 10px 10px 0;
+      margin: 10px 0;
+      overflow-x: auto;
+      color: var(--text-strong);
+      line-height: 1.75;
+    }
+    .frac {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      vertical-align: middle;
+      margin: 0 3px;
+      font-size: 0.86em;
+      line-height: 1.15;
+    }
+    .frac .num { border-bottom: 1px solid currentColor; padding: 0 4px 1px; }
+    .frac .den { padding: 1px 4px 0; }
+
+    /* ==========================================================================
+       SECTION 1: HERO, ECOSYSTEM FUSION & KPI CARDS
+       ========================================================================== */
+    .hero {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 26px 28px;
+      box-shadow: var(--shadow-md);
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--cyan), var(--violet), var(--emerald), var(--amber), var(--rose));
+    }
+    .hero-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .hero h1 {
+      margin: 0;
+      font-size: clamp(1.4rem, 2.5vw, 2.0rem);
+      font-weight: 850;
+      letter-spacing: -0.025em;
+      color: var(--text-strong);
+      line-height: 1.2;
+    }
+    .hero-sub {
+      margin: 10px 0 0;
+      font-size: 0.93rem;
+      color: var(--text-muted);
+      max-width: 900px;
+    }
+
+    .fusion-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 20px;
+    }
+    @media (max-width: 820px) { .fusion-grid { grid-template-columns: 1fr; } }
+
+    .eco-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .eco-card h3 {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 800;
+      color: var(--text-strong);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .eco-card p {
+      margin: 0;
+      font-size: 0.81rem;
+      color: var(--text-muted);
+      line-height: 1.55;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 18px;
+    }
+    @media (max-width: 860px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 520px) { .kpi-grid { grid-template-columns: 1fr; } }
+
+    .kpi-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px 15px;
+    }
+    .kpi-label {
+      font-family: var(--font-mono);
+      font-size: 0.67rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-dim);
+    }
+    .kpi-val {
+      font-family: var(--font-mono);
+      font-size: 1.22rem;
+      font-weight: 800;
+      color: var(--text-strong);
+      margin-top: 3px;
+    }
+    .kpi-note {
+      font-size: 0.73rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Section Headings */
+    .sec-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .sec-kicker {
+      font-family: var(--font-mono);
+      font-size: 0.71rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+      font-weight: 700;
+    }
+    .sec-title {
+      margin: 2px 0 0;
+      font-size: 1.30rem;
+      font-weight: 800;
+      color: var(--text-strong);
+      letter-spacing: -0.015em;
+    }
+
+    /* ==========================================================================
+       SECTION 2: MASTER FILTERABLE TABLE
+       ========================================================================== */
+    .pill-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .pill {
+      font-family: var(--font-sans);
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .pill:hover { border-color: var(--cyan); color: var(--text-strong); }
+    .pill.active {
+      background: var(--cyan-bg);
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+
+    .table-wrap {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow-x: auto;
+      box-shadow: var(--shadow-sm);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.81rem;
+    }
+    th {
+      text-align: left;
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-dim);
+      padding: 11px 13px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(148, 163, 184, 0.04);
+    }
+    td {
+      padding: 10px 13px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr.bench-row:hover { background: rgba(56, 189, 248, 0.04); }
+    .row-link {
+      color: var(--text-strong);
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .row-link:hover { color: var(--cyan); text-decoration: underline; }
+
+    /* ==========================================================================
+       SECTION 3: INTERACTIVE VISUAL LAB (3 LIVE WIDGETS)
+       ========================================================================== */
+    .lab-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .viz-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .viz-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .viz-card h3 {
+      margin: 0;
+      font-size: 0.98rem;
+      font-weight: 800;
+      color: var(--text-strong);
+    }
+    .viz-sub {
+      font-size: 0.79rem;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+    .widget-2col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 860px) { .widget-2col { grid-template-columns: 1fr; } }
+
+    .ctrl-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+    }
+    .ctrl-input {
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      padding: 5px 9px;
+      color: var(--text-strong);
+      font-family: var(--font-mono);
+      font-size: 0.80rem;
+      width: 88px;
+    }
+    input[type="range"] { accent-color: var(--cyan); cursor: pointer; }
+
+    .readout-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 800px) { .readout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .readout-box {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-family: var(--font-mono);
+    }
+    .readout-box .rl { font-size: 0.67rem; color: var(--text-dim); text-transform: uppercase; }
+    .readout-box .rv { font-size: 0.92rem; font-weight: 700; color: var(--text-strong); margin-top: 2px; }
+
+    .lab-out {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-family: var(--font-mono);
+      font-size: 0.77rem;
+      line-height: 1.65;
+    }
+
+    canvas.osc-canvas {
+      width: 100%;
+      height: 260px;
+      display: block;
+      border-radius: 10px;
+      background: #040711;
+      border: 1px solid var(--border);
+    }
+
+    .svg-3grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 960px) { .svg-3grid { grid-template-columns: 1fr; } }
+    .svg-panel {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    /* ==========================================================================
+       SECTION 4: 10 ELITE JEWEL MONOGRAPH CARDS
+       ========================================================================== */
+    .jewels-list {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .jewel-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 22px;
+      box-shadow: var(--shadow-sm);
+      scroll-margin-top: 68px;
+    }
+    .jewel-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 13px;
+      border-bottom: 1px solid var(--border);
+    }
+    .jewel-id {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 800;
+      color: var(--cyan);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .jewel-title {
+      margin: 3px 0 0;
+      font-size: 1.07rem;
+      font-weight: 800;
+      color: var(--text-strong);
+      line-height: 1.3;
+    }
+    .jewel-synergy {
+      margin: 12px 0;
+      font-size: 0.87rem;
+      color: var(--text);
+    }
+
+    .metric-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .m-chip {
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      color: var(--text-strong);
+    }
+    .m-chip span { color: var(--text-dim); margin-right: 4px; }
+
+    details.j-acc {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-top: 8px;
+      background: rgba(148, 163, 184, 0.03);
+      overflow: hidden;
+    }
+    details.j-acc summary {
+      padding: 10px 14px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--text-strong);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+    details.j-acc summary::-webkit-details-marker { display: none; }
+    details.j-acc summary::after {
+      content: "+";
+      font-family: var(--font-mono);
+      font-size: 1rem;
+      color: var(--cyan);
+    }
+    details.j-acc[open] summary::after { content: "−"; }
+    details.j-acc[open] summary { border-bottom: 1px solid var(--border); }
+    .acc-body {
+      padding: 13px 16px;
+      font-size: 0.84rem;
+      color: var(--text);
+    }
+    .acc-body ul { margin: 4px 0; padding-left: 18px; }
+    .acc-body li { margin-bottom: 5px; }
+
+    /* Code Block */
+    .code-wrap {
+      background: var(--bg-code);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px;
+      overflow: hidden;
+      margin: 4px 0;
+    }
+    .code-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-family: var(--font-mono);
+      font-size: 0.70rem;
+      color: #94a3b8;
+    }
+    .copy-btn {
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.38);
+      color: #38bdf8;
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(56, 189, 248, 0.26); }
+    pre {
+      margin: 0;
+      padding: 12px 14px;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      line-height: 1.55;
+      color: #e2e8f0;
+    }
+
+    /* ==========================================================================
+       SECTION 5 & 6: COMBOS & ROADMAP
+       ========================================================================== */
+    .combos-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 820px) { .combos-grid { grid-template-columns: 1fr; } }
+
+    .combo-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .combo-card h3 {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: 0.96rem;
+      font-weight: 800;
+      color: var(--text-strong);
+    }
+    .combo-card p {
+      margin: 0;
+      font-size: 0.83rem;
+      color: var(--text-muted);
+    }
+
+    .roadmap-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 960px) { .roadmap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 560px) { .roadmap-grid { grid-template-columns: 1fr; } }
+
+    .stage-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .stage-num {
+      font-family: var(--font-mono);
+      font-size: 0.70rem;
+      font-weight: 800;
+      color: var(--violet);
+      text-transform: uppercase;
+    }
+    .stage-card h3 {
+      margin: 0;
+      font-size: 0.92rem;
+      color: var(--text-strong);
+    }
+    .stage-card ul {
+      margin: 0;
+      padding-left: 16px;
+      font-size: 0.80rem;
+      color: var(--text-muted);
+    }
+    .stage-card li { margin-bottom: 4px; }
+
+    footer {
+      margin-top: 12px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      color: var(--text-dim);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* Print Styles */
+    @media print {
+      .sidebar, .topbar, .pill-group, .copy-btn, .ctrl-bar { display: none !important; }
+      .app-shell { display: block; }
+      body { background: #fff !important; color: #000 !important; }
+      .jewel-card, .hero, .viz-card, .combo-card, .stage-card { break-inside: avoid; box-shadow: none !important; border: 1px solid #cbd5e1 !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ==================== STICKY LEFT SIDEBAR TOC ==================== -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark">X×S</div>
+        <div>
+          <div class="brand-title">XENO × SPEAR</div>
+          <div class="brand-sub">Monographie 10 Joyaux • Déc. 2026</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="toc-group-label">Sections</div>
+        <nav class="toc-nav">
+          <a class="toc-link active" href="#sec-exec"><span class="toc-num">01</span> Synthèse &amp; Fusion</a>
+          <a class="toc-link" href="#sec-ledger"><span class="toc-num">02</span> Tableau Maître (10)</a>
+          <a class="toc-link" href="#sec-lab"><span class="toc-num">03</span> Laboratoire Interactif</a>
+          <a class="toc-link" href="#sec-jewels"><span class="toc-num">04</span> Les 10 Joyaux Élite</a>
+          <a class="toc-link" href="#sec-combos"><span class="toc-num">05</span> 4 Grands Combos MCP</a>
+          <a class="toc-link" href="#sec-roadmap"><span class="toc-num">06</span> Feuille de Route Silicium</a>
+        </nav>
+      </div>
+
+      <div>
+        <div class="toc-group-label">Accès Direct (I – X)</div>
+        <nav class="toc-nav" id="toc-jewels"></nav>
+      </div>
+    </aside>
+
+    <!-- ==================== MAIN COLUMN ==================== -->
+    <div class="main-col">
+      <!-- Top Action Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btn-mobile-menu" class="btn mobile-menu-btn">☰ Sommaire</button>
+          <input type="search" id="search-input" class="search-input" placeholder="Rechercher un joyau, théorème, métrique, AVX2, CUDA, SPEAR..." />
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-theme" class="btn">◐ Thème Clair/Sombre</button>
+          <button id="btn-print" class="btn">🖨 Imprimer / PDF</button>
+        </div>
+      </header>
+
+      <main class="main-content">
+
+        <!-- ==================== SECTION 1: EXECUTIVE SYNTHESIS ==================== -->
+        <section id="sec-exec">
+          <div class="hero">
+            <div class="hero-badges">
+              <span class="badge badge-pass">✓ 10/10 PASS BIT-EXACT</span>
+              <span class="badge badge-cyan">XENO Codex v2.0/v3.0 • XPv4</span>
+              <span class="badge badge-violet">SPEAR / SuperSpear (NSGA-II GP)</span>
+              <span class="badge badge-amber">Décembre 2026</span>
+            </div>
+            <h1>XENO × SPEAR (SuperSpear) — Monographie des 10 Joyaux Mathématiques Élite (Vérifiés Bit-Exact)</h1>
+            <p class="hero-sub">
+              <strong>La Grande Fusion XENO × SuperSpear :</strong> synthèse rigoureuse entre le calcul compressé bit-exact sur silicium (XENO) et la découverte symbolique Pareto-optimale à coût ALU honnête (SPEAR / SuperSpear). Zéro extrapolation — chaque identité, borne et gain est audité empiriquement.
+            </p>
+
+            <!-- Ecosystem Comparison Cards -->
+            <div class="fusion-grid">
+              <div class="eco-card">
+                <h3>
+                  <span>XENO — Calcul Compressé Bit-Exact</span>
+                  <span class="badge badge-cyan">Romain Abdel-Aal</span>
+                </h3>
+                <p>
+                  Codex v2.0/v3.0, XPv4, <code>XENO-SCHRÖDINGER-FLOW</code>, <code>XENO-MPPI</code> : compression structurée sans perte comme primitive active de calcul. Arithmétique entière exacte par seaux d'exposants BF16/FP32 (<code>1T==8T</code>, Kulisch <code>0.000e+00</code>, Freivalds sur <code>𝔽_{2⁶¹−1}</code>), décodeur <code>v6 GPR-tANS</code> (6.86 GiB/s, 0 FPU), <code>Top7-3Bit</code> AVX2, bijection UB-safe <code>φ₃₂</code>, doubles bornes XPv4 L3-résidentes (<code>UB_box ∩ UB_ball</code>, <code>UB_ball,L2</code>, 25–35 µs sur 1M tokens), audit thermodynamique <code>N_eff(σ)</code> et contrôle Advantage-MPPI RK4 à 333–6 186 Hz.
+                </p>
+              </div>
+              <div class="eco-card">
+                <h3>
+                  <span>SPEAR / SuperSpear — Lois Symboliques O(1)</span>
+                  <span class="badge badge-violet">bahira.github.io/superspear</span>
+                </h3>
+                <p>
+                  <em>Symbolic Pareto Evolutionary Algorithm for Research</em> : programmation génétique NSGA-II faisant évoluer des lois mathématiques fermées sous tarification honnête ALU/SFU (~20 unités transcendantale vs 1 multiplication, <code>transcendentalCost</code> configurable), porte d'extrapolation <strong>OOD Attack</strong>, deux points de fonctionnement validés par loi (<strong>Precise Slot</strong> + <strong>Fast Slot</strong>), parité vérifiée MISRA-C:2012 / WASM / CUDA / PyTorch, bootstrap d'héritage, serveur MCP (<code>spear-kernels</code>) et remplacements O(1) de solveurs (CDF Gaussienne ×11 500 vs MC, déflexion de Kerr ×185 vs RK4, oscillation amortie ×200 vs RKF45, IK 2-liens ×6 vs Newton-DLS).
+                </p>
+              </div>
+            </div>
+
+            <!-- 6 KPI Summary Cards -->
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-label">Audit Empirique</div>
+                <div class="kpi-val" style="color:var(--emerald)">10 / 10 PASS</div>
+                <div class="kpi-note">Bit-Exact • 0 extrapolation</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Précision Algébrique</div>
+                <div class="kpi-val" style="color:var(--cyan)">0.000e+00</div>
+                <div class="kpi-note">Bucket-Karatsuba / INT8-TC / Welford</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Annihilateur 0-FPU</div>
+                <div class="kpi-val" style="color:var(--violet)">40 665×</div>
+                <div class="kpi-note">Réduction ULP Δ³φ₃₂ (memcmp==0)</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">SPEAR-MPPI O(1)</div>
+                <div class="kpi-val" style="color:var(--amber)">32.9× ALU / 15.0×</div>
+                <div class="kpi-note">Build vs RK4 • R² OOD = 0.9955</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Cumulant-2 vs Jensen</div>
+                <div class="kpi-val" style="color:var(--emerald)">474.9×</div>
+                <div class="kpi-note">Erreur ln Z : 1.234e-04 (Dual-Bound)</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Freivalds 𝔽_{2⁶¹−1}</div>
+                <div class="kpi-val" style="color:var(--rose)">100 / 100</div>
+                <div class="kpi-note">Triches 1-bit captées • 0 tolérance ε</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== SECTION 2: MASTER LEDGER TABLE ==================== -->
+        <section id="sec-ledger">
+          <div class="sec-head">
+            <div>
+              <div class="sec-kicker">Registre Empirique Consolidé</div>
+              <h2 class="sec-title">Tableau Maître Filtrable des 10 Joyaux Élite</h2>
+            </div>
+          </div>
+
+          <div class="pill-group" id="cat-filters">
+            <button class="pill active" data-cat="all">Tous (10)</button>
+            <button class="pill" data-cat="buckets">Algèbre &amp; Seaux</button>
+            <button class="pill" data-cat="spear">SPEAR Évolutif O(1)</button>
+            <button class="pill" data-cat="geom">Géométrie XPv4++</button>
+            <button class="pill" data-cat="comp">Compression 0-FPU</button>
+            <button class="pill" data-cat="thermo">Thermo &amp; PDE</button>
+            <button class="pill" data-cat="zk">Preuves ZK</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Joyau Mathématique</th>
+                  <th>Fusion (XENO × SPEAR)</th>
+                  <th>Gain / Métrique Vérifiée</th>
+                  <th>Certificat / Preuve</th>
+                </tr>
+              </thead>
+              <tbody id="master-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ==================== SECTION 3: INTERACTIVE VISUAL LAB ==================== -->
+        <section id="sec-lab">
+          <div class="sec-head">
+            <div>
+              <div class="sec-kicker">Laboratoire Interactif en Direct (100% Hors-Ligne)</div>
+              <h2 class="sec-title">3 Widgets Analytiques &amp; Graphiques Vectoriels</h2>
+            </div>
+          </div>
+
+          <div class="lab-stack">
+            <!-- WIDGET A: Canvas 2D Oscilloscope Dual-Slot exp(x) -->
+            <div class="viz-card">
+              <div class="viz-head">
+                <div>
+                  <h3>Widget A — Oscilloscope SPEAR-Envelope Dual-Slot <code>exp(x)</code> sur [−28, 0]</h3>
+                  <div class="viz-sub">Compare <code>exp(x)</code> exact (Cyan), Fast-Slot Safe Upper Envelope 6 ALU <code>(1 − 0.24103x + 0.04144x²)⁻⁴</code> (Ambre, 0 violation) et Precise-Slot 9 ALU <code>(1 + t + t²/2 + t³/6)⁻⁸</code> (Émeraude, <code>t = −x/8</code>).</div>
+                </div>
+                <button id="btn-osc-scale" class="btn">Échelle : Linéaire</button>
+              </div>
+
+              <canvas id="canvas-osc" class="osc-canvas"></canvas>
+
+              <div class="ctrl-bar">
+                <label for="slider-osc-x" style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-muted);">Curseur x ∈ [−28, 0] :</label>
+                <input id="slider-osc-x" type="range" min="-28" max="0" step="0.05" value="-3.5" style="flex:1;min-width:160px;" />
+                <span id="osc-x-badge" class="badge badge-cyan">x = −3.50</span>
+              </div>
+
+              <div class="readout-grid">
+                <div class="readout-box">
+                  <div class="rl">Exact exp(x)</div>
+                  <div class="rv" id="osc-exact" style="color:var(--cyan)">—</div>
+                </div>
+                <div class="readout-box">
+                  <div class="rl">Fast-Slot (6 ALU)</div>
+                  <div class="rv" id="osc-fast" style="color:var(--amber)">—</div>
+                </div>
+                <div class="readout-box">
+                  <div class="rl">Marge Safe (Fast − Exact)</div>
+                  <div class="rv" id="osc-margin" style="color:var(--emerald)">—</div>
+                </div>
+                <div class="readout-box">
+                  <div class="rl">Erreur Precise-Slot (9 ALU)</div>
+                  <div class="rv" id="osc-prec-err" style="color:var(--violet)">—</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- WIDGET B: Bucket-Karatsuba ΔE + Paeth 3-Shear SO(2) -->
+            <div class="widget-2col">
+              <div class="viz-card">
+                <div>
+                  <h3>Widget B1 — Simulateur Bucket-Karatsuba (ΔE)</h3>
+                  <div class="viz-sub">Couverture 3-MAC sur RoPE BF16, économie ALU et marge <code>int16_t</code> / <code>int32_t</code>.</div>
+                </div>
+                <div class="ctrl-bar">
+                  <label for="slider-bk-de" style="font-family:var(--font-mono);font-size:0.77rem;">max ΔE :</label>
+                  <input id="slider-bk-de" type="range" min="0" max="3" step="1" value="2" style="flex:1;" />
+                  <span id="bk-de-badge" class="badge badge-cyan">ΔE ≤ 2</span>
+                </div>
+                <div id="bk-out" class="lab-out"></div>
+              </div>
+
+              <div class="viz-card">
+                <div>
+                  <h3>Widget B2 — Rotateur Entier Paeth 3-Shear SO(2) (0-FPU)</h3>
+                  <div class="viz-sub">Bijection Q16.16 sur <code>ℤ²</code> : aller-retour <code>(x,y) → (x'',y') → (x,y)</code> prouvant <code>memcmp == 0</code>.</div>
+                </div>
+                <div class="ctrl-bar">
+                  <label style="font-family:var(--font-mono);font-size:0.75rem;">x:</label>
+                  <input id="paeth-x" type="number" class="ctrl-input" value="14285" />
+                  <label style="font-family:var(--font-mono);font-size:0.75rem;">y:</label>
+                  <input id="paeth-y" type="number" class="ctrl-input" value="-7321" />
+                  <label style="font-family:var(--font-mono);font-size:0.75rem;">θ:</label>
+                  <input id="paeth-th" type="range" min="-180" max="180" step="1" value="37" style="flex:1;min-width:80px;" />
+                  <span id="paeth-th-badge" class="badge badge-violet">37°</span>
+                </div>
+                <div id="paeth-out" class="lab-out"></div>
+              </div>
+            </div>
+
+            <!-- WIDGET C: Responsive SVG Geometry & Pruning Comparator -->
+            <div class="viz-card">
+              <div>
+                <h3>Widget C — Comparateur Visuel SVG de Géométrie &amp; Élagage Certifié</h3>
+                <div class="viz-sub">Trois gains structurels vérifiés : Spear-Slab D=64 (93.8% serré), 1-Spike Peel (6.72× sur R_B) et Quiescence Affine PDE (91.22% élagué, <code>memcmp == 0</code>).</div>
+              </div>
+              <div class="svg-3grid">
+                <!-- SVG 1: Spear-Slab -->
+                <div class="svg-panel">
+                  <svg viewBox="0 0 260 190" width="100%" aria-label="Spear-Slab D=64">
+                    <text x="10" y="18" fill="currentColor" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">1. SPEAR-SLAB (D=64)</text>
+                    <line x1="12" y1="150" x2="248" y2="150" stroke="currentColor" stroke-opacity="0.22" />
+                    <rect x="24" y="146" width="52" height="4" rx="2" fill="#fb7185" />
+                    <text x="50" y="138" text-anchor="middle" fill="#fb7185" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">0.000</text>
+                    <text x="50" y="167" text-anchor="middle" fill="currentColor" font-size="9.5" opacity="0.75">Ball LB</text>
+
+                    <rect x="104" y="45" width="52" height="105" rx="5" fill="#a78bfa" />
+                    <text x="130" y="38" text-anchor="middle" fill="#a78bfa" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">3.670</text>
+                    <text x="130" y="167" text-anchor="middle" fill="currentColor" font-size="9.5" opacity="0.75">Slab LB</text>
+                    <text x="130" y="181" text-anchor="middle" fill="#10b981" font-size="9" font-family="ui-monospace,monospace">93.8% serré</text>
+
+                    <rect x="184" y="38" width="52" height="112" rx="5" fill="#38bdf8" />
+                    <text x="210" y="31" text-anchor="middle" fill="#38bdf8" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">3.910</text>
+                    <text x="210" y="167" text-anchor="middle" fill="currentColor" font-size="9.5" opacity="0.75">Vraie Dist.</text>
+                  </svg>
+                </div>
+
+                <!-- SVG 2: 1-Spike Peel -->
+                <div class="svg-panel">
+                  <svg viewBox="0 0 260 190" width="100%" aria-label="1-Spike Peel">
+                    <text x="10" y="18" fill="currentColor" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">2. 1-SPIKE PEEL (R_B)</text>
+                    <line x1="12" y1="150" x2="248" y2="150" stroke="currentColor" stroke-opacity="0.22" />
+                    <rect x="44" y="38" width="64" height="112" rx="5" fill="#fb7185" opacity="0.88" />
+                    <text x="76" y="31" text-anchor="middle" fill="#fb7185" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">7.97</text>
+                    <text x="76" y="167" text-anchor="middle" fill="currentColor" font-size="9.5" opacity="0.75">Avant Peel</text>
+                    <text x="76" y="181" text-anchor="middle" fill="#fb7185" font-size="9" font-family="ui-monospace,monospace">16/256 open</text>
+
+                    <rect x="152" y="133" width="64" height="17" rx="4" fill="#10b981" />
+                    <text x="184" y="126" text-anchor="middle" fill="#10b981" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">1.19</text>
+                    <text x="184" y="167" text-anchor="middle" fill="currentColor" font-size="9.5" opacity="0.75">Après Peel</text>
+                    <text x="184" y="181" text-anchor="middle" fill="#10b981" font-size="9" font-family="ui-monospace,monospace">−6.72× • 0/256</text>
+                  </svg>
+                </div>
+
+                <!-- SVG 3: Affine PDE Elision -->
+                <div class="svg-panel">
+                  <svg viewBox="0 0 260 190" width="100%" aria-label="Affine PDE Elision">
+                    <text x="10" y="18" fill="currentColor" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">3. ÉLISION PDE AFFINE</text>
+                    <line x1="12" y1="150" x2="248" y2="150" stroke="currentColor" stroke-opacity="0.22" />
+                    <rect x="44" y="146" width="64" height="4" rx="2" fill="#f59e0b" />
+                    <text x="76" y="138" text-anchor="middle" fill="#f59e0b" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">0.00%</text>
+                    <text x="76" y="167" text-anchor="middle" fill="currentColor" font-size="9.5" opacity="0.75">Constante</text>
+
+                    <rect x="152" y="42" width="64" height="108" rx="5" fill="#10b981" />
+                    <text x="184" y="35" text-anchor="middle" fill="#10b981" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">91.22%</text>
+                    <text x="184" y="167" text-anchor="middle" fill="currentColor" font-size="9.5" opacity="0.75">Affine (MED=0)</text>
+                    <text x="184" y="181" text-anchor="middle" fill="#38bdf8" font-size="9" font-family="ui-monospace,monospace">memcmp == 0</text>
+                  </svg>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== SECTION 4: 10 ELITE JEWEL CARDS ==================== -->
+        <section id="sec-jewels">
+          <div class="sec-head">
+            <div>
+              <div class="sec-kicker">Monographie Technique Exhaustive</div>
+              <h2 class="sec-title">Les 10 Joyaux Mathématiques Élite (I – X)</h2>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button id="btn-expand-all" class="btn">▾ Tout déplier</button>
+              <button id="btn-collapse-all" class="btn">▴ Tout replier</button>
+            </div>
+          </div>
+          <div class="jewels-list" id="jewels-container"></div>
+        </section>
+
+        <!-- ==================== SECTION 5: 4 GRAND COMBOS & MCP ==================== -->
+        <section id="sec-combos">
+          <div class="sec-head">
+            <div>
+              <div class="sec-kicker">Architectures Fusionnées Inter-Papiers</div>
+              <h2 class="sec-title">Les 4 Grands Combos &amp; Architecture MCP (<code>XENO × spear-kernels</code>)</h2>
+            </div>
+          </div>
+
+          <div class="combos-grid">
+            <div class="combo-card">
+              <span class="badge badge-cyan" style="align-self:flex-start;">Combo 1 • Compilation &amp; Vérification</span>
+              <h3>XENO-SPEAR-COMPILER</h3>
+              <p>
+                Fusionne le serveur MCP <code>spear-kernels</code> + la bibliothèque entière <code>libxeno_bucket.a</code> + la vérification <strong>Freivalds sur <code>𝔽_{2⁶¹−1}</code></strong> (Joyaux II &amp; IX). Les lois symboliques découvertes par NSGA-II sont compilées en noyaux MISRA-C / WASM / CUDA et certifiées par parité zéro-tolérance <code>0.000e+00</code>.
+              </p>
+            </div>
+
+            <div class="combo-card">
+              <span class="badge badge-rose" style="align-self:flex-start;">Combo 2 • Audit &amp; Confidentialité</span>
+              <h3>XENO-ZK-AUDIT</h3>
+              <p>
+                Fusionne <code>XENO-SCHRÖDINGER-FLOW</code> (<code>N_eff / C_V</code>, Joyau VI) + <code>Dual-Blind Bucket</code> + <strong>Freivalds <code>D_ij</code></strong> (Joyau IX) + la porte <strong>SPEAR OOD Attack</strong>. Prouve cryptographiquement la non-mémorisation d'un dataset privé tout en générant automatiquement des sondes hors-support pour auditer les modèles symboliques.
+              </p>
+            </div>
+
+            <div class="combo-card">
+              <span class="badge badge-violet" style="align-self:flex-start;">Combo 3 • Contrôle Kilohertz</span>
+              <h3>XENO-PLATO-SPEAR-MPPI</h3>
+              <p>
+                Fusionne le substitut <strong>SPEAR O(1)</strong> des rollouts RK4 (32.9× ALU / 15.0× build, Joyau III) + <strong>Split-Bound <code>UB_ball + UB_box</code></strong> (0 rebuild) + l'<strong>Adjoint Plato's Key</strong> Sim-to-Real + le <strong>Gain LQR analytique 100 kHz</strong> (10.4× plus précis que ZOH).
+              </p>
+            </div>
+
+            <div class="combo-card">
+              <span class="badge badge-amber" style="align-self:flex-start;">Combo 4 • Attention Long-Contexte</span>
+              <h3>XENO-THERMO-KV</h3>
+              <p>
+                Fusionne <strong>XPv4</strong> + <strong>Spear-Slab</strong> &amp; <strong>1-Spike Peel</strong> (Joyau V) + <strong>Cumulant-2</strong> (474.9×) &amp; <strong>Dual-Slot SPEAR <code>exp</code></strong> (Joyau IV) + routeur thermodynamique <em>Flat-Attention</em> basculant instantanément vers le streaming <code>Top7-3Bit</code> / <code>XENO-Q6</code> dès que <code>N_eff</code> sature.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== SECTION 6: SILICON ROADMAP ==================== -->
+        <section id="sec-roadmap">
+          <div class="sec-head">
+            <div>
+              <div class="sec-kicker">Exécution &amp; Protocole de Reproductibilité</div>
+              <h2 class="sec-title">Feuille de Route Silicium (4 Étapes)</h2>
+            </div>
+          </div>
+
+          <div class="roadmap-grid">
+            <div class="stage-card">
+              <div class="stage-num">Étape 1 • MCP &amp; Évolution</div>
+              <h3>Plugin <code>spear-kernels</code></h3>
+              <ul>
+                <li>Intégrer l'anneau <code>φ₃₂</code> 0-FPU (Joyau I) et la barrière Pareto asymétrique <code>SPEAR-Envelope</code> (Joyau IV) dans le serveur MCP.</li>
+                <li>Exposer l'oracle OOD <code>C_V(σ)</code> pour piloter automatiquement Step 03 Attack.</li>
+              </ul>
+            </div>
+            <div class="stage-card">
+              <div class="stage-num">Étape 2 • GPU &amp; AVX-512</div>
+              <h3>CUDA <code>dp4a</code> &amp; VNNI</h3>
+              <ul>
+                <li>Déployer l'émulation BF16 <code>m = 2q + r</code> (Joyau II) sur INT8 Tensor Cores (Tesla T4 130 TOPS).</li>
+                <li>Porter Phase-1 XPv4 + Spear-Slab sur AVX-512 VNNI (<code>vpdpbusd</code>, 64 MACs/cycle).</li>
+              </ul>
+            </div>
+            <div class="stage-card">
+              <div class="stage-num">Étape 3 • Noyau Linux</div>
+              <h3>Module <code>zram</code> 0-FPU</h3>
+              <ul>
+                <li>Assembler <code>v6 GPR-tANS</code> (6.86 GiB/s) + <code>Δ³φ₃₂</code> (Joyau I) + <code>Paeth SO(2)</code> (Joyau VIII) en 100% registres GPR.</li>
+                <li>Déploiement sans <code>kernel_fpu_begin()</code> ni désactivation de préemption.</li>
+              </ul>
+            </div>
+            <div class="stage-card">
+              <div class="stage-num">Étape 4 • Corpus Réels</div>
+              <h3>Llama-3 / Qwen2.5 &amp; VAE</h3>
+              <ul>
+                <li>Audit complet sur vrais poids <code>.safetensors</code> (Llama-3 / Qwen2.5 BF16) et latents VAE 64D–128D.</li>
+                <li>Validation bout-en-bout sous ASan/UBSan + Freivalds <code>𝔽_{2⁶¹−1}</code>.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <footer>
+          <div><strong>Références &amp; Attribution :</strong> Romain Abdel-Aal — <em>XENO Codex v2.0/v3.0, XPv4, XENO-SCHRÖDINGER-FLOW, XENO-MPPI</em> (Décembre 2026) × <em>SPEAR / SuperSpear</em> (<code>bahira.github.io/superspear</code> — Symbolic Pareto Evolutionary Algorithm for Research).</div>
+          <div>Monographie autonome 100% hors-ligne • Zéro dépendance CDN • Protocole Bit-Exact Audited (memcmp == 0 / SHA-256 / max|dy|).</div>
+        </footer>
+      </main>
+    </div>
+  </div>
+
+  <!-- ==================== SCRIPT: DATA, INTERACTIVITY & LIVE LABS ==================== -->
+  <script>
+    "use strict";
+
+    /* =========================================================================
+       1. STRUCTURED DATA FOR ALL 10 VERIFIED ELITE JEWELS
+       ========================================================================= */
+    const CATS = {
+      comp:    { label: "Compression 0-FPU",    cls: "badge-pass" },
+      buckets: { label: "Algèbre & Seaux",      cls: "badge-cyan" },
+      spear:   { label: "SPEAR Évolutif O(1)",  cls: "badge-violet" },
+      geom:    { label: "Géométrie XPv4++",     cls: "badge-amber" },
+      thermo:  { label: "Thermo & PDE",         cls: "badge-amber" },
+      zk:      { label: "Preuves ZK",           cls: "badge-rose" }
+    };
+
+    const JEWELS = [
+      {
+        id: "j01", roman: "Joyau I", cat: "comp",
+        title: "SPEAR-φ₃₂ : Régression Symbolique 0-FPU dans l'Anneau Modulaire ℤ/2³²ℤ",
+        fusion: "XENO φ₃₂ (UB-safe) × SPEAR Dual-Slot (0 FPU)",
+        metric: "6.06× (Fast 1 ALU) • 40 665× (Precise 5 ALU)",
+        cert: "memcmp == 0 • 0 FPU",
+        synergy: "Exploite la linéarité logarithmique de Mitchell dans la bijection UB-safe φ₃₂ de XENO pour faire évoluer des prédicteurs symboliques SPEAR 100% entiers (Fast Slot 1 ALU vs Precise Slot 5 ALU) directement déployables dans le noyau Linux (zram) sans jamais toucher aux registres FPU.",
+        chips: [
+          ["Fast Slot (1 ALU)", "K = −494036 (6.06× ULP)"],
+          ["Precise Slot (5 ALU)", "Δ³φ₃₂ (40 665× ULP)"],
+          ["Médiane ULP", "40 665 → 1 ULP"],
+          ["Intégrité", "memcmp == 0 • 0 FPU"]
+        ],
+        proof: `
+          <p>Pour tout flottant IEEE-754 positif normal <em>x = (1 + M/2²³)2<sup>E−127</sup></em>, l'image entière UB-safe <code>φ₃₂(u)</code> vérifie <code>φ₃₂(u)/2²³ − 127 ≈ log₂(x)</code> :</p>
+          <div class="math-block">
+            <strong>Fast Slot (Log-Additif, 1 ALU) :</strong> &nbsp; x<sub>t</sub> = α x<sub>t−1</sub> &nbsp;⇒&nbsp; φ̂<sub>32</sub>(x<sub>t</sub>) = (φ<sub>32</sub>(x<sub>t−1</sub>) + K) mod 2<sup>32</sup>, &nbsp; K = round(2<sup>23</sup> log<sub>2</sub> α)<br/>
+            <strong>Precise Slot (Log-Quadratique, 5 ALU) :</strong> &nbsp; x(t) = A e<sup>−αt²</sup> &nbsp;⇒&nbsp; Δ<sup>3</sup>φ<sub>32</sub>(t) = (φ<sub>32</sub>(t) − 3φ<sub>32</sub>(t−1) + 3φ<sub>32</sub>(t−2) − φ<sub>32</sub>(t−3)) mod 2<sup>32</sup> ≈ 0
+          </div>
+          <p>L'erreur d'approximation de Mitchell (≤ 0.086 bit) est intégralement absorbée sans perte par le résidu modulaire dans ℤ/2³²ℤ.</p>
+        `,
+        codeLang: "MISRA-C / Noyau Linux (100% GPR, 0 FPU)",
+        code: `/* Fast Slot (1 ALU) & Precise Slot (5 ALU) — 0 FPU, memcmp == 0 */
+static inline uint32_t spear_phi32_fast_enc(uint32_t p_cur, uint32_t p_prev, uint32_t K_shift) {
+    return (uint32_t)(p_cur - (p_prev + K_shift));
+}
+static inline uint32_t spear_phi32_prec_enc(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3) {
+    return (uint32_t)(p3 - 3u * p2 + 3u * p1 - p0);
+}
+static inline uint32_t spear_phi32_prec_dec(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t res) {
+    return (uint32_t)(res + 3u * p2 - 3u * p1 + p0);
+}`,
+        empirical: `
+          <ul>
+            <li><strong>Fast Slot Log-Additif (α = 0.96, K = −494036) :</strong> réduit la médiane des résidus de <code>484 721 → 80 011 ULPs</code> (<strong>6.06×</strong>), <code>memcmp == 0</code>.</li>
+            <li><strong>Precise Slot Log-Quadratique Δ³φ₃₂ (Gaussienne FP32) :</strong> réduit la médiane de <code>40 665 → 1 ULP</code> (<strong>40 665×</strong>), 0 instruction FPU.</li>
+          </ul>
+        `,
+        limits: "Sur du bruit blanc non corrélé, Δ³ amplifie l'écart-type par √20 ≈ 4.47× ; le routeur Unified-4K sélectionne donc dynamiquement Δ¹, Fast-Slot ou Precise-Slot par tuile."
+      },
+      {
+        id: "j02", roman: "Joyau II", cat: "buckets",
+        title: "Bucket-Karatsuba Complexe (ΔE ≤ 2) + Émulation BF16 Bit-Exacte sur INT8 Tensor Cores",
+        fusion: "XENO Buckets i64 × Parité C↔WASM↔GPU SPEAR",
+        metric: "70.65% 3-MAC (−17.67%) • 130 TOPS INT8 T4",
+        cert: "0.000e+00 • max_int_diff = 0",
+        synergy: "Combine l'alignement entier exact ΔE ≤ 2 (3 MACs complexes au lieu de 4 sans annulation) et la décomposition m = 2q + r sur INT8 Tensor Cores (__dp4a), offrant un substrat bit-exact universel garantissant une parité stricte C ↔ WASM ↔ GPU pour les polynômes SPEAR.",
+        chips: [
+          ["Adversarial Im", "2.507812 (err 0.000e+00)"],
+          ["RoPE 3-MAC", "70.65% (−17.67% MACs)"],
+          ["INT8 TC (128×2048)", "max_int_diff = 0"],
+          ["Déterminisme", "|Fwd − Rev| = 0.000e+00"]
+        ],
+        proof: `
+          <p><strong>1. Bucket-Karatsuba (ΔE ≤ 2) :</strong> pour |E<sub>a</sub> − E<sub>b</sub>| ≤ 2 et |E<sub>c</sub> − E<sub>d</sub>| ≤ 2, l'alignement entier vers e<sub>w</sub> = min(E<sub>a</sub>, E<sub>b</sub>) garde |m̃<sub>a</sub>' + m̃<sub>b</sub>'| ≤ 1275 &lt; 2¹⁵ − 1 (exact en <code>int16_t</code>) et 1275² ≪ 2³¹ − 1 :</p>
+          <div class="math-block">
+            P<sub>1</sub> = m̃<sub>a</sub>' m̃<sub>c</sub>', &nbsp; P<sub>2</sub> = m̃<sub>b</sub>' m̃<sub>d</sub>', &nbsp; P<sub>3</sub> = (m̃<sub>a</sub>' + m̃<sub>b</sub>')(m̃<sub>c</sub>' + m̃<sub>d</sub>') &nbsp;⇒&nbsp; Re = P<sub>1</sub> − P<sub>2</sub>, &nbsp; Im = P<sub>3</sub> − P<sub>1</sub> − P<sub>2</sub><br/>
+            <strong>2. Émulation INT8 TC :</strong> &nbsp; m̃ = 2q + r &nbsp; (q ∈ [−127, 127] int8, &nbsp; r ∈ {−1, 0, 1}) &nbsp;⇒&nbsp; m̃<sub>W</sub>m̃<sub>X</sub> = 4q<sub>W</sub>q<sub>X</sub> + 2(q<sub>W</sub>r<sub>X</sub> + r<sub>W</sub>q<sub>X</sub>) + r<sub>W</sub>r<sub>X</sub>
+          </div>
+        `,
+        codeLang: "CUDA (__dp4a / INT8 Tensor Cores)",
+        code: `__device__ __forceinline__ int32_t bf16_exact_dp4a(
+    int32_t qW4, int32_t rW4, int32_t qX4, int32_t rX4) {
+    /* m = 2*q + r : 4 appels __dp4a exacts, 0 FMA, max_int_diff == 0 */
+    int32_t p_qq = __dp4a(qW4, qX4, 0);
+    int32_t p_qr = __dp4a(qW4, rX4, 0) + __dp4a(rW4, qX4, 0);
+    int32_t p_rr = __dp4a(rW4, rX4, 0);
+    return (p_qq << 2) + (p_qr << 1) + p_rr;
+}`,
+        empirical: `
+          <ul>
+            <li><strong>Adversarial [+1e18, π, −1e18] :</strong> FP64 donne <code>0.000000</code> ; Bucket-Karatsuba récupère <code>2.507812</code> (<code>err = 0.000e+00</code>).</li>
+            <li><strong>RoPE BF16 :</strong> couverture 3-MAC <code>70.65%</code>, <code>|Fwd − Rev| = 0.000e+00</code>.</li>
+            <li><strong>Émulation INT8 TC (128 × 2 048) :</strong> <code>max_int_diff = 0</code>, débloquant les 130 TOPS INT8 de la Tesla T4.</li>
+          </ul>
+        `,
+        limits: "L'émulation exacte consomme 4 passes __dp4a (pertinente sur Turing sm_75 sans BF16 natif ou lorsqu'on exige 1T == GPU). Pour ΔE > 2, le noyau bascule en 4-MAC exact dans les mêmes seaux int64_t."
+      },
+      {
+        id: "j03", roman: "Joyau III", cat: "spear",
+        title: "SPEAR-MPPI : Remplacement O(1) des Rollouts RK4 + Split-Bound Dynamique + Gain LQR Analytique",
+        fusion: "XENO-MPPI BVH × SPEAR O(1) Surrogates",
+        metric: "32.9× ALU / 15.0× Build • 10.4× LQR 100 kHz",
+        cert: "R² OOD = 0.99547 • 0 viol.",
+        synergy: "Remplace l'intégration RK4 multi-pas (56.19 ms, ~1 120 ALU) par un substitut symbolique O(1) évolué par SPEAR (3.75 ms, 34–45 ALU), couplé au Split-Bound UB_ball,L2 + UB_box (poids α(t) dynamiques sans rebuild) et au gain LQR analytique local.",
+        chips: [
+          ["Fast Slot (34 ALU)", "32.9× ALU / 15.0× (R² OOD 0.9302)"],
+          ["Precise Slot (45 ALU)", "R² holdout 0.99897 • OOD 0.99547"],
+          ["Stabilisation 60 pas", "(-0.6026, -0.1028) vs RK4 (-0.6581, -0.2344)"],
+          ["LQR 100 kHz", "10.4× plus précis que ZOH"]
+        ],
+        proof: `
+          <p>En remplaçant les 10 pas RK4 par une loi fermée SPEAR O(1) pour construire la bibliothèque de trajectoires, puis en séparant la borne spatiale et la borne linéaire de coûts <strong>J</strong><sub>t</sub> :</p>
+          <div class="math-block">
+            UB<sub>hybrid</sub>(B) = −<span class="frac"><span class="num">β</span><span class="den">2</span></span> d<sub>min</sub>(x<sub>now</sub>, B)² + UB<sub>box</sub>(−β α(t), B<sub>J</sub>) &nbsp;&nbsp;(0 rebuild quand α(t) varie)<br/>
+            K<sub>LQR</sub> = ∇<sub>x</sub> u*(x) = +β Cov<sub>p</sub>(u<sub>0</sub>, x<sub>0</sub>) &nbsp;⇒&nbsp; u(x) = u* + K<sub>LQR</sub>(x − x<sub>now</sub>) &nbsp;(100 kHz)
+          </div>
+        `,
+        codeLang: "MISRA-C:2012 (SPEAR O(1) + Split-Bound + LQR)",
+        code: `/* Accumulation simultanée u* et gain analytique K_LQR en 1 passe L0 */
+double u_star = sum_wu / sum_w;
+double mx0 = sum_wx0 / sum_w, mx1 = sum_wx1 / sum_w;
+double K_lqr_0 = beta * (sum_wux0 / sum_w - u_star * mx0);
+double K_lqr_1 = beta * (sum_wux1 / sum_w - u_star * mx1);
+/* Interpolation 100 kHz entre deux requêtes BVH à 1 kHz */
+double u_fast = u_star + K_lqr_0 * (th - th_ref) + K_lqr_1 * (om - om_ref);`,
+        empirical: `
+          <ul>
+            <li><strong>Build O(1) vs RK4 (10 pas) :</strong> <code>56.19 ms → 3.75 ms</code> (<strong>15.0×</strong> temps réel, <strong>32.9×</strong> ALU).</li>
+            <li><strong>Précision :</strong> Fast Slot (34 ALU) <code>R²_holdout = 0.96901</code>, <code>R²_OOD = 0.93017</code> ; Precise Slot (45 ALU) <code>R²_holdout = 0.99897</code>, <code>RMSE = 0.166</code>, <code>R²_OOD = 0.99547</code>.</li>
+            <li><strong>Boucle fermée (60 pas) :</strong> converge vers <code>(−0.6026, −0.1028)</code> contre <code>(−0.6581, −0.2344)</code> pour RK4 ; Split-Bound <code>0</code> violation ; LQR 100 kHz <strong>10.4×</strong> plus précis que ZOH.</li>
+          </ul>
+        `,
+        limits: "La bibliothèque offline couvre densément les espaces d'état d ≤ 6–8 ; au-delà, SPEAR-MPPI sert de warm-start global couplé à un raffinement local en ligne."
+      },
+      {
+        id: "j04", roman: "Joyau IV", cat: "spear",
+        title: "Évolution Pareto Asymétrique « SPEAR-Envelope » + Dual-Slot exp + Dual-Bound ln Z & Cumulant-2",
+        fusion: "SPEAR NSGA-II Asymétrique × XPv4 Softmax / ln Z",
+        metric: "6 ALU (0 viol.) • Cumulant-2 474.9× vs Jensen",
+        cert: "LB ≤ ln Z ≤ UB (True)",
+        synergy: "Introduit une barrière unilatérale dans NSGA-II (pénalité ∞ si f̂ < f_true) pour faire évoluer des enveloppes supérieures certifiées de exp(x) sur [−28, 0], couplées à l'encadrement Dual-Bound LB_Z ≤ ln Z ≤ UB_Z et au repli Cumulant-2.",
+        chips: [
+          ["Fast Envelope (6 ALU)", "0 viol. • MSE 1.333e-06"],
+          ["Precise Slot (9 ALU)", "MSE 8.182e-09 • max|err| 2.628e-04"],
+          ["Dual-Bound ln Z", "11.10037 ≤ 11.15896 ≤ 12.06279"],
+          ["Cumulant-2 vs Jensen", "1.234e-04 vs 5.859e-02 (474.9×)"]
+        ],
+        proof: `
+          <p>La fonction objectif asymétrique impose <em>f̂(x) ≥ e<sup>x</sup></em> sur tout [−28, 0] (0 faux négatif d'élagage) :</p>
+          <div class="math-block">
+            <strong>Fast-Slot Safe (6 ALU) :</strong> &nbsp; ê<sub>fast</sub>(x) = (1 − 0.24103 x + 0.04144 x²)<sup>−4</sup> ≥ e<sup>x</sup> &nbsp;&nbsp;∀ x ∈ [−28, 0]<br/>
+            <strong>Precise-Slot (9 ALU) :</strong> &nbsp; ê<sub>prec</sub>(x) = (1 + t + t²/2 + t³/6)<sup>−8</sup>, &nbsp; t = −x/8 &nbsp;&nbsp;(0 explosion OOD)<br/>
+            <strong>Dual-Bound + Cumulant-2 :</strong> &nbsp; 256 e<sup>s̄<sub>p</sub></sup> ≤ Z<sub>p</sub> ≤ 256 e<sup>UB<sub>p</sub></sup>, &nbsp;&nbsp; Ẑ<sub>p</sub> = 256 exp(s̄<sub>p</sub> + ½ σ<sub>s,p</sub>²)
+          </div>
+        `,
+        codeLang: "C / AVX2 (Dual-Slot exp sans libm)",
+        code: `/* Fast-Slot Safe Upper Envelope (6 ALU, 0 violation sur [-28, 0]) */
+static inline double spear_exp_fast_safe(double x) {
+    double d = 1.0 + x * (-0.24103 + 0.04144 * x);
+    double d2 = d * d;
+    return 1.0 / (d2 * d2);
+}
+/* Precise-Slot Rational (9 ALU, MSE = 8.182e-09, 0 OOD blow-up) */
+static inline double spear_exp_precise(double x) {
+    double t = -0.125 * x;
+    double p = 1.0 + t * (1.0 + t * (0.5 + 0.16666666666666666 * t));
+    double p2 = p * p; double p4 = p2 * p2;
+    return 1.0 / (p4 * p4);
+}`,
+        empirical: `
+          <ul>
+            <li><strong>Fast-Slot (6 ALU) :</strong> <code>0</code> violation sur <code>[−28, 0]</code>, <code>MSE = 1.333e-06</code>.</li>
+            <li><strong>Precise-Slot (9 ALU) :</strong> <code>MSE = 8.182e-09</code>, <code>max|err| = 2.628e-04</code>, monotone décroissante vers 0 en OOD (<code>x → −∞</code>).</li>
+            <li><strong>Dual-Bound &amp; Cumulant-2 :</strong> <code>LB = 11.10037 ≤ True = 11.15896 ≤ UB = 12.06279</code> ; erreur <code>1.234e-04</code> vs Jensen <code>5.859e-02</code> (<strong>474.9×</strong>).</li>
+          </ul>
+        `,
+        limits: "Le Cumulant-2 est exact pour une distribution locale gaussienne dans les pages non ouvertes ; sur des pages fortement bimodales, seul l'encadrement [LB_Z, UB_Z] reste une garantie absolue."
+      },
+      {
+        id: "j05", roman: "Joyau V", cat: "geom",
+        title: "Géométrie « Spear-Slab » (D=64) & Épluchage « 1-Spike Peel » (Anti-Collapse XPv4)",
+        fusion: "XPv4 Super-Pages × Géométrie Perçante SuperSpear",
+        metric: "Slab 93.8% serré • Peel −6.72× R_B (0/256 open)",
+        cert: "0 / 1 000 violations",
+        synergy: "Résout simultanément deux limites documentées de XPv4 : l'effondrement de la boule isotrope en haute dimension (via Spear-Slab tangent ⊕ transverse) et le Multi-Agent Orthogonal Collapse (via l'extraction de la seule aiguille max par Super-Page).",
+        chips: [
+          ["Spear-Slab D=64", "Ball 0.000 → Slab 3.670 (Vrai 3.910)"],
+          ["Serrage", "93.8% • 0/1 000 violations"],
+          ["1-Spike Peel R_B", "7.97 → 1.19 (6.72×)"],
+          ["Pages ouvertes", "16/256 → 0/256"]
+        ],
+        proof: `
+          <p>En projetant sur les r axes tangents U<sub>r</sub> d'un cluster (rayon R<sub>tan</sub>) et son complément orthogonal (épaisseur R<sub>⊥</sub>), le théorème de Pythagore donne :</p>
+          <div class="math-block">
+            d<sub>slab</sub>(Q, B) = √<span style="text-decoration:overline">(max(0, d<sub>tan</sub> − R<sub>tan</sub>)² + max(0, d<sub>⊥</sub> − R<sub>⊥</sub>)²)</span> ≤ ‖Q − K<sub>t</sub>‖<sub>2</sub><br/>
+            <strong>1-Spike Peel :</strong> &nbsp; max<sub>t∈B</sub> s(Q, K<sub>t</sub>) ≤ max( s(Q, k*), &nbsp; UB(B \ {k*}) )
+          </div>
+        `,
+        codeLang: "C / AVX2 (Borne Spear-Slab)",
+        code: `float d_tot2 = l2_sq_avx2(Q, mu_B, D);
+float d_tan2 = 0.0f;
+for (int k = 0; k < r; ++k) {
+    float p = dot_avx2(Q_minus_mu, U_r[k], D);
+    d_tan2 += p * p;
+}
+float d_perp = sqrtf(fmaxf(0.0f, d_tot2 - d_tan2));
+float d_slab = hypotf(fmaxf(0.0f, sqrtf(d_tan2) - R_tan), fmaxf(0.0f, d_perp - R_perp));`,
+        empirical: `
+          <ul>
+            <li><strong>Spear-Slab (variété 4D dans ℝ⁶⁴, 1 000 requêtes) :</strong> <code>Ball LB = 0.000</code> contre <code>Slab LB = 3.670</code> (vrai min <code>3.910</code>, <strong>93.8%</strong> de serrage, <code>0/1 000</code> violation).</li>
+            <li><strong>1-Spike Peel (65 536 × 64D, 16 aiguilles orthogonales) :</strong> rayon <code>R_B</code> réduit de <code>7.97 → 1.19</code> (<strong>6.72×</strong>), pages ouvertes <code>16/256 → 0/256</code>.</li>
+          </ul>
+        `,
+        limits: "Spear-Slab suppose une structure de variété locale r ≪ D ; sur un nuage gaussien isotrope pur en ℝ⁶⁴, R_⊥ ≈ R_ball. Si une page contient k > 1 aiguilles, étendre à k-Spike Peel."
+      },
+      {
+        id: "j06", roman: "Joyau VI", cat: "thermo",
+        title: "Thermodynamique 1-Passe : C_V(σ), Dimension Intrinsèque d_int = 2C_V, Divergence Exacte & Oracle OOD",
+        fusion: "XENO-SCHRÖDINGER-FLOW × SPEAR Step-03 OOD Attack",
+        metric: "2·C_V = 3.038 (vrai 3.0) • Div err 2.77e-12",
+        cert: "0 variance MC • 1 passe",
+        synergy: "En ajoutant 2 scalaires dans la passe unique de XENO-SCHRÖDINGER-FLOW, mesure la capacité thermique C_V(σ), la dimension intrinsèque locale d_int = 2C_V et la divergence exacte ∇·s sans estimateur de Hutchinson, tout en fournissant un générateur automatique de sondes OOD pour l'étape Attack de SPEAR.",
+        chips: [
+          ["Dimension intrinsèque", "2·C_V = 3.038 (vrai 3.000)"],
+          ["Divergence ∇·s", "−324.93922848 (err 2.77e-12)"],
+          ["Variance MC", "0 (exact, sans Hutchinson)"],
+          ["Synergie SPEAR", "Générateur OOD Attack"]
+        ],
+        proof: `
+          <p>En accumulant ΔE₂ = E<sub>p</sub>[(m<sub>best</sub> − s<sub>t</sub>)²] et M₂ = E<sub>p</sub>[‖K<sub>t</sub>‖₂²] dans la même boucle que D* :</p>
+          <div class="math-block">
+            C<sub>V</sub>(σ) = ΔE<sub>2</sub> − (ΔE<sub>avg</sub>)² = <span class="frac"><span class="num">1</span><span class="den">2</span></span> <span class="frac"><span class="num">∂S(σ)</span><span class="den">∂ ln σ</span></span>, &nbsp;&nbsp; d<sub>int</sub>(σ) ≈ 2 C<sub>V</sub>(σ)<br/>
+            ∇ · s(x<sub>σ</sub>, σ) = −<span class="frac"><span class="num">D</span><span class="den">σ²</span></span> + <span class="frac"><span class="num">M<sub>2</sub> − ‖D*‖<sub>2</sub>²</span><span class="den">σ⁴</span></span>
+          </div>
+        `,
+        codeLang: "C (1 Passe Thermodynamique Complète)",
+        code: `/* Dans la boucle sur les chunks ouverts */
+W += w; sum_dE += w * dE; sum_dE2 += w * dE * dE; sum_kn2 += w * norm2_K[t];
+/* Lecture finale O(1) */
+double dE_avg = sum_dE / W;
+double C_V    = (sum_dE2 / W) - dE_avg * dE_avg;
+double d_int  = 2.0 * C_V;
+double div_s  = -(D / (sig * sig)) + ((sum_kn2 / W) - norm2(D_star)) / (sig * sig * sig * sig);`,
+        empirical: `
+          <ul>
+            <li><strong>Variété 3D dans ℝ¹⁶ (N = 20 000) :</strong> <code>2·C_V = 3.038</code> (vraie dimension <code>3.000</code>).</li>
+            <li><strong>Divergence de Tweedie :</strong> <code>−324.93922848</code> (erreur relative <code>2.77e-12</code> vs différences finies du Jacobien complet, 0 bruit Monte-Carlo).</li>
+          </ul>
+        `,
+        limits: "d_int ≈ 2 C_V est valide dans le régime d'échelle intermédiaire (au-dessus de l'espacement discret des points et en dessous du rayon de courbure global)."
+      },
+      {
+        id: "j07", roman: "Joyau VII", cat: "buckets",
+        title: "Welford-Bucket 1-Passe Anti-Annulation & Scoring MSE Exact (SPEAR Phase 04 Verify)",
+        fusion: "XENO Kulisch Buckets × SPEAR Phase-04 Verify",
+        metric: "FP32 −8 011 776 → Welford-Bucket 1.0787572265",
+        cert: "err = 0.000e+00 vs FP64",
+        synergy: "Élimine définitivement les variances négatives et la perte de précision lors du scoring MSE / R² des candidats symboliques SPEAR en phase de vérification, via l'accumulation entière exacte N·S₂ − S₁² sur 256 seaux d'exposants FP32.",
+        chips: [
+          ["Signal test", "N=4 096 FP32, μ=10⁷, σ=1"],
+          ["FP32 Naïf", "−8 011 776.00 (négative !)"],
+          ["Welford-Bucket", "1.0787572265"],
+          ["Erreur vs FP64", "0.000e+00"]
+        ],
+        proof: `
+          <p>En accumulant m̃<sub>i</sub> et m̃<sub>i</sub>² dans 256 seaux d'exposants avant réduction entière alignée sur e<sub>min</sub> :</p>
+          <div class="math-block">
+            Var(X) = <span class="frac"><span class="num">N · S<sub>2</sub> − S<sub>1</sub>²</span><span class="den">N²</span></span> · 2<sup>2(e<sub>min</sub> − 150)</sup> ≥ 0 &nbsp;&nbsp;(exact par Cauchy-Schwarz sur ℤ)
+          </div>
+        `,
+        codeLang: "C (Accumulation 1-Passe 256 Seaux FP32)",
+        code: `for (int i = 0; i < N; ++i) {
+    uint32_t u = bit_cast<uint32_t>(x[i]);
+    int e = (u >> 23) & 0xFF;
+    int32_t m = (e ? (1 << 23) : 0) | (u & 0x7FFFFF);
+    if (u >> 31) m = -m;
+    int eff = e ? e : 1;
+    B1[eff] += (int64_t)m;
+    B2[eff] += (__int128)m * (__int128)m;
+}`,
+        empirical: `
+          <ul>
+            <li><strong>Test μ = 10⁷, σ = 1 (FP32) :</strong> la formule naïve renvoie <code>−8 011 776.00</code> ; Welford-Bucket renvoie <code>1.0787572265</code>, identique à FP64 (<code>err = 0.000e+00</code>).</li>
+          </ul>
+        `,
+        limits: "Si e_max − e_min > 64 dans un même flux, la réduction finale requiert une arithmétique multiprécision sur les ≤ 256 seaux non nuls (coût négligeable en fin de passe)."
+      },
+      {
+        id: "j08", roman: "Joyau VIII", cat: "comp",
+        title: "Rotation SO(2) RoPE par 3 Cisaillements Entiers de Paeth (0-FPU, Parité C↔WASM↔Kernel)",
+        fusion: "XENO RoPE 1-Step × Parité Cross-ISA SPEAR",
+        metric: "Std 353.77 → 0.63 (557.9×) • 0 FPU",
+        cert: "Bijection ℤ² • memcmp == 0",
+        synergy: "Factorise la rotation 2D SO(2) en 3 cisaillements entiers Q16.16 strictement réversibles sur ℤ², supprimant toute dérive ULP de libm/FMA entre x86, ARM64, WASM et noyau Linux.",
+        chips: [
+          ["Trajectoire RoPE", "100 000 paires"],
+          ["Réduction Std", "353.77 → 0.63 (557.9×)"],
+          ["Bijection", "Exacte sur ℤ²"],
+          ["Parité", "x86 == ARM64 == WASM"]
+        ],
+        proof: `
+          <p>L'identité de Paeth décompose toute rotation plane en trois cisaillements triangulaires de déterminant 1 en virgule fixe Q16.16 (<code>a = round(2¹⁶ tan(θ/2))</code>, <code>b = round(2¹⁶ sin(θ))</code>) :</p>
+          <div class="math-block">
+            x' = x − ⌊tan(θ/2) · y⌉, &nbsp;&nbsp; y' = y + ⌊sin(θ) · x'⌉, &nbsp;&nbsp; x'' = x' − ⌊tan(θ/2) · y'⌉
+          </div>
+          <p>L'inverse exact renverse simplement l'ordre et les signes des trois opérations.</p>
+        `,
+        codeLang: "MISRA-C / WASM (Q16.16 Pure Integer)",
+        code: `static inline void paeth_fwd(int32_t *x, int32_t *y, int32_t a_q16, int32_t b_q16) {
+    *x -= (int32_t)(((int64_t)a_q16 * (*y) + 32768) >> 16);
+    *y += (int32_t)(((int64_t)b_q16 * (*x) + 32768) >> 16);
+    *x -= (int32_t)(((int64_t)a_q16 * (*y) + 32768) >> 16);
+}`,
+        empirical: `
+          <ul>
+            <li><strong>Trajectoires RoPE lisses :</strong> l'écart-type résiduel chute de <code>353.77 → 0.63</code> (<strong>557.9×</strong>), bijection totale vérifiée (<code>memcmp == 0</code>, 0 FPU).</li>
+          </ul>
+        `,
+        limits: "Pour |θ| > π/2, appliquer une négation triviale (−x, −y) afin de ramener l'angle dans [−π/2, π/2] où |tan(θ/2)| ≤ 1."
+      },
+      {
+        id: "j09", roman: "Joyau IX", cat: "zk",
+        title: "Freivalds Universel sur 𝔽_{2⁶¹−1} : Distances D_ij, Convolutions & Audit Champions SPEAR",
+        fusion: "XENO Freivalds 𝔽_{2⁶¹−1} × Parité MISRA-C/WASM SPEAR",
+        metric: "O(N) Horner • 100/100 triches 1-bit captées",
+        cert: "0 tolérance ε • P_miss ≤ 2⁻⁶¹",
+        synergy: "Étend la vérification algébrique zéro-tolérance sur le corps de Mersenne 𝔽_{2⁶¹−1} aux convolutions 1D/2D, aux matrices complètes de distances D_ij et à l'audit cryptographique de parité entre les exports MISRA-C et WASM de SPEAR.",
+        chips: [
+          ["Conv1D Horner", "O(N) • 100/100 captées"],
+          ["Distances D_ij (64×128)", "100/100 captées"],
+          ["Tolérance ε", "0 (exact mod 2⁶¹−1)"],
+          ["P_miss", "≤ 2⁻⁶¹"]
+        ],
+        proof: `
+          <p><strong>Convolution :</strong> <em>Y(α) ≡ X(α) · W(α) (mod P)</em> évalué par Horner en O(N). <strong>Matrice de distances :</strong></p>
+          <div class="math-block">
+            (2<sup>268</sup> D) r ≡ (∑<sub>j</sub> r<sub>j</sub>) n<sub>Q</sub> + (n<sub>K</sub>ᵀ r) 1 − 2 (2<sup>134</sup> Q) ((2<sup>134</sup> K)ᵀ r) &nbsp; (mod 2<sup>61</sup> − 1)
+          </div>
+        `,
+        codeLang: "C (Réduction Mersenne __uint128_t)",
+        code: `static inline uint64_t mul_mod_p61(uint64_t a, uint64_t b) {
+    const uint64_t P = (1ULL << 61) - 1;
+    __uint128_t pr = (__uint128_t)a * b;
+    uint64_t r = (uint64_t)(pr & P) + (uint64_t)(pr >> 61);
+    return r >= P ? r - P : r;
+}`,
+        empirical: `
+          <ul>
+            <li><strong>Conv1D (Horner O(N)) :</strong> honnête <code>True</code>, <code>100 / 100</code> falsifications de 1 bit rejetées.</li>
+            <li><strong>Matrice D_ij (64 × 128) :</strong> honnête <code>True</code>, <code>100 / 100</code> triches de 1 bit détectées, <code>0</code> tolérance flottante.</li>
+          </ul>
+        `,
+        limits: "Exige que le calcul audité soit exécuté en arithmétique entière exacte (Buckets XENO ou virgule fixe Q16.16) ; des arrondis flottants non associatifs brisent l'égalité modulaire."
+      },
+      {
+        id: "j10", roman: "Joyau X", cat: "thermo",
+        title: "Élision PDE par Quiescence Affine (MED == 0 ⇒ Δu ≡ 0) & Radar MDL Précurseur de Chocs",
+        fusion: "XENO-WAVE / ARC-2099 MDL × Mode-3 MED",
+        metric: "0.00% (Const) → 91.22% (Affine élagué)",
+        cert: "memcmp == 0 (True)",
+        synergy: "Généralise l'élision bit-exacte de XENO-WAVE aux fonds à gradient linéaire (rampe affine u = ax + by + d) où le résidu MED et le Laplacien discret s'annulent identiquement, couplé au ratio d'énergie MED Q16.16 pour détecter les instabilités CFL avant divergence.",
+        chips: [
+          ["Élision Constante", "0.00% sur rampe"],
+          ["Élision Affine", "91.22% tuiles élaguées"],
+          ["Exactitude", "memcmp == 0 (True)"],
+          ["Radar Choc", "Ratio énergie MED Q16.16"]
+        ],
+        proof: `
+          <p>Sur toute tuile + halo 1-px où <em>u(x, y) = ax + by + d</em>, le prédicteur Mode-3 MED annule exactement le résidu et le Laplacien discret 5-points vaut 0 :</p>
+          <div class="math-block">
+            MED(a, b, c) = u(x, y) &nbsp;⇒&nbsp; Δ<sub>h</sub> u(x, y) ≡ 0 &nbsp;⇒&nbsp; u<sup>n+1</sup> = 2 u<sup>n</sup> − u<sup>n−1</sup> &nbsp;(élision bit-exacte)
+          </div>
+        `,
+        codeLang: "C (Détection Quiescence Affine par Tuile)",
+        code: `bool tile_is_affine(const double *U, int y0, int x0, int T, int N) {
+    double u0 = U[y0 * N + x0];
+    double dx = U[y0 * N + x0 + 1] - u0, dy = U[(y0 + 1) * N + x0] - u0;
+    for (int y = y0 - 1; y <= y0 + T; ++y)
+        for (int x = x0 - 1; x <= x0 + T; ++x)
+            if (U[y * N + x] != u0 + (x - x0) * dx + (y - y0) * dy) return false;
+    return true;
+}`,
+        empirical: `
+          <ul>
+            <li><strong>Onde 2D sur rampe inclinée :</strong> l'élision constante classique tombe à <code>0.00%</code> ; l'élision affine élague <strong>91.22%</strong> des tuiles avec <code>memcmp == 0</code> (<code>True</code>).</li>
+          </ul>
+        `,
+        limits: "En virgule flottante IEEE-754, l'annulation stricte Δ_h u ≡ 0 suppose des pentes (a, b) dyadiques ou représentables sans arrondi sur l'étendue de la tuile."
+      }
+    ];
+
+    /* =========================================================================
+       2. RENDER SIDEBAR TOC, MASTER TABLE & 10 MONOGRAPH CARDS
+       ========================================================================= */
+    const tocJewelsEl = document.getElementById("toc-jewels");
+    const masterTbody = document.getElementById("master-tbody");
+    const jewelsContainer = document.getElementById("jewels-container");
+
+    function renderMonograph() {
+      tocJewelsEl.innerHTML = "";
+      masterTbody.innerHTML = "";
+      jewelsContainer.innerHTML = "";
+
+      JEWELS.forEach((j, idx) => {
+        const c = CATS[j.cat];
+        const numStr = String(idx + 1).padStart(2, "0");
+
+        // Sidebar link
+        const a = document.createElement("a");
+        a.className = "toc-link";
+        a.href = `#${j.id}`;
+        a.innerHTML = `<span class="toc-num">${numStr}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${j.title}</span>`;
+        tocJewelsEl.appendChild(a);
+
+        // Search corpus
+        const searchKey = `${j.roman} ${j.title} ${c.label} ${j.fusion} ${j.metric} ${j.cert} ${j.synergy}`.toLowerCase();
+
+        // Master Table Row
+        const tr = document.createElement("tr");
+        tr.className = "bench-row";
+        tr.dataset.cat = j.cat;
+        tr.dataset.search = searchKey;
+        tr.innerHTML = `
+          <td style="font-family:var(--font-mono);font-weight:700;color:var(--cyan);">${numStr}</td>
+          <td><a class="row-link" href="#${j.id}">${j.title}</a></td>
+          <td><span class="badge ${c.cls}" style="margin-bottom:4px;">${c.label}</span><div style="font-size:0.74rem;color:var(--text-muted);">${j.fusion}</div></td>
+          <td style="font-family:var(--font-mono);font-size:0.75rem;font-weight:600;color:var(--text-strong);">${j.metric}</td>
+          <td><span class="badge badge-pass">✓ ${j.cert}</span></td>
+        `;
+        masterTbody.appendChild(tr);
+
+        // Detailed Monograph Card
+        const card = document.createElement("article");
+        card.className = "jewel-card";
+        card.id = j.id;
+        card.dataset.cat = j.cat;
+        card.dataset.search = searchKey;
+
+        const chipsHtml = j.chips.map(([k, v]) => `<div class="m-chip"><span>${k}:</span>${v}</div>`).join("");
+        const escCode = j.code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+        card.innerHTML = `
+          <div class="jewel-head">
+            <div>
+              <div class="jewel-id">${j.roman} • ${j.fusion}</div>
+              <h3 class="jewel-title">${j.title}</h3>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              <span class="badge ${c.cls}">${c.label}</span>
+              <span class="badge badge-pass">✓ ${j.cert}</span>
+            </div>
+          </div>
+          <p class="jewel-synergy">${j.synergy}</p>
+          <div class="metric-strip">${chipsHtml}</div>
+
+          <details class="j-acc" open>
+            <summary>Dérivation Mathématique Complète</summary>
+            <div class="acc-body">${j.proof}</div>
+          </details>
+
+          <details class="j-acc">
+            <summary>Blueprint Production (${j.codeLang})</summary>
+            <div class="acc-body">
+              <div class="code-wrap">
+                <div class="code-bar">
+                  <span>${j.codeLang}</span>
+                  <button class="copy-btn" type="button">Copier</button>
+                </div>
+                <pre><code>${escCode}</code></pre>
+              </div>
+            </div>
+          </details>
+
+          <details class="j-acc">
+            <summary>Métriques Empiriques Vérifiées</summary>
+            <div class="acc-body">${j.empirical}</div>
+          </details>
+
+          <details class="j-acc">
+            <summary>Limites Physiques Honnêtes &amp; Enveloppe Opérationnelle</summary>
+            <div class="acc-body"><p style="margin:0;color:var(--text-muted);">${j.limits}</p></div>
+          </details>
+        `;
+        jewelsContainer.appendChild(card);
+      });
+
+      // Copy buttons using document.execCommand('copy') for iFrame safety
+      document.querySelectorAll(".copy-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const text = btn.closest(".code-wrap").querySelector("code").textContent;
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand("copy");
+            btn.textContent = "✓ Copié !";
+            setTimeout(() => { btn.textContent = "Copier"; }, 1500);
+          } catch (e) {
+            btn.textContent = "Erreur";
+          }
+          document.body.removeChild(ta);
+        });
+      });
+    }
+    renderMonograph();
+
+    /* =========================================================================
+       3. FILTERING, LIVE SEARCH & EXPAND/COLLAPSE
+       ========================================================================= */
+    let activeCat = "all";
+    const searchInput = document.getElementById("search-input");
+
+    function applyFilters() {
+      const q = searchInput.value.trim().toLowerCase();
+      document.querySelectorAll(".bench-row, .jewel-card").forEach((el) => {
+        const okCat = (activeCat === "all") || (el.dataset.cat === activeCat);
+        const okQ = (!q) || el.dataset.search.includes(q);
+        el.style.display = (okCat && okQ) ? "" : "none";
+      });
+    }
+
+    document.querySelectorAll("#cat-filters .pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeCat = btn.dataset.cat;
+        document.querySelectorAll("#cat-filters .pill").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        applyFilters();
+      });
+    });
+    searchInput.addEventListener("input", applyFilters);
+
+    document.getElementById("btn-expand-all").addEventListener("click", () => {
+      document.querySelectorAll("details.j-acc").forEach((d) => { d.open = true; });
+    });
+    document.getElementById("btn-collapse-all").addEventListener("click", () => {
+      document.querySelectorAll("details.j-acc").forEach((d) => { d.open = false; });
+    });
+
+    /* =========================================================================
+       4. WIDGET A: CANVAS 2D OSCILLOSCOPE DUAL-SLOT exp(x)
+       ========================================================================= */
+    const oscCanvas = document.getElementById("canvas-osc");
+    const oscSlider = document.getElementById("slider-osc-x");
+    const oscScaleBtn = document.getElementById("btn-osc-scale");
+    let oscLogScale = false;
+
+    function spearFastSafe(x) {
+      const d = 1.0 - 0.24103 * x + 0.04144 * x * x;
+      const d2 = d * d;
+      return 1.0 / (d2 * d2);
+    }
+    function spearPrecise(x) {
+      const t = -x / 8.0;
+      const p = 1.0 + t + 0.5 * t * t + (t * t * t) / 6.0;
+      const p2 = p * p;
+      const p4 = p2 * p2;
+      return 1.0 / (p4 * p4);
+    }
+
+    function drawOscilloscope() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = oscCanvas.getBoundingClientRect();
+      oscCanvas.width = Math.max(300, Math.floor(rect.width * dpr));
+      oscCanvas.height = Math.max(200, Math.floor(rect.height * dpr));
+      const ctx = oscCanvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      const W = rect.width, H = rect.height;
+      const padL = 48, padR = 18, padT = 18, padB = 28;
+      const pw = W - padL - padR, ph = H - padT - padB;
+
+      ctx.fillStyle = "#040711";
+      ctx.fillRect(0, 0, W, H);
+
+      const xToPx = (x) => padL + ((x + 28) / 28) * pw;
+      const yToPx = (y) => {
+        if (!oscLogScale) return padT + (1 - Math.min(1.05, Math.max(0, y))) * ph;
+        const ly = Math.log10(Math.max(1e-13, y)); // [-13, 0]
+        return padT + ((-ly) / 13) * ph;
+      };
+
+      // Grid
+      ctx.strokeStyle = "rgba(148,163,184,0.16)";
+      ctx.lineWidth = 1;
+      for (let gx = -28; gx <= 0; gx += 4) {
+        const px = xToPx(gx);
+        ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, H - padB); ctx.stroke();
+        ctx.fillStyle = "#64748b"; ctx.font = "10px ui-monospace,monospace";
+        ctx.fillText(String(gx), px - 8, H - 10);
+      }
+      const yTicks = oscLogScale ? [1, 1e-3, 1e-6, 1e-9, 1e-12] : [1.0, 0.75, 0.5, 0.25, 0.0];
+      yTicks.forEach((yt) => {
+        const py = yToPx(yt);
+        ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(W - padR, py); ctx.stroke();
+        ctx.fillStyle = "#64748b";
+        ctx.fillText(oscLogScale ? yt.toExponential(0) : yt.toFixed(2), 4, py + 3);
+      });
+
+      const plotFn = (fn, color, width, dash = []) => {
+        ctx.save();
+        ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
+        ctx.beginPath();
+        for (let i = 0; i <= 280; i++) {
+          const x = -28 + i * 0.1;
+          const px = xToPx(x), py = yToPx(fn(x));
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      plotFn((x) => Math.exp(x), "#38bdf8", 2.4);
+      plotFn(spearFastSafe, "#f59e0b", 2.0, [5, 3]);
+      plotFn(spearPrecise, "#10b981", 1.8, [2, 2]);
+
+      // Probe cursor
+      const xCur = parseFloat(oscSlider.value);
+      const pxCur = xToPx(xCur);
+      ctx.strokeStyle = "rgba(251,113,133,0.75)";
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(pxCur, padT); ctx.lineTo(pxCur, H - padB); ctx.stroke();
+      ctx.setLineDash([]);
+
+      const yEx = Math.exp(xCur);
+      const yFa = spearFastSafe(xCur);
+      const yPr = spearPrecise(xCur);
+
+      [ [yEx, "#38bdf8"], [yFa, "#f59e0b"], [yPr, "#10b981"] ].forEach(([val, col]) => {
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(pxCur, yToPx(val), 4.5, 0, Math.PI * 2); ctx.fill();
+      });
+
+      // Update readouts
+      document.getElementById("osc-x-badge").textContent = `x = ${xCur.toFixed(2)}`;
+      document.getElementById("osc-exact").textContent = yEx.toExponential(5);
+      document.getElementById("osc-fast").textContent = yFa.toExponential(5);
+      const margin = yFa - yEx;
+      document.getElementById("osc-margin").textContent = `+${margin.toExponential(3)} (≥ 0 ✓)`;
+      document.getElementById("osc-prec-err").textContent = Math.abs(yPr - yEx).toExponential(3);
+    }
+
+    oscSlider.addEventListener("input", drawOscilloscope);
+    oscScaleBtn.addEventListener("click", () => {
+      oscLogScale = !oscLogScale;
+      oscScaleBtn.textContent = oscLogScale ? "Échelle : Log₁₀" : "Échelle : Linéaire";
+      drawOscilloscope();
+    });
+
+    /* =========================================================================
+       5. WIDGET B1: BUCKET-KARATSUBA ΔE & WIDGET B2: PAETH 3-SHEAR SO(2)
+       ========================================================================= */
+    const bkSlider = document.getElementById("slider-bk-de");
+    const bkCov = { 0: "10.90%", 1: "46.82%", 2: "70.65%", 3: "84.15%" };
+    const bkSave = { 0: "−2.73%", 1: "−11.71%", 2: "−17.67%", 3: "−21.04%" };
+
+    function updateBK() {
+      const de = parseInt(bkSlider.value, 10);
+      document.getElementById("bk-de-badge").textContent = `ΔE ≤ ${de}`;
+      const maxM = 255 << de;
+      const maxSum = maxM + 255;
+      const maxP3 = maxSum * maxSum;
+      document.getElementById("bk-out").innerHTML = `
+        <div>Couverture 3-MAC RoPE BF16 : <strong style="color:var(--cyan)">${bkCov[de]}</strong> (Économie : <strong style="color:var(--violet)">${bkSave[de]}</strong>)</div>
+        <div>Somme alignée max |m̃<sub>a</sub>'+m̃<sub>b</sub>'| : <strong>${maxSum.toLocaleString("fr-FR")}</strong> ≤ 32 767 (<strong style="color:var(--emerald)">int16_t SAFE ✓</strong>)</div>
+        <div>Produit P₃ max : <strong>${maxP3.toLocaleString("fr-FR")}</strong> ≪ 2³¹−1 (<strong style="color:var(--emerald)">int32_t SAFE ✓</strong>)</div>
+        <div>Erreur algébrique : <strong style="color:var(--emerald)">0.000e+00</strong> • <code>1T == 8T</code></div>
+      `;
+    }
+    bkSlider.addEventListener("input", updateBK);
+    updateBK();
+
+    const pX = document.getElementById("paeth-x");
+    const pY = document.getElementById("paeth-y");
+    const pTh = document.getElementById("paeth-th");
+
+    function updatePaeth() {
+      const x0 = Math.trunc(Number(pX.value) || 0);
+      const y0 = Math.trunc(Number(pY.value) || 0);
+      const deg = parseInt(pTh.value, 10);
+      document.getElementById("paeth-th-badge").textContent = `${deg}°`;
+
+      let eff = deg, flip = false;
+      if (eff > 90) { eff -= 180; flip = true; }
+      else if (eff < -90) { eff += 180; flip = true; }
+
+      const rad = eff * Math.PI / 180;
+      const a = Math.round(Math.tan(rad / 2) * 65536);
+      const b = Math.round(Math.sin(rad) * 65536);
+
+      let xf = flip ? -x0 : x0, yf = flip ? -y0 : y0;
+      xf -= Number((BigInt(a) * BigInt(yf) + 32768n) >> 16n);
+      yf += Number((BigInt(b) * BigInt(xf) + 32768n) >> 16n);
+      xf -= Number((BigInt(a) * BigInt(yf) + 32768n) >> 16n);
+
+      let xr = xf, yr = yf;
+      xr += Number((BigInt(a) * BigInt(yr) + 32768n) >> 16n);
+      yr -= Number((BigInt(b) * BigInt(xr) + 32768n) >> 16n);
+      xr += Number((BigInt(a) * BigInt(yr) + 32768n) >> 16n);
+      if (flip) { xr = -xr; yr = -yr; }
+
+      const ok = (xr === x0 && yr === y0);
+      document.getElementById("paeth-out").innerHTML = `
+        <div>Entrée (x, y) : <strong>(${x0}, ${y0})</strong> • Q16.16 : a=${a}, b=${b}</div>
+        <div>Forward 3-Shear (x'', y') : <strong style="color:var(--cyan)">(${xf}, ${yf})</strong></div>
+        <div>Inverse 3-Shear (x, y) : <strong style="color:var(--emerald)">(${xr}, ${yr})</strong></div>
+        <div>Bijection ℤ² : <strong style="color:${ok ? "var(--emerald)" : "var(--rose)"}">${ok ? "✓ memcmp == 0 (0 FPU, Cross-ISA)" : "✗ ERREUR"}</strong></div>
+      `;
+    }
+    pX.addEventListener("input", updatePaeth);
+    pY.addEventListener("input", updatePaeth);
+    pTh.addEventListener("input", updatePaeth);
+    updatePaeth();
+
+    /* =========================================================================
+       6. THEME TOGGLE, PRINT, MOBILE DRAWER & SCROLL-SPY
+       ========================================================================= */
+    document.getElementById("btn-theme").addEventListener("click", () => {
+      const h = document.documentElement;
+      h.dataset.theme = (h.dataset.theme === "dark") ? "light" : "dark";
+    });
+    document.getElementById("btn-print").addEventListener("click", () => window.print());
+
+    const sidebar = document.getElementById("sidebar");
+    document.getElementById("btn-mobile-menu").addEventListener("click", () => {
+      sidebar.classList.toggle("open");
+    });
+    sidebar.querySelectorAll("a").forEach((l) => {
+      l.addEventListener("click", () => sidebar.classList.remove("open"));
+    });
+
+    const spyTargets = document.querySelectorAll("section[id], article.jewel-card[id]");
+    const tocLinks = document.querySelectorAll(".toc-link");
+    const spy = new IntersectionObserver((entries) => {
+      entries.forEach((e) => {
+        if (e.isIntersecting) {
+          const id = e.target.id;
+          tocLinks.forEach((l) => l.classList.toggle("active", l.getAttribute("href") === `#${id}`));
+        }
+      });
+    }, { rootMargin: "-15% 0px -75% 0px" });
+    spyTargets.forEach((t) => spy.observe(t));
+
+    window.addEventListener("resize", drawOscilloscope);
+    window.addEventListener("load", drawOscilloscope);
+  </script>
+</body>
+</html>

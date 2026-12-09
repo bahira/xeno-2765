@@ -1,4 +1,4 @@
-name: XENO-SPEAR v3–v6 CI (Bit-Exact & Parity)
+name: XENO-SPEAR v3-v6 CI (Bit-Exact & Parity)
 
 on:
   push:
@@ -12,31 +12,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  c99-avx2-matrix:
+  c99-avx2-linux:
     name: C99/AVX2 Build & CTest (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: ubuntu-gcc
-            os: ubuntu-latest
             cc: gcc
-            shell: bash
           - name: ubuntu-clang
-            os: ubuntu-latest
             cc: clang
-            shell: bash
-          - name: windows-mingw64
-            os: windows-latest
-            cc: gcc
-            shell: msys2 {0}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - name: Setup MSYS2 (Windows)
-        if: runner.os == 'Windows'
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install OpenMP & Ninja
+        run: sudo apt-get update && sudo apt-get install -y libomp-dev ninja-build
+
+      - name: Configure CMake
+        env:
+          CC: ${{ matrix.cc }}
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DXENO_WARNINGS_AS_ERRORS=ON \
+            -DXENO_BUILD_BENCHMARKS=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run CTest (All 14 v3-v6 Parity, Fuzzing & Bit-Exact Suites)
+        env:
+          OMP_NUM_THREADS: 4
+        run: ctest --test-dir build --output-on-failure --verbose
+
+  c99-avx2-windows:
+    name: C99/AVX2 Build & CTest (windows-mingw64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup MSYS2 (MINGW64)
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -47,20 +73,9 @@ jobs:
             mingw-w64-x86_64-ninja
             mingw-w64-x86_64-python
 
-      - name: Setup Python (Linux)
-        if: runner.os == 'Linux'
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install OpenMP & Ninja (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libomp-dev ninja-build
-
       - name: Configure CMake
-        shell: ${{ matrix.shell }}
         env:
-          CC: ${{ matrix.cc }}
+          CC: gcc
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -68,11 +83,9 @@ jobs:
             -DXENO_BUILD_BENCHMARKS=ON
 
       - name: Build
-        shell: ${{ matrix.shell }}
         run: cmake --build build --parallel
 
-      - name: Run CTest (All 14 v3–v6 Parity, Fuzzing & Bit-Exact Suites)
-        shell: ${{ matrix.shell }}
+      - name: Run CTest (All 14 v3-v6 Parity, Fuzzing & Bit-Exact Suites)
         env:
           OMP_NUM_THREADS: 4
         run: ctest --test-dir build --output-on-failure --verbose
@@ -81,12 +94,11 @@ jobs:
     name: PyTorch CPU Bindings, CLI & Mini-LLaMA Parity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Install PyTorch CPU
         run: |

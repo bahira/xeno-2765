@@ -1,0 +1,206 @@
+"""``XenoInfLinear``: a ``nn.Linear`` replacement that *stays compressed in RAM*.
+
+Bit-exact ``Mode 0x07`` (`core/bf16/xeno_bf16_v3.c`): the BF16 weight matrix is
+packed row by row and the dense copy is dropped, so the layer holds ~63-72 % of
+its original bytes. ``forward`` calls ``xeno_v3_linear_fwd``, which decodes each
+row in registers and fuses it into the dot product, so the raw BF16 matrix is
+never materialised (``batch == 1`` = the decode path).
+
+    from xeno_py.xeno_inf import XenoInfLinear, replace_linear_with_xeno
+    replace_linear_with_xeno(model, min_features=512)   # every nn.Linear
+    # or from a .xnt shard, without ever holding the dense weight:
+    from qwen4_xnt import attach_xnt_shard
+    attach_xnt_shard(model, "model-00001-of-00033.safetensors.xnt")
+
+Bit-exactness: packing verifies ``memcmp`` on the round-trip by default
+(``verify=True``) and ``forward`` is checked against ``F.linear`` in
+``tests/test_xeno_inf.py``.
+"""
+import ctypes
+import os
+import subprocess
+import sys
+import tempfile
+
+import torch
+
+__all__ = ["XenoInfLinear", "load_spear_lib", "replace_linear_with_xeno",
+           "packed_row_stride"]
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO = os.path.dirname(os.path.dirname(_HERE))
+_LIBNAME = "xeno_spear_v3.dll" if sys.platform == "win32" else "libxeno_spear_v3.so"
+
+
+def _candidates():
+    for d in (os.path.join(_HERE, "_build"), _HERE,
+              os.path.join(_REPO, "build", "lib"),
+              os.path.join(_REPO, "bindings", "python", "xenocodec")):
+        p = os.path.join(d, _LIBNAME)
+        if os.path.exists(p):
+            yield p
+
+
+def _build():
+    """Fallback: compile xeno_spear_v3 from ``core/bf16`` on first use."""
+    cf = os.path.join(_REPO, "core", "bf16")
+    if not os.path.isdir(cf):
+        raise FileNotFoundError("xeno_spear_v3 not found and core/bf16 is not bundled")
+    cc = os.environ.get("CC", "gcc")
+    for d in (os.path.join(_HERE, "_build"), os.path.join(tempfile.gettempdir(), "xeno_py_v3")):
+        try:
+            os.makedirs(d, exist_ok=True)
+            out = os.path.join(d, _LIBNAME)
+            subprocess.check_call(
+                [cc, "-O3", "-mavx2", "-mfma", "-fopenmp", "-shared", "-fPIC",
+                 "-I", cf,
+                 os.path.join(cf, "xeno_bf16_v3.c"),
+                 os.path.join(cf, "xeno_tans11_storage.c"),
+                 os.path.join(cf, "xeno_loopkv_v2.c"),
+                 "-o", out, "-lm"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return out
+        except (OSError, subprocess.CalledProcessError):
+            continue
+    raise RuntimeError("no writable build directory for xeno_spear_v3")
+
+
+def load_spear_lib():
+    """Return the ``xeno_spear_v3`` shared library with its ctypes signatures."""
+    from .v7 import lib as _bf16_lib  # noqa: F401  (keeps xeno_py loadable if v3 is missing)
+    path = next(iter(_candidates()), None) or _build()
+    lib = ctypes.CDLL(path)
+    vp, sz = ctypes.c_void_p, ctypes.c_size_t
+    lib.xeno_v3_pack_bf16.argtypes = [vp, sz, sz, vp, vp, vp]
+    lib.xeno_v3_pack_bf16.restype = sz
+    lib.xeno_v3_unpack_bf16.argtypes = [vp, vp, sz, sz, vp]
+    lib.xeno_v3_unpack_bf16.restype = None
+    lib.xeno_v3_linear_fwd.argtypes = [vp, vp, vp, vp, sz, sz, sz]
+    lib.xeno_v3_linear_fwd.restype = None
+    return lib
+
+
+def packed_row_stride(cols: int) -> int:
+    """Worst-case packed bytes for one row (same bound as ``validate_issue13``)."""
+    return (cols // 256) * 513 + (cols % 256) * 2 + 64
+
+
+def _ptr(t) -> int:
+    return t.data_ptr()
+
+
+class XenoInfLinear(torch.nn.Module):
+    """``nn.Linear`` drop-in whose weights stay XENO-packed in RAM (bit-exact).
+
+    It is a real ``nn.Module`` (buffers ``w_cmp`` / ``row_offsets`` / ``row_sizes``
+    plus an optional f32 ``bias`` parameter), so it can be swapped into a model
+    in place and appears in ``state_dict`` like the layer it replaces.
+    """
+
+    # -- construction ------------------------------------------------------
+    @classmethod
+    def from_linear(cls, lin, lib=None, *, verify=True):
+        import torch
+
+        w = lin.weight.detach().to(torch.bfloat16).contiguous()
+        return cls.from_bf16(w, bias=lin.bias, lib=lib, verify=verify)
+
+    @classmethod
+    def from_bf16(cls, w, *, bias=None, lib=None, verify=True):
+        import torch
+
+        w = w.detach().to(torch.bfloat16).contiguous()
+        if w.dim() != 2:
+            raise ValueError("XenoInfLinear expects a 2-D [out_features, in_features] weight")
+        self = cls.__new__(cls)
+        torch.nn.Module.__init__(self)
+        self.lib = lib or load_spear_lib()
+        self.out_features, self.in_features = int(w.shape[0]), int(w.shape[1])
+        self.raw_bytes = self.out_features * self.in_features * 2
+        tmp = torch.empty(self.out_features * packed_row_stride(self.in_features), dtype=torch.uint8)
+        row_off = torch.empty(self.out_features + 1, dtype=torch.int64)
+        row_sz = torch.empty(self.out_features, dtype=torch.int64)
+        n = int(self.lib.xeno_v3_pack_bf16(_ptr(w), self.out_features, self.in_features,
+                                           _ptr(tmp), _ptr(row_off), _ptr(row_sz)))
+        if verify:
+            back = torch.empty_like(w)
+            self.lib.xeno_v3_unpack_bf16(_ptr(tmp), _ptr(row_off),
+                                         self.out_features, self.in_features, _ptr(back))
+            if not torch.equal(w.view(torch.uint16), back.view(torch.uint16)):
+                raise RuntimeError("XENO Mode 0x07 pack/unpack is not bit-exact for this matrix")
+        # the only weight storage kept in RAM
+        self.register_buffer("w_cmp", tmp[:n].clone().contiguous())
+        self.register_buffer("row_offsets", row_off.contiguous())
+        self.register_buffer("row_sizes", row_sz.contiguous())
+        self.compressed_bytes = int(n)
+        if bias is not None:
+            self.register_buffer("bias", bias.detach().float().clone())
+        else:
+            self.bias = None
+        return self
+
+    # -- module protocol ---------------------------------------------------
+    def forward(self, x):
+        import torch
+        import torch.nn.functional as F
+
+        orig = x.shape[:-1]
+        x2 = x.detach().float().contiguous().view(-1, self.in_features)
+        y = torch.empty((x2.shape[0], self.out_features), dtype=torch.float32)
+        self.lib.xeno_v3_linear_fwd(_ptr(self.w_cmp), _ptr(self.row_offsets), _ptr(x2), _ptr(y),
+                                    x2.shape[0], self.out_features, self.in_features)
+        if self.bias is not None:
+            y = y + self.bias
+        return y.view(*orig, self.out_features).to(x.dtype)
+
+    # -- introspection -----------------------------------------------------
+    @property
+    def ratio(self) -> float:
+        return self.compressed_bytes / self.raw_bytes
+
+    def extra_repr(self) -> str:
+        return (f"in_features={self.in_features}, out_features={self.out_features}, "
+                f"xeno={100 * self.ratio:.2f}% ({self.compressed_bytes} B, bit-exact)")
+
+    def rehydrate(self):
+        """Decode back to a dense ``torch.bfloat16`` tensor (for tests / export)."""
+        import torch
+
+        w = torch.empty((self.out_features, self.in_features), dtype=torch.bfloat16)
+        self.lib.xeno_v3_unpack_bf16(_ptr(self.w_cmp), _ptr(self.row_offsets),
+                                     self.out_features, self.in_features,
+                                     _ptr(w.view(torch.uint16)))
+        return w
+
+
+def replace_linear_with_xeno(model, *, min_features=512, lib=None, verify=True, skip=()):
+    """Swap every ``nn.Linear`` with ``in_features >= min_features`` for a packed one.
+
+    Returns ``(n_replaced, raw_bytes, packed_bytes)``. Modules whose name contains
+    one of ``skip`` are left untouched (e.g. ``("lm_head",)`` on large vocabularies).
+    """
+    import torch.nn as nn
+
+    lib = lib or load_spear_lib()
+    stats = [0, 0, 0]
+
+    def walk(module, prefix=""):
+        for name, child in list(module.named_children()):
+            full = f"{prefix}{name}"
+            if isinstance(child, nn.Linear) and child.in_features >= min_features \
+                    and not any(s in full for s in skip):
+                packed = XenoInfLinear.from_linear(child, lib=lib, verify=verify)
+                setattr(module, name, packed)
+                stats[0] += 1
+                stats[1] += packed.raw_bytes
+                stats[2] += packed.compressed_bytes
+                # keep the parameter name visible to load_state_dict-style tooling
+                try:
+                    module._modules[name] = packed
+                except Exception:
+                    pass
+            else:
+                walk(child, full + ".")
+
+    walk(model)
+    return tuple(stats)

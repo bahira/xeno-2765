@@ -274,6 +274,96 @@ def load_xnt_into_model(
         del shard_sd
 
 
+def attach_xnt_shard(
+    model: torch.nn.Module,
+    shard: Union[str, Path],
+    *,
+    device: str = "cpu",
+    verify: bool = False,
+    min_features: int = 512,
+    skip: Sequence[str] = ("lm_head",),
+    lib=None,
+    exact_check: bool = False,
+) -> Tuple[int, int, int]:
+    """Load a ``.xnt`` shard straight into ``XenoInfLinear`` layers (still packed).
+
+    Every ``nn.Linear`` of ``model`` whose ``name`` matches a ``method == "bf16"``
+    entry of the shard is replaced by a :class:`xeno_py.xeno_inf.XenoInfLinear`
+    holding the weights **XENO-packed in RAM** (never the dense matrix), and the
+    shard's other tensors (embeddings, norms, raw entries) go through the normal
+    in-place path. Peak memory is one tensor + one scratch row.
+
+    Returns ``(n_layers, raw_bytes, packed_bytes)``; the packed/raw ratio is the
+    live-RAM ratio of the model's linear weights. CPU only (the C kernel reads
+    host memory).
+
+    ``exact_check=True`` additionally rehydrates every packed layer and compares
+    it with the directly-decoded tensor (bit-exactness proof for the weights).
+    """
+    if device != "cpu":
+        raise ValueError("attach_xnt_shard keeps weights in compressed host RAM; "
+                         "use load_xnt_into_model(device=...) for GPU loading")
+    native = _native()          # repo layout or installed wheel
+    pkg = _pkg()
+    XenoInfLinear, load_spear_lib = pkg.XenoInfLinear, pkg.xeno_inf.load_spear_lib
+
+    lib = lib or load_spear_lib()
+    fp, mm, mv, entries, body_off = _open_shard(shard)
+    by_name = {e["name"]: e for e in entries}
+    stats = [0, 0, 0]
+    try:
+        for name, module in list(model.named_modules()):
+            if not name:            # the model itself has no parent to swap in
+                continue
+            parent_name, _, attr = name.rpartition(".")
+            parent = model.get_submodule(parent_name) if parent_name else model
+            e = by_name.get(name + ".weight")
+            if e is None:
+                continue
+            if torch.nn.modules.linear.Linear in type(module).__mro__ and e["method"] == "bf16" \
+                    and len(e["shape"]) == 2 and int(e["shape"][1]) >= min_features \
+                    and not any(s in name for s in skip):
+                lo = body_off + e["offset"]
+                payload = mv[lo:lo + e["payload_len"]]
+                offsets = mv[lo + e["payload_len"]:lo + e["stored_len"]]
+                n = int(e["n"])
+                dense = torch.empty(tuple(e["shape"]), dtype=torch.bfloat16)
+                flat = dense.view(torch.uint16).reshape(-1)
+                whole = n - n % native.BLK
+                if whole:
+                    native.decompress_to_uint16(payload, offsets, whole, flat[:whole])
+                if whole < n:
+                    scratch = native.decompress_to_uint16(payload, offsets, native.padded_n(n))
+                    flat[whole:n] = torch.from_numpy(scratch[whole:n])
+                if verify and tensor_digest(dense) != e["sha256"]:
+                    raise ValueError(f"SHA-256 mismatch on {e['name']} in {shard}")
+                bias = None
+                eb = by_name.get(name + ".bias")
+                if eb is not None:
+                    lb = body_off + eb["offset"]
+                    bias = _readonly_view(mv[lb:lb + eb["stored_len"]], _NP_DTYPES[eb["dtype"]])
+                packed = XenoInfLinear.from_bf16(dense, bias=bias, lib=lib, verify=True)
+                if exact_check and not torch.equal(packed.rehydrate().view(torch.uint16).reshape(-1),
+                                                   flat.view(-1)):
+                    raise RuntimeError(f"packed layer {name} is not bit-exact")
+                setattr(parent, attr, packed)
+                del dense
+                stats[0] += 1
+                stats[1] += packed.raw_bytes
+                stats[2] += packed.compressed_bytes
+        # everything that is not a packed linear (embeddings, norms, raw tensors)
+        targets = {}
+        for name, buf in list(model.named_parameters()) + list(model.named_buffers()):
+            if isinstance(buf, torch.Tensor) and buf.dtype == torch.bfloat16 and buf.is_contiguous():
+                targets[name] = buf.detach()
+        rest = dict(iter_xnt_tensors(shard, device="cpu", verify=verify, into=targets))
+        model.load_state_dict(rest, strict=False)
+        del rest
+    finally:
+        _close_mmap(mv, mm, fp)
+    return tuple(stats)
+
+
 class XntShardWriter:
     """Incremental ``XNT1`` writer that never holds a whole shard in RAM.
 

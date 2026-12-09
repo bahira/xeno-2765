@@ -113,3 +113,30 @@ Each JSON entry gives a tensor's `name`, `dtype`, `shape`, `method`
 lengths (`payload_len`, `off_len` / `data_len`), byte `offset` inside the body
 and the `sha256` of the **original** tensor bytes. The format is unchanged by
 `v0.9.2`: every previously published shard loads as-is.
+
+## Deux mesures honnêtes (2026-12-09)
+
+Deux affirmations du catalogue ont été re-mesurées ici, sans réseau :
+
+**1. Poids compressés en RAM (`XenoInfLinear`, Mode 0x07)** —
+`benchmarks/RESULTS_XENO_INF_LINEAR.md` :
+
+- RAM vivante : **71,71 %** des poids denses, `memcmp == 0` sur les 4 formes testées ;
+- vitesse CPU : **0,24–0,58×** `F.linear` bf16 (2 vCPU, kernel AVX2 vs oneDNN) ;
+- logits : équivalents, **pas bit-identiques** (accumulation fp32 dans un ordre différent, ≤ 1–3 ULP).
+
+Conclusion : à utiliser pour **tenir en RAM**, pas pour gagner des tokens/s sur CPU.
+Branché sur le chargeur : `from qwen4_xnt import attach_xnt_shard` (les poids ne sont
+jamais matérialisés denses).
+
+**2. Self-speculation CPU** — `benchmarks/RESULTS_SELFSPEC_CPU.md` :
+
+| modèle | prompt | prompt-lookup | accept | exactitude |
+|---|---|---|---|---|
+| 6 couches, 3,8 M | répétitif | **2,10×** | 100 % | 64/64 |
+| 6 couches, 3,8 M | aléatoire | **1,83×** | 78 % | 64/64 |
+| 8 couches, 19,4 M | répétitif | **4,74×** | 91 % | 48/48 |
+
+**+0 octet** de poids et de KV, parité greedy vérifiée par assertion. Le gain
+croît avec le coût du forward ; le `layer-skip` zero-shot, lui, est **plus lent**
+que l'AR (0 % d'acceptation) — documenté comme contrôle négatif, pas comme option.

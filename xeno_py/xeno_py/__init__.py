@@ -5,6 +5,7 @@ from .tensors import save, load
 from .vectordb import VectorDB
 from .xpv4 import XPv4Index
 from . import native
+from .xeno_inf import XenoInfLinear, replace_linear_with_xeno, load_spear_lib
 
 __all__ = [
     "compress_bf16",
@@ -18,5 +19,8 @@ __all__ = [
     "XPv4Index",
     "lib",
     "native",
+    "XenoInfLinear",
+    "replace_linear_with_xeno",
+    "load_spear_lib",
 ]
 __version__ = "0.4.1"

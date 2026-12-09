@@ -1,0 +1,71 @@
+name: Build & Publish xenocodec Wheels (PyPI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_pypi:
+        description: "Upload built sdist & wheels to PyPI (requires PyPI Trusted Publishing or PYPI_API_TOKEN secret)"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  build-sdist:
+    name: Build sdist & twine check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist & check metadata
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build --sdist --outdir dist .
+          twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xenocodec-sdist
+          path: dist/*.tar.gz
+
+  build-wheels:
+    name: Build wheel (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install OpenMP & build tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libomp-dev ninja-build
+      - name: Build & verify wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build --wheel --outdir dist .
+          twine check dist/*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xenocodec-wheels-${{ matrix.os }}
+          path: dist/*.whl
+
+  publish:
+    name: Publish to PyPI
+    needs: [build-sdist, build-wheels]
+    if: github.event.inputs.publish_pypi == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist

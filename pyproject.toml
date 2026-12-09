@@ -1,16 +1,34 @@
 [build-system]
-requires = ["scikit-build-core>=0.9", "cmake>=3.18", "ninja"]
+requires = ["scikit-build-core>=0.9"]
 build-backend = "scikit_build_core.build"
 
 [project]
 name = "xenocodec"
-version = "3.0.0"
-description = "XENO-BF16 v3 bit-exact lossless neural codec + SuperSpear AVX2 algebraic kernels"
+version = "0.7.0"
+description = "XENO-BF16 v4 (Mode 0x06 NF12-AVX2) bit-exact lossless neural codec + SuperSpear zero-libm AVX2 kernels (mHC Sinkhorn, RMSNorm, Softmax)"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Romain Abdel-Aal" }]
+keywords = ["lossless", "compression", "bf16", "avx2", "simd", "pytorch", "llm", "deepseek-mhc", "looplm"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: C",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: System :: Archiving :: Compression",
+]
 dependencies = ["torch>=2.1"]
+
+[project.urls]
+Homepage = "https://bahira.github.io/xeno-2765/"
+Repository = "https://github.com/bahira/xeno-2765"
+Issues = "https://github.com/bahira/xeno-2765/issues"
 
 [project.scripts]
 xeno = "xenocodec.cli:main"
@@ -18,4 +36,21 @@ xeno = "xenocodec.cli:main"
 [tool.scikit-build]
 cmake.version = ">=3.18"
 cmake.build-type = "Release"
+cmake.args = ["-DXENO_BUILD_BENCHMARKS=OFF"]
 wheel.packages = ["bindings/python/xenocodec"]
+sdist.include = [
+    "CMakeLists.txt",
+    "LICENSE",
+    "README.md",
+    "pyproject.toml",
+    "core/bf16/*",
+    "xenocc/codegen/*",
+    "xenocc/ledger/*",
+    "xenocc/include/*",
+    "xenocc/tests/*",
+    "tests/test_xeno_mmap_fuzz.c",
+    "tests/test_isa_dispatch.c",
+    "tests/test_v4_frontier_api.c",
+    "bindings/python/xenocodec/*.py",
+]
+sdist.exclude = ["*"]

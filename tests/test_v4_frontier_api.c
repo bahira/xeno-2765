@@ -147,6 +147,50 @@ int main(void) {
         free(kv0); free(kv1); free(rec); free(cmp); free(off); free(sz); free(idx); free(sel_out);
     }
 
-    printf("v0.7 FRONTIER API VERDICT: %s\n", ok ? "ALL PASS" : "FAIL");
+    /* 4. v0.8: 64-element compressed sub-block tails (e.g., Qwen2.5 cols=896 & odd cols=131) */
+    {
+        const size_t shapes[2][2] = { { 128, 896 }, { 19, 131 } };
+        for (int s = 0; s < 2; s++) {
+            size_t rows = shapes[s][0], cols = shapes[s][1], n = rows * cols;
+            uint16_t *w   = (uint16_t *)malloc(n * sizeof(uint16_t));
+            uint16_t *dec = (uint16_t *)malloc(n * sizeof(uint16_t));
+            size_t max_row = (cols / 256) * 513 + (cols % 256) * 2 + 32;
+            uint8_t  *cmp = (uint8_t *)malloc(rows * max_row);
+            size_t   *off = (size_t *)malloc((rows + 1) * sizeof(size_t));
+            size_t   *sz  = (size_t *)malloc(rows * sizeof(size_t));
+            float    *x   = (float *)malloc(4 * cols * sizeof(float));
+            float    *y   = (float *)malloc(4 * rows * sizeof(float));
+
+            for (size_t i = 0; i < n; i++) w[i] = f2bf(rand_n(0.02f));
+            for (size_t i = 0; i < 4 * cols; i++) x[i] = rand_n(0.5f);
+
+            size_t cb = xeno_v3_pack_bf16(w, rows, cols, cmp, off, sz);
+            xeno_v3_unpack_bf16(cmp, off, rows, cols, dec);
+            int exact = (memcmp(w, dec, n * 2) == 0);
+            xeno_v3_linear_fwd(cmp, off, x, y, 4, rows, cols);
+
+            double max_err = 0.0;
+            for (size_t m = 0; m < 4; m++) {
+                for (size_t r = 0; r < rows; r++) {
+                    float acc = 0.0f;
+                    for (size_t c = 0; c < cols; c++) {
+                        uint32_t u = (uint32_t)w[r * cols + c] << 16;
+                        float wf; memcpy(&wf, &u, 4);
+                        acc += wf * x[m * cols + c];
+                    }
+                    double e = fabs((double)acc - (double)y[m * rows + r]);
+                    if (e > max_err) max_err = e;
+                }
+            }
+            double ratio = 100.0 * (double)cb / (double)(n * 2);
+            int pass = exact && (max_err < 1e-4) && (cols != 896 || ratio < 76.5);
+            printf("[v0.8 SubBlk64 Tail]      %zux%zu: ratio=%.2f%% | memcmp==0=%s | GEMM max_err=%.3e -> %s\n",
+                   rows, cols, ratio, exact ? "PASS" : "FAIL", max_err, pass ? "PASS" : "FAIL");
+            if (!pass) ok = 0;
+            free(w); free(dec); free(cmp); free(off); free(sz); free(x); free(y);
+        }
+    }
+
+    printf("v0.7/v0.8 FRONTIER API VERDICT: %s\n", ok ? "ALL PASS" : "FAIL");
     return ok ? 0 : 1;
 }

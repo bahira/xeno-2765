@@ -41,6 +41,12 @@ XENO_V3_EXPORT void xeno_v3_linear_fwd(
     float *y, size_t batch, size_t out_features, size_t in_features
 );
 
+XENO_V3_EXPORT void xeno_v3_linear_fwd_rows(
+    const uint8_t *w_cmp, const size_t *row_offsets, const float *x,
+    float *y, size_t batch, size_t out_features, size_t in_features,
+    size_t r_start, size_t r_end
+);
+
 XENO_V3_EXPORT void xeno_v3_linear_bwd_dx(
     const uint8_t *w_cmp, const size_t *row_offsets, const float *dy,
     float *dx, size_t batch, size_t out_features, size_t in_features,

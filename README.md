@@ -93,9 +93,9 @@ Head-to-head empirical benchmarks ([`benchmarks/frontier/bench_frontier_2026.c`]
 | **SubQ / SSA** (May–Dec 2026) & **DeepSeek DSA** | Top-4% sparse paged attention over 16,384 tokens | Promoted `xeno_v3_unpack_pages_bf16` (Mode `0x06` + AVX2): **5.91× speedup** vs dense BF16 (`0.102 ms` vs `0.604 ms`) @ **75.26%** lossless RAM (`err = 2.24e-8`) | **SHIPPED (`v0.7` #34)** ✅ |
 | **Plato's Key** (Stanford Hazy, Nov 2026) | `2048D → 256-PC` + `.xeno` + AVX2 `sR(z-μ)` | **10.58× wire reduction** (`2048 → 193.56 KiB`), `memcmp == 0` on 256-PC stream, `8.57 µs/key` | Multi-agent `.xeno` transport |
 
-**Real LLM Weights Validation (`Qwen/Qwen2.5-0.5B`, 494,032,768 real BF16 params, 290/290 tensors `memcmp == 0`):** via [`benchmarks/frontier/bench_real_safetensors.py`](benchmarks/frontier/bench_real_safetensors.py) on 2 CPU threads (`AVX2+FMA`):
-- **Storage layout (`--flat256`):** `942.29 MiB → 712.38 MiB` (**75.60%**, `-229.91 MiB` saved, **5.77 GB/s** aggregate, up to **9.65 GB/s** on `q_proj`/`v_proj`, full 0.5B decode in `171 ms`, `embed_tokens` `75.43%`, `gate/up/down_proj` `75.65–75.68%`, `layernorm` `70.69%`).
-- **Row-aligned GEMM layout (default):** `942.29 MiB → 738.26 MiB` (**78.35%**, `-204.03 MiB`, **6.06 GB/s** aggregate, up to **10.03 GB/s** on `k_proj`; aligned `down_proj` `4864` hits **75.68%**, while `896`-wide layers carry an honest `896 % 256 = 128` raw tail).
+**Real LLM Weights Validation (`Qwen/Qwen2.5-0.5B`, 494M real BF16 params, `memcmp == 0`):** via [`benchmarks/frontier/bench_real_safetensors.py`](benchmarks/frontier/bench_real_safetensors.py) and wired [`integrations/llama.cpp/`](integrations/llama.cpp/README.md) (`llama.cpp` `756aea7`, 2 CPU threads `AVX2+FMA`):
+- **Safetensors (`--flat256`, 290/290 PASS):** `942.29 MiB → 712.38 MiB` (**75.60%**, `-229.91 MiB`, **5.77 GB/s** aggregate, up to **9.65–10.03 GB/s** on `q/k/v_proj`, full 0.5B decode in `171 ms`).
+- **Wired `llama.cpp` (`ggml-cpu`, row-aligned w/ 64-elem sub-block tails, 169/169 BF16 matrices PASS, `65,741` `mul_mat` calls):** `942.16 MiB → 713.66 MiB` (**75.75%**, `-228.50 MiB`), **`pp512 = 96.86 ± 6.65 t/s`** vs stock `99.97 ± 3.02 t/s` (**96.9% parity**!), `tg128 = 5.27 ± 0.59` vs `12.86 ± 0.37 t/s` (`0.41×` honest 2T `batch=1` readout).
 
 ## Part III frontier modules (`usecases/part3`)
 

@@ -11,7 +11,10 @@ from .torch_v3 import (
     verify_all_xeno_v3_bit_exact,
 )
 
+__version__ = "0.7.0"
+
 __all__ = [
+    "__version__",
     "XenoV3Linear",
     "XenoV3SpearSwiGLUFFN",
     "detect_isa",

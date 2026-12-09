@@ -190,12 +190,219 @@ static size_t plan_block_v3(const uint16_t *blk, xeno_v3_plan_t *plan) {
     return best_sz;
 }
 
+/* 64-element adaptive sub-block for non-256-multiple row tails (e.g. cols=896 -> 3x256 + 2x64) */
+static size_t plan_subblk64(const uint16_t *blk, uint8_t *out_mode, uint8_t *out_base, uint8_t *out_aux) {
+    uint8_t hist[256] = {0};
+    uint8_t nz = 0;
+    for (int i = 0; i < 64; i++) {
+        hist[(blk[i] >> 7) & 0xFFu]++;
+        if (blk[i] != 0) nz++;
+    }
+    int uniq = 0;
+    uint8_t first_e = 0;
+    for (int e = 0; e < 256; e++) {
+        if (hist[e]) {
+            if (uniq == 0) first_e = (uint8_t)e;
+            uniq++;
+        }
+    }
+    /* Mode 0x00: constant exponent (66 B) */
+    size_t best_sz = 129u; /* Mode 0x03 raw fallback: 1 + 128 B */
+    uint8_t best_mode = 0x03u, best_base = 0u, best_aux = 0u;
+    if (uniq == 1) {
+        best_sz = 66u;
+        best_mode = 0x00u;
+        best_base = first_e;
+    }
+    /* Mode 0x05: sparse zero-bitmap (1 + 8 + 1 + 2*nz = 10 + 2*nz B) */
+    size_t sz5 = 10u + (size_t)nz * 2u;
+    if (sz5 < best_sz) {
+        best_sz = sz5;
+        best_mode = 0x05u;
+        best_aux = nz;
+    }
+    /* Mode 0x06: NF12 contiguous 15-exponent window (1 + 1 + 1 + 32 + 64 + n_esc = 99 + n_esc B) */
+    int win = 0;
+    for (int k = 0; k < 15; k++) win += hist[k];
+    int best_cov = win;
+    uint8_t nf_base = 0;
+    for (int b = 1; b <= 241; b++) {
+        win += hist[b + 14] - hist[b - 1];
+        if (win > best_cov) {
+            best_cov = win;
+            nf_base = (uint8_t)b;
+        }
+    }
+    uint8_t n_esc = (uint8_t)(64 - best_cov);
+    size_t sz6 = 99u + (size_t)n_esc;
+    if (sz6 < best_sz) {
+        best_sz = sz6;
+        best_mode = 0x06u;
+        best_base = nf_base;
+        best_aux = n_esc;
+    }
+    *out_mode = best_mode;
+    *out_base = best_base;
+    *out_aux  = best_aux;
+    return best_sz;
+}
+
+static size_t encode_subblk64(const uint16_t *blk, uint8_t *dst) {
+    uint8_t mode, base_e, aux;
+    plan_subblk64(blk, &mode, &base_e, &aux);
+    size_t pos = 0;
+    dst[pos++] = mode;
+    if (mode == 0x00u) {
+        dst[pos++] = base_e;
+        for (int i = 0; i < 64; i++) {
+            uint16_t v = blk[i];
+            dst[pos++] = (uint8_t)(((v >> 8) & 0x80u) | (v & 0x7Fu));
+        }
+    } else if (mode == 0x05u) {
+        uint8_t *mask_p = dst + pos; pos += 8;
+        memset(mask_p, 0, 8);
+        dst[pos++] = aux;
+        uint16_t *nz_dst = (uint16_t *)(dst + pos);
+        size_t k = 0;
+        for (int i = 0; i < 64; i++) {
+            if (blk[i] != 0) {
+                mask_p[i >> 3] |= (uint8_t)(1u << (i & 7));
+                nz_dst[k++] = blk[i];
+            }
+        }
+        pos += k * sizeof(uint16_t);
+    } else if (mode == 0x06u) {
+        dst[pos++] = base_e;
+        dst[pos++] = aux;
+        uint8_t *nib_p = dst + pos; pos += 32;
+        uint8_t *sm_p  = dst + pos; pos += 64;
+        uint8_t *esc_p = dst + pos;
+        size_t ec = 0;
+        for (int i = 0; i < 64; i += 2) {
+            uint16_t v0 = blk[i], v1 = blk[i + 1];
+            uint8_t e0 = (uint8_t)((v0 >> 7) & 0xFFu), e1 = (uint8_t)((v1 >> 7) & 0xFFu);
+            sm_p[i]     = (uint8_t)(((v0 >> 8) & 0x80u) | (v0 & 0x7Fu));
+            sm_p[i + 1] = (uint8_t)(((v1 >> 8) & 0x80u) | (v1 & 0x7Fu));
+            uint8_t id0 = (e0 >= base_e && e0 <= (uint8_t)(base_e + 14u)) ? (uint8_t)(e0 - base_e) : 0x0Fu;
+            uint8_t id1 = (e1 >= base_e && e1 <= (uint8_t)(base_e + 14u)) ? (uint8_t)(e1 - base_e) : 0x0Fu;
+            if (id0 == 0x0Fu) esc_p[ec++] = e0;
+            if (id1 == 0x0Fu) esc_p[ec++] = e1;
+            nib_p[i / 2] = (uint8_t)(id0 | (id1 << 4));
+        }
+        pos += ec;
+    } else {
+        memcpy(dst + pos, blk, 64 * sizeof(uint16_t));
+        pos += 64 * sizeof(uint16_t);
+    }
+    return pos;
+}
+
+static inline size_t decode_subblk64_to_bf16(const uint8_t *p0, uint16_t *out) {
+    const uint8_t *p = p0;
+    uint8_t mode = *p++;
+    if (mode == 0x03u) {
+        memcpy(out, p, 64 * sizeof(uint16_t));
+        return (size_t)(p + 128 - p0);
+    }
+    if (mode == 0x05u) {
+        const uint8_t *mask_p = p; p += 8;
+        uint8_t nz = *p++;
+        const uint16_t *nz_src = (const uint16_t *)p;
+        p += (size_t)nz * sizeof(uint16_t);
+        memset(out, 0, 64 * sizeof(uint16_t));
+        size_t k = 0;
+        for (int bi = 0; bi < 8; bi++) {
+            uint32_t m = mask_p[bi];
+            while (m) {
+                int bit = xeno_ctz32(m);
+                out[bi * 8 + bit] = nz_src[k++];
+                m &= m - 1;
+            }
+        }
+        return (size_t)(p - p0);
+    }
+    const __m256i sign_mask = _mm256_set1_epi16((short)0x8000);
+    const __m256i mant_mask = _mm256_set1_epi16(0x007F);
+    const __m128i mask0f    = _mm_set1_epi8(0x0F);
+    if (mode == 0x00u) {
+        __m128i exp_c = _mm_set1_epi8((char)(*p++));
+        const uint8_t *sm_p = p; p += 64;
+        for (int j = 0; j < 64; j += 32) {
+            __m128i sm_lo = _mm_loadu_si128((const __m128i *)(sm_p + j));
+            __m128i sm_hi = _mm_loadu_si128((const __m128i *)(sm_p + j + 16));
+            __m256i sm16_0 = _mm256_cvtepu8_epi16(sm_lo);
+            __m256i bf0 = _mm256_or_si256(
+                _mm256_or_si256(_mm256_and_si256(sm16_0, mant_mask),
+                                _mm256_slli_epi16(_mm256_cvtepu8_epi16(exp_c), 7)),
+                _mm256_and_si256(_mm256_slli_epi16(sm16_0, 8), sign_mask));
+            __m256i sm16_1 = _mm256_cvtepu8_epi16(sm_hi);
+            __m256i bf1 = _mm256_or_si256(
+                _mm256_or_si256(_mm256_and_si256(sm16_1, mant_mask),
+                                _mm256_slli_epi16(_mm256_cvtepu8_epi16(exp_c), 7)),
+                _mm256_and_si256(_mm256_slli_epi16(sm16_1, 8), sign_mask));
+            _mm256_storeu_si256((__m256i *)(out + j),      bf0);
+            _mm256_storeu_si256((__m256i *)(out + j + 16), bf1);
+        }
+        return (size_t)(p - p0);
+    }
+    /* Mode 0x06 */
+    __m128i exp_c = _mm_set1_epi8((char)(*p++));
+    uint8_t n_esc = *p++;
+    const uint8_t *idx_p = p; p += 32;
+    const uint8_t *sm_p  = p; p += 64;
+    const uint8_t *esc_p = p; p += n_esc;
+    for (int j = 0; j < 64; j += 32) {
+        __m128i nb = _mm_loadu_si128((const __m128i *)(idx_p + j / 2));
+        __m128i lo = _mm_and_si128(nb, mask0f);
+        __m128i hi = _mm_and_si128(_mm_srli_epi16(nb, 4), mask0f);
+        __m128i i0 = _mm_unpacklo_epi8(lo, hi);
+        __m128i i1 = _mm_unpackhi_epi8(lo, hi);
+        __m128i exp_lo = _mm_add_epi8(i0, exp_c);
+        __m128i exp_hi = _mm_add_epi8(i1, exp_c);
+        uint32_t eb = (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(i0, mask0f)) |
+                      ((uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(i1, mask0f)) << 16);
+        if (XENO_UNLIKELY(eb != 0)) {
+            uint8_t tmp[32];
+            _mm_storeu_si128((__m128i *)tmp, exp_lo);
+            _mm_storeu_si128((__m128i *)(tmp + 16), exp_hi);
+            while (eb) {
+                int bit = xeno_ctz32(eb);
+                tmp[bit] = *esc_p++;
+                eb &= eb - 1;
+            }
+            exp_lo = _mm_loadu_si128((const __m128i *)tmp);
+            exp_hi = _mm_loadu_si128((const __m128i *)(tmp + 16));
+        }
+        __m128i sm_lo  = _mm_loadu_si128((const __m128i *)(sm_p + j));
+        __m128i sm_hi  = _mm_loadu_si128((const __m128i *)(sm_p + j + 16));
+        __m256i sm16_0 = _mm256_cvtepu8_epi16(sm_lo);
+        __m256i bf0    = _mm256_or_si256(
+            _mm256_or_si256(_mm256_and_si256(sm16_0, mant_mask),
+                            _mm256_slli_epi16(_mm256_cvtepu8_epi16(exp_lo), 7)),
+            _mm256_and_si256(_mm256_slli_epi16(sm16_0, 8), sign_mask));
+        __m256i sm16_1 = _mm256_cvtepu8_epi16(sm_hi);
+        __m256i bf1    = _mm256_or_si256(
+            _mm256_or_si256(_mm256_and_si256(sm16_1, mant_mask),
+                            _mm256_slli_epi16(_mm256_cvtepu8_epi16(exp_hi), 7)),
+            _mm256_and_si256(_mm256_slli_epi16(sm16_1, 8), sign_mask));
+        _mm256_storeu_si256((__m256i *)(out + j),      bf0);
+        _mm256_storeu_si256((__m256i *)(out + j + 16), bf1);
+    }
+    return (size_t)(p - p0);
+}
+
 static size_t measure_row_v3(const uint16_t *row, size_t cols) {
     size_t bytes = 0;
     size_t full_cols = (cols / BLK_SIZE) * BLK_SIZE;
     xeno_v3_plan_t plan;
     for (size_t c = 0; c < full_cols; c += BLK_SIZE) bytes += plan_block_v3(row + c, &plan);
-    bytes += (cols - full_cols) * sizeof(uint16_t);
+    size_t rem_c = full_cols;
+    while (rem_c + 64u <= cols) {
+        uint8_t m, b, a;
+        bytes += plan_subblk64(row + rem_c, &m, &b, &a);
+        rem_c += 64u;
+    }
+    bytes += (cols - rem_c) * sizeof(uint16_t);
     return bytes;
 }
 
@@ -310,7 +517,12 @@ static void encode_row_v3(const uint16_t *row, size_t cols, uint8_t *dst) {
     for (size_t c = 0; c < full_cols; c += BLK_SIZE) {
         pos += encode_block_v3(row + c, dst + pos);
     }
-    if (cols > full_cols) memcpy(dst + pos, row + full_cols, (cols - full_cols) * sizeof(uint16_t));
+    size_t rem_c = full_cols;
+    while (rem_c + 64u <= cols) {
+        pos += encode_subblk64(row + rem_c, dst + pos);
+        rem_c += 64u;
+    }
+    if (cols > rem_c) memcpy(dst + pos, row + rem_c, (cols - rem_c) * sizeof(uint16_t));
 }
 
 XENO_API size_t xeno_v3_pack_bf16(
@@ -491,7 +703,12 @@ static inline void decode_row_v3_to_bf16(const uint8_t *p, size_t cols, uint16_t
             _mm256_storeu_si256((__m256i *)(out + j + 16), bf1);
         }
     }
-    if (cols > full_cols) memcpy(dst_row + full_cols, p, (cols - full_cols) * sizeof(uint16_t));
+    size_t rem_c = full_cols;
+    while (rem_c + 64u <= cols) {
+        p += decode_subblk64_to_bf16(p, dst_row + rem_c);
+        rem_c += 64u;
+    }
+    if (cols > rem_c) memcpy(dst_row + rem_c, p, (cols - rem_c) * sizeof(uint16_t));
 }
 
 /* Décode une ligne compressée v3/v4 directement en FP32 (AVX2 accéléré pour L1 tile) */
@@ -674,9 +891,20 @@ static inline void decode_row_v3_to_fp32(const uint8_t *p, size_t cols, float *d
         }
     }
 
-    if (cols > full_cols) {
+    size_t rem_c = full_cols;
+    while (rem_c + 64u <= cols) {
+        uint16_t sub_bf16[64];
+        p += decode_subblk64_to_bf16(p, sub_bf16);
+        for (size_t j = 0; j < 64u; j += 8u) {
+            __m128i b = _mm_loadu_si128((const __m128i *)(sub_bf16 + j));
+            __m256 f  = _mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(b), 16));
+            _mm256_storeu_ps(dst_f32 + rem_c + j, f);
+        }
+        rem_c += 64u;
+    }
+    if (cols > rem_c) {
         const uint16_t *tail = (const uint16_t *)p;
-        for (size_t c = full_cols; c < cols; c++) dst_f32[c] = bf16_to_fp32_scalar(tail[c - full_cols]);
+        for (size_t c = rem_c; c < cols; c++) dst_f32[c] = bf16_to_fp32_scalar(tail[c - rem_c]);
     }
 }
 
@@ -818,6 +1046,88 @@ XENO_API void xeno_v3_linear_fwd(
         }
         free(w_strip);
     }
+    free(x_pack);
+}
+
+/* Single-threaded row-range forward for external threadpools (e.g. llama.cpp ggml-cpu) */
+XENO_API void xeno_v3_linear_fwd_rows(
+    const uint8_t *w_cmp, const size_t *row_off,
+    const float *x, float *y,
+    size_t batch, size_t rows, size_t cols,
+    size_t r_start, size_t r_end
+) {
+    if (r_end > rows) r_end = rows;
+    if (r_start >= r_end) return;
+
+    if (batch == 1) {
+        float stack_buf[8192];
+        float *w_buf = (cols <= 8192u) ? stack_buf : (float *)malloc(cols * sizeof(float));
+        for (size_t r = r_start; r < r_end; r++) {
+            decode_row_v3_to_fp32(w_cmp + row_off[r], cols, w_buf);
+            __m256 a0 = _mm256_setzero_ps(), a1 = _mm256_setzero_ps();
+            __m256 a2 = _mm256_setzero_ps(), a3 = _mm256_setzero_ps();
+            size_t c = 0;
+            for (; c + 32 <= cols; c += 32) {
+                a0 = _mm256_fmadd_ps(_mm256_loadu_ps(w_buf + c),      _mm256_loadu_ps(x + c),      a0);
+                a1 = _mm256_fmadd_ps(_mm256_loadu_ps(w_buf + c + 8),  _mm256_loadu_ps(x + c + 8),  a1);
+                a2 = _mm256_fmadd_ps(_mm256_loadu_ps(w_buf + c + 16), _mm256_loadu_ps(x + c + 16), a2);
+                a3 = _mm256_fmadd_ps(_mm256_loadu_ps(w_buf + c + 24), _mm256_loadu_ps(x + c + 24), a3);
+            }
+            float sum = hsum256_ps(_mm256_add_ps(_mm256_add_ps(a0, a1), _mm256_add_ps(a2, a3)));
+            for (; c < cols; c++) sum += w_buf[c] * x[c];
+            y[r] = sum;
+        }
+        if (w_buf != stack_buf) free(w_buf);
+        return;
+    }
+
+    size_t n_b16 = (batch + 15u) / 16u;
+    float *x_pack  = (float *)malloc(n_b16 * cols * 16u * sizeof(float));
+    float *w_strip = (float *)malloc(6u * cols * sizeof(float));
+    for (size_t bi = 0; bi < n_b16; bi++) {
+        size_t b0 = bi * 16u;
+        size_t nb = (b0 + 16u <= batch) ? 16u : (batch - b0);
+        float *dst = x_pack + bi * cols * 16u;
+        if (nb == 16u) {
+            for (size_t k = 0; k < cols; k++) {
+                float *dk = dst + k * 16u;
+                for (size_t t = 0; t < 16u; t++) dk[t] = x[(b0 + t) * cols + k];
+            }
+        } else {
+            for (size_t k = 0; k < cols; k++) {
+                float *dk = dst + k * 16u;
+                for (size_t t = 0; t < nb; t++) dk[t] = x[(b0 + t) * cols + k];
+                for (size_t t = nb; t < 16u; t++) dk[t] = 0.0f;
+            }
+        }
+    }
+
+    for (size_t r = r_start; r < r_end; r += 6u) {
+        size_t nr = (r + 6u <= r_end) ? 6u : (r_end - r);
+        for (size_t ri = 0; ri < nr; ri++) {
+            decode_row_v3_to_fp32(w_cmp + row_off[r + ri], cols, w_strip + ri * cols);
+        }
+        for (size_t ri = nr; ri < 6u; ri++) memset(w_strip + ri * cols, 0, cols * sizeof(float));
+
+        const float *a0 = w_strip + 0 * cols;
+        const float *a1 = w_strip + 1 * cols;
+        const float *a2 = w_strip + 2 * cols;
+        const float *a3 = w_strip + 3 * cols;
+        const float *a4 = w_strip + 4 * cols;
+        const float *a5 = w_strip + 5 * cols;
+
+        for (size_t b_idx = 0; b_idx < n_b16; b_idx++) {
+            float c_tile[6][16];
+            microkernel_6x16_f32(a0, a1, a2, a3, a4, a5, x_pack + b_idx * cols * 16u, cols, c_tile);
+            size_t b0 = b_idx * 16u;
+            size_t nb = (b0 + 16u <= batch) ? 16u : (batch - b0);
+            for (size_t t = 0; t < nb; t++) {
+                float *yt = y + (b0 + t) * rows + r;
+                for (size_t ri = 0; ri < nr; ri++) yt[ri] = c_tile[ri][t];
+            }
+        }
+    }
+    free(w_strip);
     free(x_pack);
 }
 
@@ -1208,7 +1518,24 @@ XENO_API size_t xeno_v3_adamw_repack_fused(
             pos += encode_block_v3(blk_bf16, row_dst + pos);
         }
 
-        for (size_t c = full_cols; c < cols; c++) {
+        size_t rem_c = full_cols;
+        while (rem_c + 64u <= cols) {
+            uint16_t sub_bf16[64];
+            for (size_t j = 0; j < 64u; j++) {
+                size_t idx = base + rem_c + j;
+                float gv = g[idx];
+                float mv = beta1 * m[idx] + (1.0f - beta1) * gv;
+                float vv = beta2 * v[idx] + (1.0f - beta2) * gv * gv;
+                m[idx] = mv;
+                v[idx] = vv;
+                float wv = w[idx] * (1.0f - lr * weight_decay) - (lr / bc1) * mv / (sqrtf(vv / bc2) + eps);
+                w[idx] = wv;
+                sub_bf16[j] = fp32_to_bf16_rne_scalar(wv);
+            }
+            pos += encode_subblk64(sub_bf16, row_dst + pos);
+            rem_c += 64u;
+        }
+        for (size_t c = rem_c; c < cols; c++) {
             size_t idx = base + c;
             float gv = g[idx];
             float mv = beta1 * m[idx] + (1.0f - beta1) * gv;

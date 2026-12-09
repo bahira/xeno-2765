@@ -156,7 +156,7 @@ static size_t compress_quotes_v3(const QuoteContract *q, size_t n, uint8_t *dst)
         memcpy(dst + pos, &p0, 8); pos += 8;
         double prev_p = p0;
         for (int i = 0; i < BLK_Q; i += 2) {
-            int nib[2]; double raw_esc[2];
+            int nib[2] = {0, 0}; double raw_esc[2] = {0.0, 0.0};
             for (int k = 0; k < 2; k++) {
                 double cur = (i + k == 0) ? p0 : q[base + (size_t)(i + k)].principal;
                 if (i + k == 0) nib[k] = 0;
@@ -179,7 +179,7 @@ static size_t compress_quotes_v3(const QuoteContract *q, size_t n, uint8_t *dst)
         memcpy(dst + pos, &r0, 8); pos += 8;
         int64_t prev_rt = rt0;
         for (int i = 0; i < BLK_Q; i += 2) {
-            int nib[2]; double raw_esc[2];
+            int nib[2] = {0, 0}; double raw_esc[2] = {0.0, 0.0};
             for (int k = 0; k < 2; k++) {
                 double cur = (i + k == 0) ? r0 : q[base + (size_t)(i + k)].rate;
                 if (i + k == 0) nib[k] = 0;

@@ -24,8 +24,9 @@ plt.rcParams.update({
 # Chart 1 : progression du ratio global
 # ─────────────────────────────────────────────────────────────
 steps = ["AVX2\nbaseline", "+ fwd GEMM\nbloqué", "+ bwd_dx\nbloqué",
-         "+ bwd_dw\nhybride", "+ fwd\nhybride", "+ pools TLS\n& hybride dx"]
-ratios = [0.27, 0.48, 0.57, 0.62, 0.65, 0.68]
+         "+ bwd_dw\nhybride", "+ fwd\nhybride", "+ fwd2/bwd2\n& cache cursors",
+         "+ cache w_dec\ndecodé"]
+ratios = [0.27, 0.48, 0.57, 0.62, 0.65, 0.68, 0.71]
 
 fig, ax = plt.subplots(figsize=(9, 4.5))
 bars = ax.bar(steps, ratios, color=C_ACCENT, edgecolor="white", width=0.65)
@@ -35,7 +36,7 @@ for b, r in zip(bars, ratios):
     ax.text(b.get_x() + b.get_width()/2, r + 0.012, f"{r:.2f}x",
             ha="center", fontweight="bold", fontsize=12)
 ax.axhline(1.0, color="gray", ls="--", lw=1)
-ax.text(5.4, 1.01, "parité torch", ha="right", fontsize=9, color="gray")
+ax.text(6.4, 1.01, "parité torch", ha="right", fontsize=9, color="gray")
 ax.set_ylabel("Ratio de vitesse (PyTorch / XENO) — plus = mieux")
 ax.set_title("Progression du ratio de vitesse au fil des optimisations")
 ax.set_ylim(0, 1.12)

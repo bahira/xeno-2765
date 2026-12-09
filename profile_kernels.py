@@ -23,22 +23,25 @@ def profile_shape(rows, cols, label):
     x = torch.randn(B, cols)
     dy = torch.randn(B, rows)
 
+    lin_g._ensure_decoded(); lin_u._ensure_decoded()
     # xeno fwd (single)
-    f = timed(lambda: _XenoLinearFn.apply(x, lin_g.weight, lin_g._w_cmp, lin_g._row_offsets))
+    f = timed(lambda: _XenoLinearFn.apply(x, lin_g.weight, lin_g._w_cmp, lin_g._row_offsets, lin_g._w_f32))
     # xeno fwd2 (fused gate+up)
     f2 = timed(lambda: _XenoLinearFn2.apply(
         x, lin_g.weight, lin_g._w_cmp, lin_g._row_offsets,
-        lin_u.weight, lin_u._w_cmp, lin_u._row_offsets))
+        lin_u.weight, lin_u._w_cmp, lin_u._row_offsets,
+        lin_g._w_f32, lin_u._w_f32))
     # xeno bwd (dx+dw)
     def bwd():
-        y = _XenoLinearFn.apply(x, lin_g.weight, lin_g._w_cmp, lin_g._row_offsets)
+        y = _XenoLinearFn.apply(x, lin_g.weight, lin_g._w_cmp, lin_g._row_offsets, lin_g._w_f32)
         y.sum().backward()
     b = timed(bwd)
     # xeno bwd2 (fused pair)
     def bwd2():
         ya, yb = _XenoLinearFn2.apply(
             x, lin_g.weight, lin_g._w_cmp, lin_g._row_offsets,
-            lin_u.weight, lin_u._w_cmp, lin_u._row_offsets)
+            lin_u.weight, lin_u._w_cmp, lin_u._row_offsets,
+            lin_g._w_f32, lin_u._w_f32)
         (ya.sum() + yb.sum()).backward()
     b2 = timed(bwd2)
 

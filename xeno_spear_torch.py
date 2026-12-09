@@ -49,10 +49,15 @@ def load_xeno_spear_lib() -> ctypes.CDLL:
     lib.xeno_unpack_bf16.argtypes = [c_void_p, c_void_p, c_size_t, c_size_t, c_void_p]
     lib.xeno_unpack_bf16.restype = None
 
-    lib.xeno_linear_fwd.argtypes = [c_void_p, c_void_p, c_void_p, c_void_p, c_size_t, c_size_t, c_size_t]
+    lib.xeno_unpack_f32.argtypes = [c_void_p, c_void_p, c_size_t, c_size_t, c_void_p]
+    lib.xeno_unpack_f32.restype = None
+
+    lib.xeno_linear_fwd.argtypes = [c_void_p, c_void_p, c_void_p, c_void_p, c_size_t, c_size_t, c_size_t,
+                                    c_void_p]
     lib.xeno_linear_fwd.restype = None
 
-    lib.xeno_linear_bwd_dx.argtypes = [c_void_p, c_void_p, c_void_p, c_void_p, c_size_t, c_size_t, c_size_t, c_int]
+    lib.xeno_linear_bwd_dx.argtypes = [c_void_p, c_void_p, c_void_p, c_void_p, c_size_t, c_size_t, c_size_t, c_int,
+                                       c_void_p]
     lib.xeno_linear_bwd_dx.restype = None
 
     lib.xeno_linear_bwd_dw.argtypes = [c_void_p, c_void_p, c_void_p, c_size_t, c_size_t, c_size_t]
@@ -60,13 +65,15 @@ def load_xeno_spear_lib() -> ctypes.CDLL:
 
     lib.xeno_linear_fwd2.argtypes = [c_void_p, c_void_p, c_void_p, c_void_p,
                                      c_void_p, c_void_p, c_void_p,
-                                     c_size_t, c_size_t, c_size_t]
+                                     c_size_t, c_size_t, c_size_t,
+                                     c_void_p, c_void_p]
     lib.xeno_linear_fwd2.restype = None
 
     lib.xeno_linear_bwd2.argtypes = [c_void_p, c_void_p, c_void_p, c_void_p,
                                      c_void_p, c_void_p, c_void_p,
                                      c_void_p, c_void_p, c_void_p,
-                                     c_size_t, c_size_t, c_size_t]
+                                     c_size_t, c_size_t, c_size_t,
+                                     c_void_p, c_void_p]
     lib.xeno_linear_bwd2.restype = None
 
     lib.spear_swiglu_fwd.argtypes = [c_void_p, c_void_p, c_void_p, c_size_t]
@@ -81,7 +88,8 @@ def load_xeno_spear_lib() -> ctypes.CDLL:
 
 class _XenoLinearFn(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, x: torch.Tensor, weight: torch.Tensor, w_cmp: torch.Tensor, row_offsets: torch.Tensor):
+    def forward(ctx, x: torch.Tensor, weight: torch.Tensor, w_cmp: torch.Tensor, row_offsets: torch.Tensor,
+                w_f32: torch.Tensor):
         lib = load_xeno_spear_lib()
         orig_shape = x.shape[:-1]
         in_features = x.shape[-1]
@@ -97,16 +105,17 @@ class _XenoLinearFn(torch.autograd.Function):
             w_cmp.data_ptr(), row_offsets.data_ptr(),
             x_2d.data_ptr(), y_2d.data_ptr(),
             batch, out_features, in_features,
+            w_f32.data_ptr(),
         )
 
-        ctx.save_for_backward(x_2d, w_cmp, row_offsets)
+        ctx.save_for_backward(x_2d, w_cmp, row_offsets, w_f32)
         ctx.dims = (out_features, in_features, orig_shape)
         return y_2d.view(*orig_shape, out_features)
 
     @staticmethod
     def backward(ctx, grad_output: torch.Tensor):
         lib = load_xeno_spear_lib()
-        x_2d, w_cmp, row_offsets = ctx.saved_tensors
+        x_2d, w_cmp, row_offsets, w_f32 = ctx.saved_tensors
         out_features, in_features, orig_shape = ctx.dims
 
         dy_2d = grad_output.detach().contiguous().view(-1, out_features)
@@ -121,12 +130,13 @@ class _XenoLinearFn(torch.autograd.Function):
             w_cmp.data_ptr(), row_offsets.data_ptr(),
             dy_2d.data_ptr(), dx_2d.data_ptr(),
             batch, out_features, in_features, 0,
+            w_f32.data_ptr(),
         )
         lib.xeno_linear_bwd_dw(
             dy_2d.data_ptr(), x_2d.data_ptr(), dw.data_ptr(),
             batch, out_features, in_features,
         )
-        return dx_2d.view(*orig_shape, in_features), dw, None, None
+        return dx_2d.view(*orig_shape, in_features), dw, None, None, None
 
 
 class _XenoLinearFn2(torch.autograd.Function):
@@ -135,7 +145,8 @@ class _XenoLinearFn2(torch.autograd.Function):
 
     @staticmethod
     def forward(ctx, x: torch.Tensor, wA: torch.Tensor, cmpA: torch.Tensor, offA: torch.Tensor,
-                wB: torch.Tensor, cmpB: torch.Tensor, offB: torch.Tensor):
+                wB: torch.Tensor, cmpB: torch.Tensor, offB: torch.Tensor,
+                w_f32A: torch.Tensor, w_f32B: torch.Tensor):
         lib = load_xeno_spear_lib()
         orig_shape = x.shape[:-1]
         in_features = x.shape[-1]
@@ -153,16 +164,17 @@ class _XenoLinearFn2(torch.autograd.Function):
             cmpB.data_ptr(), offB.data_ptr(),
             x_2d.data_ptr(), yA.data_ptr(), yB.data_ptr(),
             batch, out_features, in_features,
+            w_f32A.data_ptr(), w_f32B.data_ptr(),
         )
 
-        ctx.save_for_backward(x_2d, cmpA, offA, cmpB, offB)
+        ctx.save_for_backward(x_2d, cmpA, offA, cmpB, offB, w_f32A, w_f32B)
         ctx.dims = (out_features, in_features, orig_shape)
         return yA.view(*orig_shape, out_features), yB.view(*orig_shape, out_features)
 
     @staticmethod
     def backward(ctx, grad_A: torch.Tensor, grad_B: torch.Tensor):
         lib = load_xeno_spear_lib()
-        x_2d, cmpA, offA, cmpB, offB = ctx.saved_tensors
+        x_2d, cmpA, offA, cmpB, offB, w_f32A, w_f32B = ctx.saved_tensors
         out_features, in_features, orig_shape = ctx.dims
 
         if grad_A is None:
@@ -187,9 +199,10 @@ class _XenoLinearFn2(torch.autograd.Function):
             dyA.data_ptr(), dyB.data_ptr(), x_2d.data_ptr(),
             dx.data_ptr(), dwA.data_ptr(), dwB.data_ptr(),
             batch, out_features, in_features,
+            w_f32A.data_ptr(), w_f32B.data_ptr(),
         )
         return (dx.view(*orig_shape, in_features), dwA, None, None,
-                dwB, None, None)
+                dwB, None, None, None, None)
 
 
 class _SpearSwiGLUFn(torch.autograd.Function):
@@ -246,6 +259,8 @@ class XenoLinear(nn.Module):
         self.register_buffer("_row_sizes", torch.empty(out_features, dtype=torch.int64), persistent=False)
         self.compressed_bytes: int = 0
         self.raw_bf16_bytes: int = out_features * in_features * 2
+        self._w_f32 = None          # cache de poids decodes (fp32)
+        self._dec_valid = False
         self.repack()
 
     @torch.no_grad()
@@ -258,7 +273,21 @@ class XenoLinear(nn.Module):
                 self._w_cmp.data_ptr(), self._row_offsets.data_ptr(), self._row_sizes.data_ptr(),
             )
         )
+        self._dec_valid = False
         return self.compressed_bytes
+
+    def _ensure_decoded(self) -> None:
+        """Decode cmp -> f32 une fois par version de poids (bit-identique a l'in-kernel)."""
+        if self._dec_valid:
+            return
+        lib = load_xeno_spear_lib()
+        if self._w_f32 is None:
+            self._w_f32 = torch.empty(self.out_features, self.in_features, dtype=torch.float32)
+        lib.xeno_unpack_f32(
+            self._w_cmp.data_ptr(), self._row_offsets.data_ptr(),
+            self.out_features, self.in_features, self._w_f32.data_ptr(),
+        )
+        self._dec_valid = True
 
     @torch.no_grad()
     def verify_bit_exact(self) -> bool:
@@ -272,7 +301,8 @@ class XenoLinear(nn.Module):
         return bool(torch.equal(w_bf16.view(torch.int16), w_dec.view(torch.int16)))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return _XenoLinearFn.apply(x, self.weight, self._w_cmp, self._row_offsets)
+        self._ensure_decoded()
+        return _XenoLinearFn.apply(x, self.weight, self._w_cmp, self._row_offsets, self._w_f32)
 
 
 class XenoSpearSwiGLUFFN(nn.Module):
@@ -283,10 +313,13 @@ class XenoSpearSwiGLUFFN(nn.Module):
         self.w_down = XenoLinear(d_ff, d_model)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        self.w_gate._ensure_decoded()
+        self.w_up._ensure_decoded()
         g, u = _XenoLinearFn2.apply(
             x,
             self.w_gate.weight, self.w_gate._w_cmp, self.w_gate._row_offsets,
             self.w_up.weight, self.w_up._w_cmp, self.w_up._row_offsets,
+            self.w_gate._w_f32, self.w_up._w_f32,
         )
         h = spear_swiglu(g, u)
         return self.w_down(h)

@@ -7,15 +7,15 @@ Dataset : corpus integre (122,200 octets)
 === 2. ENTRAINEMENT MINI-LLAMA (2L, d=512, d_ff=1536, eff_batch=32) ===
 
 --- Baseline PyTorch (nn.Linear + F.silu + AdamW) ---
-  Fwd+Bwd :  647.19 ms/step | Opt+Pack :  26.87 ms/step
-  Debit   :   3038.3 tok/s | Loss step 1 -> 12 : 5.6599 -> 2.4414
+  Fwd+Bwd :  774.67 ms/step | Opt+Pack :  29.80 ms/step
+  Debit   :   2545.8 tok/s | Loss step 1 -> 12 : 5.6599 -> 2.4414
 
 --- XENO v2 + SPEAR v2 (C99/AVX2/OMP + AdamW Re-Pack) ---
-  Fwd+Bwd :  927.78 ms/step | Opt+Pack :  44.42 ms/step
-  Debit   :   2106.6 tok/s | Loss step 1 -> 12 : 5.6599 -> 2.4414
+  Fwd+Bwd : 1082.47 ms/step | Opt+Pack :  50.73 ms/step
+  Debit   :   1807.3 tok/s | Loss step 1 -> 12 : 5.6599 -> 2.4414
   XENO v2 : ratio FFN = 78.71% | bit-exact post-training = PASS
 
 ================================================================
-Ratio vitesse global (XENO+SPEAR / PyTorch) : 0.69x
+Ratio vitesse global (XENO+SPEAR / PyTorch) : 0.71x
 Ecart max de loss sur 12 steps             : 4.6849e-05
 ================================================================

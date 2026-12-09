@@ -210,4 +210,11 @@ if(XENO_BUILD_BENCHMARKS)
     target_include_directories(bench_autotune_cache PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/bf16")
     target_link_libraries(bench_autotune_cache PRIVATE xeno_compile_opts)
     add_test(NAME v6_autotune_cache COMMAND bench_autotune_cache --ci)
+
+    # --- 2026 Frontier Architectures Synergy Suite ---
+    add_executable(bench_frontier_2026
+        benchmarks/frontier/bench_frontier_2026.c
+    )
+    target_link_libraries(bench_frontier_2026 PRIVATE xeno_spear_v3 xeno_compile_opts)
+    add_test(NAME frontier_2026_synergies COMMAND bench_frontier_2026 --ci)
 endif()

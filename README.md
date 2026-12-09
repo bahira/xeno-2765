@@ -78,7 +78,19 @@ Unified C99/AVX2/FMA/OpenMP build (`CMakeLists.txt`, `pyproject.toml`, `.github/
 | `.xeno` `mmap` Container + Fuzzing | `tests/test_xeno_mmap_fuzz.c` | **78.71%** + CRC32 | **54/54** edge cases + **5000/5000** random fuzzing PASS (POSIX + Win32) |
 | PyTorch CPU + `xeno` CLI | `bindings/python/xenocodec/{torch_v3,cli}.py` | **72.10%** post-train FFN | Mini-LLaMA 5-step `max_loss_diff = 5.70e-5`, pure-PyTorch `xeno pack/info/verify` PASS |
 
-Build & run all 14 suites: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON && cmake --build build --parallel && ctest --test-dir build --output-on-failure`. Full synthesis & roofline caveats: [`papers/XENO_SPEAR_v6.md`](papers/XENO_SPEAR_v6.md) and [`papers/benchmarks/v3_2026-12-09/`](papers/benchmarks/v3_2026-12-09/).
+Build & run all 15 suites: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON && cmake --build build --parallel && ctest --test-dir build --output-on-failure`. Full synthesis & roofline caveats: [`papers/XENO_SPEAR_v6.md`](papers/XENO_SPEAR_v6.md) and [`papers/benchmarks/v3_2026-12-09/`](papers/benchmarks/v3_2026-12-09/).
+
+### 2026 Frontier Architectures & Empirical Synergies (`benchmarks/frontier/`)
+
+Head-to-head empirical benchmarks ([`benchmarks/frontier/bench_frontier_2026.c`](benchmarks/frontier/bench_frontier_2026.c), CTest `frontier_2026_synergies`, GCC 13 + Clang 18 `-Werror`) evaluating ultra-recent 2025–2026 architectures against XENO-BF16 + SuperSpear — full technical analysis in [`docs/research/FRONTIER_ARCHITECTURES_2026.md`](docs/research/FRONTIER_ARCHITECTURES_2026.md):
+
+| Frontier Paper / Architecture | Experiment (`bench_frontier_2026.c`) | Measured Result | Engineering Verdict |
+|---|---|---|---|
+| **NyoomFloat12 (NF12, NeurIPS 2026)** vs **XENO-BF16 v3** | 5 weight distributions (`memcmp == 0`) | Dense Gauss: NF12 **75.11%** @ **5.34–6.56 GB/s** vs XENO `77.15%`; Pruned 2:4 & Sparse 70%: XENO **56.84% / 36.82%** vs NF12 **175% / 169% blow-up** | **v0.7 #1:** Add NF12 fixed-12b as Mode `0x06` → strictly Pareto-dominant hybrid |
+| **DeepSeek mHC** (`arXiv:2512.24880`, Jan 2026) | 16,384 × `4×4` Birkhoff Sinkhorn-Knopp (20 iters) | SPEAR AVX2 zero-`libm`: **6.22–6.63× speedup** (`11.98 → 1.93 ms`), `max_abs_err = 7.45e-7` | **v0.7 #2:** Promote `spear_mhc_sinkhorn_avx2` into `core/bf16/` |
+| **LoopLM / Ouro / Loopy / FlashLoop** (`2510.25741`) | `R=1..8` recurrent loops + inter-loop KV XOR-delta | W4 drift compounds `13.25% → 19.98%` vs XENO **`0.000`**; Inter-loop KV XOR-delta **21.87%** (**3.47× smaller**, `memcmp == 0`) | **v0.7 #3:** Lossless LoopLM core + FlashLoop XOR-delta KV |
+| **SubQ / SSA** (May–Dec 2026) & **DeepSeek DSA** | Top-4% sparse paged attention over 16,384 tokens | NF12-AVX2 paged KV: **10.18× speedup** vs dense BF16 (`0.096 ms` vs `0.973 ms`) @ **75.12%** lossless RAM (`err = 2.24e-8`) | Unlocked by Mode `0x06` + vectorized `decode_row_v3_to_bf16` |
+| **Plato's Key** (Stanford Hazy, Nov 2026) | `2048D → 256-PC` + `.xeno` + AVX2 `sR(z-μ)` | **10.44× wire reduction** (`2048 → 196 KiB`), `memcmp == 0` on 256-PC stream, `8.3–25 µs/key` | Multi-agent Neuralese `.xeno` transport (lossy subspace, lossless wire) |
 
 ## Part III frontier modules (`usecases/part3`)
 
@@ -355,46 +367,45 @@ where the reusable pieces are being extracted:
 ## Layout
 
 ```
-core/      the engine — header-only C, zero deps
-  xeno_core.h    modes 0–5: Subbotin range coder, Markov-3 text codec, int32/f32
-                 arithmetic models + φ bijection, RGB MED predictor, LZP+BWT+MTF,
-                 8-lane tANS (BMI2), entropy auto-router "XN27", SIMD v7 + GEMV
-  xeno_cross.h   DLL build: adaptive asm decoder (cached L3 vs non-temporal DRAM)
-  xeno_core.dll  ready for ctypes / C++ / Rust / Unreal
+CMakeLists.txt   Unified C99/AVX2/FMA/OpenMP build + XENO-CC codegen + 15 CTest suites
+pyproject.toml   scikit-build-core packaging for xenocodec v3 + `xeno` CLI
 
-cli/       xeno.c → bin/xeno.exe    c · d · t (roundtrip proof) · b (bench vs deflate) · i · p/u (BF16 v7)
-           xeno_cli.c → bin/xeno_cli.exe  .xeno v1 container: FNV-1a-64, auto/elf/bf16/fp32
-  miniz/   vendored miniz 2.x (deflate baseline for `b`, MIT)
-bin/       built CLIs (xeno.exe, xeno_cli.exe)
+core/            Core compression & compute engines
+  xeno_core.h      Modes 0–5, 8-lane tANS (BMI2, tail-safe #31), XN27 router, SIMD v7
+  xeno_cross.h     DLL build: adaptive asm decoder (L3 vs non-temporal DRAM)
+  bf16/            XENO-SPEAR v3–v6 unified library (xeno_bf16_v3.{h,c}, xeno_container.h, xeno_platform.h)
+                   6-mode adaptive BF16 codec, 6x16 L1-tiled GEMM, CPUID dispatch,
+                   SPEAR RMSNorm/Softmax, fused AdamW+repack, 64B .xeno mmap + CRC32
 
-usecases/  the receipts — one reproducible benchmark per domain, all memcmp == 0
-           part3/ hyperion/ nonllm/ xeno_miracles/ xeno_wild/ xeno_apotheosis/
-           xeno_bucket/ xeno_plusultra/ xeno_batch/ xeno_q6q8/ … (each has its README)
+xenocc/          XENO-CC compiler & SuperSpear AVX2 epilogue bridge
+  codegen/         Deterministic epilogue emitter (xenocc_spear_codegen.py) + live MCP auditor (mcp_xenocc_bridge.py)
+  ledger/          Pareto kernel ledger (spear_ledger.json) + contract/parity tests
 
-docs/      design notes and paper-grade write-ups (XENO_OS_llm_asm, XENO_WILD, XENO_SYSTEM, …)
-papers/    paper sources (.md), PDF builds (pdf/) and notebooks
-xenocc/    XENO-CC: profiles .rodata at build time, packs it with v7, lowers the loop
-osfs/      XENO-OS v2: LD_PRELOAD transparent VFS — deleted the original, apps still read it
-  asm/     v7 decoder in pure assembly — bit-exact vs C, NASM port for llm.asm/00-engine
-  win/     Windows VFS: CreateFileW IAT hook + lazy page store
-video/     the showcase: lossless screen-video codec, 4.5× smaller than FFV1
-web/       WASM/WebGPU render paths for XV7 (wgsl, JS loader, progressive T0/T1/T2)
-bindings/  npm and MCP bindings
-integrations/  llm.asm and MCP integrations
-real-kv-validation/  XPv4 / XENO-PHOTON on real Qwen KV: does the dual bound prune on real attention?
-shor-cpu/  exact Shor at 3000 logical qubits on CPU (private research code)
-xeno_py/   PyPI package `xenocodec` (`import xeno_py`)
-tests/     benches, guards, the asm-vs-intrinsics experiment
-data/      captured streams + FFV1 references (the evidence)
-bench/     public-corpus files for the shootout (tinyshakespeare, Duck.glb, python310.dll, …)
-           the benchmark sources themselves are in benchmarks/
-.github/   CI workflows and funding
+bindings/        Language & protocol bindings
+  python/xenocodec/  PyTorch autograd (torch_v3.py), pure-PyTorch CLI (cli.py), Mini-LLaMA bench
+  npm/ & mcp/        Node.js bindings & stdio MCP server
+xeno_py/         Legacy PyPI package (`import xeno_py`, v7/vectordb) — preserved intact
 
-benchmarks/  bench_*.c / bench_*.py + bench_all.ps1 (the benchmarks; bench_all runs them all),
-             xeno_int8_gemv.c · gemv_bench.c · gemv_prep.py · test_int8_dot.c (int8 GEMV)
+usecases/        Reproducible domain suites (all memcmp == 0)
+  part3/           25 frontier demos + v3 Combos (llm_edge/, fintech_hft/, symbolic_physics/)
+  hyperion/ …      Hyperion / Omega / Wave / Trinity / nonllm / …
+benchmarks/      All benchmark sources
+  spear/           v4–v6 breakthroughs (fused AdamW, KV-cache, HFT tail, progressive tiers, norms, Neural-Git, autotune)
+  frontier/        2026 frontier architecture benchmarks (NF12, DeepSeek mHC, LoopLM, SubQ/SSA, Plato's Key)
+tests/           C & shell verification suites (incl. test_xeno_mmap_fuzz 5054-case, test_isa_dispatch, OSFS)
 
-root       make_*.py (teaser/banner), md2pdf.py, qwen4_xnt.py, qwen4-xeno-readme.md
-           TOP10.md · SPEAR-FAST-SLOTS.md · fanfare.html · LICENSE
+cli/ & bin/      Standalone C CLIs (`xeno`, `xeno_cli`) + vendored miniz
+osfs/            XENO-OS v2/v3 transparent VFS (Linux LD_PRELOAD + Windows IAT hook + asm)
+video/ & web/    Lossless screen-video codec (4.5x vs FFV1) & WASM/WebGPU shaders
+real-kv-validation/  Real Qwen KV experiments (XPv4, SPEAR eviction, k_i8/v_i8 planes)
+docs/            Design notes, goal ledger (`goal/PLAN.md`), and research (`research/FRONTIER_ARCHITECTURES_2026.md`)
+papers/          Papers (.md / .pdf), v3–v6 reports & HD benchmark charts (`benchmarks/v3_2026-12-09/`)
+scripts/         Helper utilities (teaser/banner/PDF/trace scripts)
+data/            Captured video/corpus streams (`data/corpus/*` 7-file suite) + FFV1 refs
+.github/         CI workflows (`ci.yml` + `ci-xeno-spear.yml` Ubuntu GCC/Clang + Windows MinGW64 + PyTorch)
+
+root             GitHub Pages (`index.html`, `monographie.html`, `fanfare.html`),
+                 HF packager (`qwen4_xnt.py`, `qwen4-xeno-readme.md`), `TOP10.md`, `SPEAR-FAST-SLOTS.md`, `LICENSE`
 ```
 
 ## 60-second tour

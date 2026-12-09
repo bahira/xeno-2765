@@ -273,12 +273,12 @@ XENO_API size_t xeno_v3_pack_bf16(
     uint8_t *dst, size_t *row_offsets, size_t *row_sizes
 ) {
     ptrdiff_t r;
-    #pragma omp parallel for schedule(static)
+    #pragma omp parallel for schedule(static) if(rows >= 8)
     for (r = 0; r < (ptrdiff_t)rows; r++) row_sizes[r] = measure_row_v3(w + (size_t)r * cols, cols);
     size_t total = 0;
     for (size_t i = 0; i < rows; i++) { row_offsets[i] = total; total += row_sizes[i]; }
     row_offsets[rows] = total;
-    #pragma omp parallel for schedule(static)
+    #pragma omp parallel for schedule(static) if(rows >= 8)
     for (r = 0; r < (ptrdiff_t)rows; r++) encode_row_v3(w + (size_t)r * cols, cols, dst + row_offsets[r]);
     return total;
 }
@@ -522,7 +522,7 @@ XENO_API void xeno_v3_unpack_bf16(
     size_t rows, size_t cols, uint16_t *out
 ) {
     ptrdiff_t r;
-    #pragma omp parallel for schedule(static)
+    #pragma omp parallel for schedule(static) if(rows >= 8)
     for (r = 0; r < (ptrdiff_t)rows; r++) {
         decode_row_v3_to_bf16(src + row_offsets[r], cols, out + (size_t)r * cols);
     }

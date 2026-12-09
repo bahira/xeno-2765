@@ -47,7 +47,7 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-      - name: Run CTest (All 14 v3-v6 Parity, Fuzzing & Bit-Exact Suites)
+      - name: Run CTest (All 15 v3-v6 + Frontier 2026 Suites)
         env:
           OMP_NUM_THREADS: 4
         run: ctest --test-dir build --output-on-failure --verbose
@@ -86,7 +86,7 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-      - name: Run CTest (All 14 v3-v6 Parity, Fuzzing & Bit-Exact Suites)
+      - name: Run CTest (All 15 v3-v6 + Frontier 2026 Suites)
         env:
           OMP_NUM_THREADS: 4
         run: ctest --test-dir build --output-on-failure --verbose

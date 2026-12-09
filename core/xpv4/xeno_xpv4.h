@@ -62,7 +62,8 @@ XPV4_API xpv4_index_t *xpv4_init(const float *K, const float *V, int n_tokens, i
 XPV4_API xpv4_index_t *xpv4_create(const float *K, const float *V, int n_tokens, int dim, int use_int4);
 
 XPV4_API void xpv4_destroy(xpv4_index_t *idx);
-XPV4_API int  xpv4_dim(const xpv4_index_t *idx);
+XPV4_API int  xpv4_dim(void);                    /* Legacy libxpv4 ABI: returns 64 */
+XPV4_API int  xpv4_index_dim(const xpv4_index_t *idx);
 XPV4_API int  xpv4_num_tokens(const xpv4_index_t *idx);
 XPV4_API size_t xpv4_memory_bytes(const xpv4_index_t *idx);
 
@@ -75,6 +76,17 @@ XPV4_API void xpv4_query(
     float *out_max,
     int *out_argmax,
     int *out_chunks_opened);
+
+/* Legacy ABI-compatible batched query (matches real-kv-validation/test_xpv4_batch.py). */
+XPV4_API void xpv4_query_batch(
+    const xpv4_index_t *idx,
+    int B,
+    const float *Q_batch,
+    float beta,
+    float *out_v_batch,
+    float *out_max_batch,
+    int *out_argmax_batch,
+    int *out_chunks_opened_batch);
 
 /* Full 4-level query with Thermodynamic Oracle.
  *   scale_inv_sqrt_d: if 1, scores are beta * <Q, K_t> / sqrt(D); if 0, beta * <Q, K_t>.
@@ -106,8 +118,8 @@ XPV4_API void xpv4_argmax_exact(
     float *out_max,
     int *out_chunks_opened);
 
-/* Batched multi-query execution (Shared-KV parallel across B queries). */
-XPV4_API void xpv4_query_batch(
+/* Batched multi-query execution with Thermodynamic Oracle (Shared-KV parallel across B queries). */
+XPV4_API void xpv4_query_batch_thermo(
     const xpv4_index_t *idx,
     const float *Q_batch,
     int B,

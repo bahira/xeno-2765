@@ -290,7 +290,7 @@ static void test_3_4_core_and_batch(int full_1m) {
     float out_vb[8 * 64];
     xpv4_thermo_t thb[8];
     double qb0 = xeno_now_sec();
-    xpv4_query_batch(idx_i8, Q_batch, B, beta, 1, 5.0f, NULL, NULL, out_vb, thb);
+    xpv4_query_batch_thermo(idx_i8, Q_batch, B, beta, 1, 5.0f, NULL, NULL, out_vb, thb);
     double qb_ms = (xeno_now_sec() - qb0) * 1e3;
     int b_hits = 0, b_ck_tot = 0;
     for (int b = 0; b < B; b++) {

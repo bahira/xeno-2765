@@ -575,8 +575,12 @@ XPV4_API void xpv4_destroy(xpv4_index_t *idx) {
     free(idx);
 }
 
-XPV4_API int xpv4_dim(const xpv4_index_t *idx) {
-    return idx ? idx->dim : 64;
+XPV4_API int xpv4_dim(void) {
+    return 64;
+}
+
+XPV4_API int xpv4_index_dim(const xpv4_index_t *idx) {
+    return idx ? idx->dim : 0;
 }
 
 XPV4_API int xpv4_num_tokens(const xpv4_index_t *idx) {
@@ -993,7 +997,7 @@ XPV4_API void xpv4_argmax_exact(
     if (out_chunks_opened) *out_chunks_opened = chunks_opened;
 }
 
-XPV4_API void xpv4_query_batch(
+XPV4_API void xpv4_query_batch_thermo(
     const xpv4_index_t *idx, const float *Q_batch, int B, float beta,
     int scale_inv_sqrt_d, float delta_cut,
     const float *K_raw_opt, const float *V_raw_opt,
@@ -1009,6 +1013,27 @@ XPV4_API void xpv4_query_batch(
             K_raw_opt, V_raw_opt,
             out_v_batch ? (out_v_batch + (size_t)b * (size_t)idx->dim) : NULL,
             out_thermo_batch ? &out_thermo_batch[b] : NULL);
+    }
+}
+
+XPV4_API void xpv4_query_batch(
+    const xpv4_index_t *idx, int B, const float *Q_batch, float beta,
+    float *out_v_batch, float *out_max_batch, int *out_argmax_batch, int *out_chunks_opened_batch)
+{
+    if (!idx || !Q_batch || B <= 0) return;
+    #pragma omp parallel for schedule(dynamic, 1) if(B >= 2)
+    for (int b = 0; b < B; b++) {
+        xpv4_thermo_t th;
+        memset(&th, 0, sizeof(th));
+        xpv4_query_thermo(
+            idx,
+            Q_batch + (size_t)b * (size_t)idx->dim,
+            beta, 1, 5.0f, NULL, NULL,
+            out_v_batch ? (out_v_batch + (size_t)b * (size_t)idx->dim) : NULL,
+            &th);
+        if (out_max_batch)           out_max_batch[b]           = th.max_score;
+        if (out_argmax_batch)        out_argmax_batch[b]        = th.argmax;
+        if (out_chunks_opened_batch) out_chunks_opened_batch[b] = th.chunks_opened;
     }
 }
 

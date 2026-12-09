@@ -9,6 +9,18 @@ import torch
 import torch.nn as nn
 
 _LIB_CACHE = None
+_DLL_DIRS = []  # handles kept alive: Python 3.8+ ignores PATH for DLL dependencies
+
+
+def _add_path_dll_dirs():
+    if not hasattr(os, "add_dll_directory"):
+        return
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if d and os.path.isdir(d):
+            try:
+                _DLL_DIRS.append(os.add_dll_directory(d))
+            except OSError:
+                pass
 
 
 def load_xeno_spear_lib() -> ctypes.CDLL:
@@ -38,6 +50,7 @@ def load_xeno_spear_lib() -> ctypes.CDLL:
         print(f"[XENO-SPEAR] Compilation : {' '.join(cmd)}")
         subprocess.run(cmd, check=True)
 
+    _add_path_dll_dirs()
     lib = ctypes.CDLL(str(lib_path))
     c_void_p = ctypes.c_void_p
     c_size_t = ctypes.c_size_t

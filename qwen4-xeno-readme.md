@@ -59,7 +59,7 @@ python qwen4_xnt.py unpack --shards 1-33
 ## What is here
 
 - Unchanged tokenizer, config, modeling/processor files, and index from the source repo.
-- `model-NNNNN-of-00033.safetensors.xnt`: one `XNT1` container per source shard (**30/33 shards currently published**: shards `1–29` and `33`; shards `30–32` upload in progress).
+- `model-NNNNN-of-00033.safetensors.xnt`: one `XNT1` container per source shard (**33/33 shards published**).
 - `qwen4_xnt.py`: pack, **direct `mmap` streaming loader (`iter_xnt_tensors` / `load_xnt_into_model`)**, benchmark, and optional `.safetensors` unpack tool.
 
 ## Container format (`XNT1`)
@@ -75,9 +75,11 @@ lengths, offset, and the `sha256` of the original bytes. BF16 tensors use
 
 ## Measured ratios (honest bands, bit-exact)
 
+- **Full model, 33/33 shards:** `113.65 GB → 75.38 GB` = **66.32 %** (sizes from the HF repo tree, raw total from `model.safetensors.index.json` `metadata.total_size`): a ~33.7 % lossless reduction.
 - **Shard 33** (`model-00033-of-00033.safetensors`): `1,775,812,056 B → 1.19 GB`, **67.11 %**, 617 tensors, `0 mismatches`.
 - **Observed shard band:** **66.2–67.1 %** (shards `1–3` at `66.2 %`, shard `33` at `67.11 %`). Read this as a band rather than a single point, as each shard's tensor mix varies.
-- The generic raw-file codec (`xeno c`) only reaches `93.53 %` on shard 33; the per-tensor BF16 path delivers the full `~33 %` lossless reduction. Full 33/33 model totals will be added once shards `30–32` finish uploading.
+- The generic raw-file codec (`xeno c`) only reaches `93.53 %` on shard 33; the per-tensor BF16 path delivers the full `~33 %` lossless reduction.
+- Verification scope, stated plainly: every tensor's `sha256` is recorded in its header and checked at pack time, and shard 33 was fully unpack-verified (`0 mismatches`). A full unpack check of all 33 shards was not run (it needs ~113 GB of disk); `load_xnt_into_model(..., verify=True)` re-checks any shard you load.
 
 ## Attribution & Links
 

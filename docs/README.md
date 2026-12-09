@@ -8,6 +8,9 @@ figure is external, it is labelled as such and never mixed with a local measurem
 | [research/CODEX_V8_XPV4_VERIFICATION.md](research/CODEX_V8_XPV4_VERIFICATION.md) | Mathematical audit, live `1M`-token / `24Q` verification (`ASAN+UBSAN` clean) & native integration of XENO-PHOTON Master Codex v8.0 (`core/xpv4/` + `core/cuda/xeno_xpv4_dp4a.cu`) |
 | [research/PAPERS_MATH_JEWELS_AUDIT.md](research/PAPERS_MATH_JEWELS_AUDIT.md) | Exhaustive audit of all XENO-2765 papers & `monographie.html` (10 mathematical jewels, empirical truth table, debunked traps, and `v0.9` integration blueprint) |
 | [research/FRONTIER_ARCHITECTURES_2026.md](research/FRONTIER_ARCHITECTURES_2026.md) | Frontier 2026 architecture analysis (NF12 Mode `0x06`, DeepSeek mHC Sinkhorn, LoopKV/LoopMax, real `Qwen2.5-0.5B` benchmarks) |
+| [CPU_OPTIMAL_MASTER_PLAN.md](CPU_OPTIMAL_MASTER_PLAN.md) | Unified CPU-optimal architecture & 36-paper synthesis (`XENO` × `XPv4` × `GROUNDED/OMEGA` × `SPEAR`) |
+| [../benchmarks/RESULTS_TRAIN_C.md](../benchmarks/RESULTS_TRAIN_C.md) | Pure-C LLaMA trainer & inference (`gradcheck` 920 elems `cos=0.999998`, `2,304 tok/s` train / `223 tok/s` inference) |
+| [sponsor_landing.html](sponsor_landing.html) | GitHub Sponsors console & grant briefs (`Bpifrance/i-Lab`, `Emergent Ventures`, `NLnet/OIS`) |
 | [XENO_PAPERS_GAP_ANALYSIS.md](XENO_PAPERS_GAP_ANALYSIS.md) | Papers vs implementation gap analysis (`Codex v2/v3` + T4 rerun) |
 | [XENO_CERTIFIED.md](XENO_CERTIFIED.md) | Certified BF16 mantissa-plane decoding, envelope sampling audit on Qwen2.5, and libm-free unitary rational RoPE |
 | [XENO_WILD.md](XENO_WILD.md) | Rowhammer exponent bound, Squiggle, Swarm-Sync, Attention pruning and LUT-ALU (implemented); Unified-4K router and self-speculative (external) |

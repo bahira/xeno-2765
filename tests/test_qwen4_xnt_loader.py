@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from qwen4_xnt import MAGIC, iter_xnt_tensors  # noqa: E402
-from xeno_py import xeno_py as xp  # noqa: E402
+from qwen4_xnt import _xp as xp  # noqa: E402  (repo layout falls back to `import xeno_py`)
 
 
 def make_shard(path: Path, n: int = 32768) -> np.ndarray:

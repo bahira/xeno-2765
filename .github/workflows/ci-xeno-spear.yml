@@ -47,7 +47,7 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-      - name: Run CTest (All 15 v3-v6 + Frontier 2026 Suites)
+      - name: Run CTest (All 16 v3-v7 + Frontier 2026 Suites)
         env:
           OMP_NUM_THREADS: 4
         run: ctest --test-dir build --output-on-failure --verbose
@@ -86,7 +86,7 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-      - name: Run CTest (All 15 v3-v6 + Frontier 2026 Suites)
+      - name: Run CTest (All 16 v3-v7 + Frontier 2026 Suites)
         env:
           OMP_NUM_THREADS: 4
         run: ctest --test-dir build --output-on-failure --verbose
@@ -111,7 +111,7 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON
           cmake --build build --target xeno_spear_v3 --parallel
 
-      - name: Verify bit-exact audit, promoted norms/ISA, CLI pack/verify & Mini-LLaMA parity
+      - name: Verify bit-exact audit, promoted norms/mHC/ISA, CLI pack/verify & Mini-LLaMA parity
         env:
           OMP_NUM_THREADS: 4
           XENO_NO_JIT_BUILD: "1"
@@ -121,7 +121,7 @@ jobs:
           import tempfile
           from pathlib import Path
           import torch
-          from xenocodec import XenoV3Linear, detect_isa, spear_rmsnorm, spear_softmax
+          from xenocodec import XenoV3Linear, detect_isa, spear_mhc_sinkhorn, spear_rmsnorm, spear_softmax
           from xenocodec.cli import cmd_info, cmd_pack, cmd_verify
 
           print("[ISA]", detect_isa())
@@ -147,7 +147,18 @@ jobs:
           y_sm = spear_softmax(x)
           ref_sm = torch.softmax(x, dim=-1)
           assert (y_sm - ref_sm).abs().max().item() < 1e-5, "Softmax parity FAIL"
-          print("[PASS] Promoted SPEAR RMSNorm & Softmax Python parity")
+
+          for batch_shape in [(16, 4, 4), (7, 4, 4), (2, 3, 4, 4)]:
+              h = torch.randn(*batch_shape) * 1.2
+              out = spear_mhc_sinkhorn(h, iters=20)
+              ref = torch.exp(h - h.amax(dim=(-2, -1), keepdim=True))
+              for _ in range(20):
+                  ref = ref / (ref.sum(dim=-1, keepdim=True) + 1e-12)
+                  ref = ref / (ref.sum(dim=-2, keepdim=True) + 1e-12)
+              assert (out - ref).abs().max().item() < 1e-5, f"mHC Sinkhorn parity FAIL for {batch_shape}"
+              assert (out.sum(dim=-1) - 1.0).abs().max().item() < 1e-4
+              assert (out.sum(dim=-2) - 1.0).abs().max().item() < 1e-4
+          print("[PASS] Promoted SPEAR RMSNorm, Softmax & mHC Sinkhorn Python parity")
 
           with tempfile.TemporaryDirectory() as td:
               pt_path = Path(td) / "sample_weight.pt"

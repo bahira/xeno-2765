@@ -121,6 +121,12 @@ add_executable(test_isa_dispatch
 target_link_libraries(test_isa_dispatch PRIVATE xeno_spear_v3 xeno_compile_opts)
 add_test(NAME xeno_isa_dispatch_parity COMMAND test_isa_dispatch --ci)
 
+add_executable(test_v4_frontier_api
+    tests/test_v4_frontier_api.c
+)
+target_link_libraries(test_v4_frontier_api PRIVATE xeno_spear_v3 xeno_compile_opts)
+add_test(NAME v4_frontier_api_tests COMMAND test_v4_frontier_api)
+
 add_test(
     NAME v6_mcp_xenocc_bridge
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/xenocc/codegen/mcp_xenocc_bridge.py"

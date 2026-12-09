@@ -74,6 +74,14 @@ def load_xeno_v3_lib() -> ctypes.CDLL:
     lib.xeno_isa_name.restype = ctypes.c_char_p
     lib.xeno_v3_crc32.argtypes = [vp, sz]
     lib.xeno_v3_crc32.restype = ctypes.c_uint32
+    lib.spear_mhc_sinkhorn_4x4_avx2.argtypes = [vp, vp, sz, ci]
+    lib.spear_mhc_sinkhorn_4x4_avx2.restype = None
+    lib.xeno_v3_unpack_pages_bf16.argtypes = [vp, vp, vp, sz, sz, vp]
+    lib.xeno_v3_unpack_pages_bf16.restype = None
+    lib.xeno_v3_pack_xor_delta_bf16.argtypes = [vp, vp, sz, sz, vp, vp, vp]
+    lib.xeno_v3_pack_xor_delta_bf16.restype = sz
+    lib.xeno_v3_unpack_xor_delta_bf16.argtypes = [vp, vp, vp, sz, sz, vp]
+    lib.xeno_v3_unpack_xor_delta_bf16.restype = None
 
     _LIB_V3 = lib
     return lib
@@ -246,3 +254,16 @@ def spear_softmax(x: torch.Tensor) -> torch.Tensor:
     y_2d = torch.empty_like(x_2d)
     lib.spear_softmax_avx2(x_2d.data_ptr(), y_2d.data_ptr(), x_2d.shape[0], dim)
     return y_2d.view(orig_shape)
+
+
+def spear_mhc_sinkhorn(h: torch.Tensor, iters: int = 20) -> torch.Tensor:
+    """DeepSeek mHC Birkhoff-polytope projection on (*, 4, 4) float32 tensors via SPEAR AVX2."""
+    if h.ndim < 2 or h.shape[-2:] != (4, 4):
+        raise ValueError(f"spear_mhc_sinkhorn expects shape (*, 4, 4), got {tuple(h.shape)}")
+    lib = load_xeno_v3_lib()
+    orig_shape = h.shape
+    h_3d = h.detach().to(torch.float32).contiguous().view(-1, 4, 4)
+    out_3d = torch.empty_like(h_3d)
+    lib.spear_mhc_sinkhorn_4x4_avx2(h_3d.data_ptr(), out_3d.data_ptr(), h_3d.shape[0], int(iters))
+    return out_3d.view(orig_shape)
+

@@ -105,11 +105,20 @@ Re-verified bit-exact (`memcmp == 0`) against `miniz -9` (deflate) on all 7 real
 
 ---
 
-## 4. Recommended v0.7 Engineering Roadmap (Ordered by Proven ROI)
+## 4. `v0.7` Implementation & Measured Results (Shipped & Verified)
 
-1. **XENO-BF16 v4 — Mode `0x06` (NF12 Fixed-12b Shift-Nibble AVX2) + Vectorized `decode_row_v3_to_bf16`:**
-   - Captures `75.11%` @ `5–7 GB/s` on dense LLM weights & KV pages while preserving XENO v3's `36–65%` dominance on trained/pruned/sparse tensors.
-2. **Promote `spear_mhc_sinkhorn_avx2` into `core/bf16/xeno_bf16_v3.{h,c}` & `xenocc/ledger/spear_ledger.json`:**
-   - Exposes the measured **6.22×–6.63×** zero-`libm` Birkhoff polytope projector directly to C99 and PyTorch (`xenocodec`).
-3. **LoopLM + Sparse Paged KV Runtime (`XENO-LoopKV`):**
-   - Combines Mode `0x06` paged random-access KV (`10.18×` sparse speedup) + inter-loop XOR-delta (`21.87%` bit-exact) + SPEAR sandwich RMSNorm/SwiGLU/Softmax for `Ouro-1.4B/2.6B`-class edge inference.
+All three roadmap items above have been implemented in `core/bf16/xeno_bf16_v3.{h,c}`, exposed in Python (`bindings/python/xenocodec/torch_v3.py`), and verified bit-exact (`memcmp == 0`, 16/16 CTest PASS under GCC 13 & Clang 18 `-Wall -Wextra -Werror` + PyTorch CPU):
+
+1. **Issue #32 — XENO-BF16 v4 Mode `0x06` (NF12 Fixed-12b Shift-Nibble) + Vectorized AVX2 `decode_row_v3_to_bf16`:**
+   - **LLM Gaussian `N(0,0.02)` (`512×1024`):** `77.15% @ 0.79 GB/s` → **`75.69% @ 9.55 GB/s`** (**12.1× faster**, **1.91× faster than standalone NF12** `5.00 GB/s`, `memcmp == 0`).
+   - **LLM Outliers (`1% ×10`):** `77.37% @ 0.85 GB/s` → **`75.74% @ 13.12 GB/s`** (**15.4× faster**, **2.20× faster than standalone NF12** `5.95 GB/s`, `memcmp == 0`).
+   - **Tight Trained / Pruned 2:4 / Sparse 70%:** retains full adaptive dominance (**65.85% / 56.84% / 36.82%**, `2.53–5.29 GB/s`) where standalone NF12 blows up to `169–175%`.
+   - **5054/5054 fuzzing** (`test_xeno_mmap_fuzz`) + `test_v4_frontier_api` PASS (`memcmp == 0`).
+2. **Issue #33 — Promoted `spear_mhc_sinkhorn_4x4_avx2` (C99 + PyTorch `spear_mhc_sinkhorn`):**
+   - `16,384 × 4×4` (20 iters, GCC 13): `11.741 ms → 1.894 ms` (**6.20× speedup**, `max_abs_err = 7.451e-07`, identical Birkhoff convergence to `libm`).
+   - Odd-tail batch (`4109 = 4096 + 13`): **6.65× speedup**, `max_abs_err = 7.451e-07`.
+   - PyTorch CPU (`(16,4,4)`, `(7,4,4)`, `(2,3,4,4)`): `max_err ≤ 5.96e-07`, doubly stochastic `< 1e-4`.
+3. **Issue #34 — `XENO-LoopKV` Promoted Paged Random-Access & Inter-Loop XOR-Delta APIs:**
+   - `xeno_v3_unpack_pages_bf16`: SubQ/SSA top-4% sparse paged KV over `16,384` tokens jumped from `3.331 ms (0.29×)` scalar to **`0.102 ms` (5.91× speedup vs dense BF16 `0.604 ms`, 32.7× faster than v3 scalar)** @ **75.26%** lossless RAM (`err = 2.235e-08`).
+   - `xeno_v3_pack_xor_delta_bf16` / `xeno_v3_unpack_xor_delta_bf16`: FlashLoop inter-loop KV shrinks `75.24% → 21.87%` (**3.44× smaller**, `memcmp == 0`).
+

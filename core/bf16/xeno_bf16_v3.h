@@ -110,6 +110,32 @@ XENO_V3_EXPORT void xeno_bf16_gemv_dispatch(
 
 XENO_V3_EXPORT uint32_t xeno_v3_crc32(const uint8_t *data, size_t len);
 
+/* =========================================================================
+ * 6. v0.7 Frontier APIs: DeepSeek mHC Sinkhorn (#33) & LoopKV / SSA (#34)
+ * ========================================================================= */
+
+XENO_V3_EXPORT void spear_mhc_sinkhorn_4x4_avx2(
+    const float *h_in, float *h_out, size_t n_mats, int iters
+);
+
+XENO_V3_EXPORT void xeno_v3_unpack_pages_bf16(
+    const uint8_t *src, const size_t *page_offsets,
+    const size_t *page_indices, size_t n_selected, size_t page_cols,
+    uint16_t *out
+);
+
+XENO_V3_EXPORT size_t xeno_v3_pack_xor_delta_bf16(
+    const uint16_t *curr, const uint16_t *prev,
+    size_t rows, size_t cols,
+    uint8_t *dst, size_t *row_offsets, size_t *row_sizes
+);
+
+XENO_V3_EXPORT void xeno_v3_unpack_xor_delta_bf16(
+    const uint8_t *src, const size_t *row_offsets,
+    const uint16_t *prev, size_t rows, size_t cols,
+    uint16_t *curr_out
+);
+
 #ifdef __cplusplus
 }
 #endif

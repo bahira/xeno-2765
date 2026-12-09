@@ -209,9 +209,9 @@ static int run_exp1_nf12_vs_xeno(int ci) {
         "5. Sparse Deltas (70% zeros)"
     };
 
-    printf("=== EXP 1: NYOOMFLOAT12 (NF12, NEURIPS 2026) vs XENO-BF16 v3 vs HYBRID (memcmp==0) ===\n");
+    printf("=== EXP 1: NYOOMFLOAT12 (NF12, NEURIPS 2026) vs XENO-BF16 v4 (Mode 0x06+AVX2) ===\n");
     printf("  %-28s | %8s | %8s | %8s | %10s | %10s | exact\n",
-           "Distribution", "XENO v3", "NF12-12b", "Hybrid", "Dec XENO", "Dec NF12");
+           "Distribution", "XENO v4", "NF12-12b", "Best", "Dec XENO4", "Dec NF12");
 
     int all_ok = 1;
     for (int d = 0; d < 5; d++) {
@@ -262,26 +262,8 @@ static int run_exp1_nf12_vs_xeno(int ci) {
  * EXPERIMENT 2: DeepSeek mHC (arXiv:2512.24880) — SPEAR AVX2 Sinkhorn-Knopp
  * Projects N batches of 4x4 residual mixing matrices onto the Birkhoff
  * polytope (doubly stochastic) via 20 Sinkhorn-Knopp iterations, zero libm.
+ * Uses the promoted libxeno_spear_v3 symbol spear_mhc_sinkhorn_4x4_avx2().
  * ========================================================================= */
-
-static inline __m256 spear_exp2_minimax5(__m256 x) {
-    const __m256 log2e = _mm256_set1_ps(1.4426950408889634f);
-    const __m256 z = _mm256_max_ps(_mm256_set1_ps(-88.0f), _mm256_min_ps(_mm256_set1_ps(88.0f), _mm256_mul_ps(x, log2e)));
-    const __m256 n = _mm256_round_ps(z, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
-    const __m256 f = _mm256_sub_ps(z, n);
-    __m256 p = _mm256_fmadd_ps(_mm256_set1_ps(0.00133336f), f, _mm256_set1_ps(0.00961813f));
-    p = _mm256_fmadd_ps(p, f, _mm256_set1_ps(0.05550411f));
-    p = _mm256_fmadd_ps(p, f, _mm256_set1_ps(0.24022651f));
-    p = _mm256_fmadd_ps(p, f, _mm256_set1_ps(0.69314718f));
-    p = _mm256_fmadd_ps(p, f, _mm256_set1_ps(1.0f));
-    __m256i ni = _mm256_add_epi32(_mm256_cvtps_epi32(n), _mm256_set1_epi32(127));
-    return _mm256_mul_ps(p, _mm256_castsi256_ps(_mm256_slli_epi32(ni, 23)));
-}
-
-static inline __m256 fast_rcp_nr(__m256 x) {
-    __m256 r = _mm256_rcp_ps(x);
-    return _mm256_mul_ps(r, _mm256_fnmadd_ps(x, r, _mm256_set1_ps(2.0f)));
-}
 
 static void mhc_sinkhorn_base(const float *H_in, float *H_out, size_t n_mats, int iters) {
     for (size_t b = 0; b < n_mats; b++) {
@@ -307,46 +289,6 @@ static void mhc_sinkhorn_base(const float *H_in, float *H_out, size_t n_mats, in
     }
 }
 
-/* SoA-batched AVX2 SPEAR Sinkhorn-Knopp: 8 matrices of 4x4 in lockstep (16 YMM regs!) */
-static void mhc_sinkhorn_spear_avx2(const float *H_in, float *H_out, size_t n_mats, int iters) {
-    const __m256 veps = _mm256_set1_ps(1e-12f);
-    for (size_t b = 0; b < n_mats; b += 8) {
-        __m256 m[16];
-        /* Transpose 8 AoS 4x4 matrices into 16 SoA __m256 registers */
-        float tmp[16][8];
-        for (int lane = 0; lane < 8; lane++) {
-            const float *src = H_in + (b + (size_t)lane) * 16;
-            for (int k = 0; k < 16; k++) tmp[k][lane] = src[k];
-        }
-        __m256 vmx = _mm256_loadu_ps(tmp[0]);
-        for (int k = 0; k < 16; k++) {
-            m[k] = _mm256_loadu_ps(tmp[k]);
-            vmx = _mm256_max_ps(vmx, m[k]);
-        }
-        for (int k = 0; k < 16; k++) m[k] = spear_exp2_minimax5(_mm256_sub_ps(m[k], vmx));
-
-        for (int it = 0; it < iters; it++) {
-            for (int r = 0; r < 4; r++) {
-                __m256 s = _mm256_add_ps(_mm256_add_ps(m[r * 4], m[r * 4 + 1]),
-                                         _mm256_add_ps(m[r * 4 + 2], m[r * 4 + 3]));
-                __m256 inv = fast_rcp_nr(_mm256_add_ps(s, veps));
-                for (int c = 0; c < 4; c++) m[r * 4 + c] = _mm256_mul_ps(m[r * 4 + c], inv);
-            }
-            for (int c = 0; c < 4; c++) {
-                __m256 s = _mm256_add_ps(_mm256_add_ps(m[c], m[4 + c]),
-                                         _mm256_add_ps(m[8 + c], m[12 + c]));
-                __m256 inv = fast_rcp_nr(_mm256_add_ps(s, veps));
-                for (int r = 0; r < 4; r++) m[r * 4 + c] = _mm256_mul_ps(m[r * 4 + c], inv);
-            }
-        }
-        for (int k = 0; k < 16; k++) _mm256_storeu_ps(tmp[k], m[k]);
-        for (int lane = 0; lane < 8; lane++) {
-            float *dst = H_out + (b + (size_t)lane) * 16;
-            for (int k = 0; k < 16; k++) dst[k] = tmp[k][lane];
-        }
-    }
-}
-
 static int run_exp2_mhc_sinkhorn(int ci) {
     const size_t n_mats = ci ? 4096 : 16384;
     const int sk_iters  = 20; /* Exact DeepSeek mHC paper setting */
@@ -363,7 +305,7 @@ static int run_exp2_mhc_sinkhorn(int ci) {
     double dt_base = (xeno_now_sec() - t0) / (double)runs;
 
     t0 = xeno_now_sec();
-    for (int r = 0; r < runs; r++) mhc_sinkhorn_spear_avx2(H_in, H_opt, n_mats, sk_iters);
+    for (int r = 0; r < runs; r++) spear_mhc_sinkhorn_4x4_avx2(H_in, H_opt, n_mats, sk_iters);
     double dt_opt = (xeno_now_sec() - t0) / (double)runs;
 
     double max_err = 0.0, max_birkhoff_opt = 0.0, max_birkhoff_ref = 0.0;
@@ -502,11 +444,10 @@ static int run_exp3_looplm(void) {
     printf("  Compounding Rel-L2 Drift : W4 lossy R=4: %.4f -> R=8: %.4f | XENO-BF16 R=8: %.3e\n",
            l2_r4, l2_r8, xeno_drift);
 
-    /* 3B: FlashLoop-style Inter-Loop KV-Cache XOR Delta Compression (15% sparse refinement) */
+    /* 3B: FlashLoop-style Inter-Loop KV-Cache XOR Delta Compression (promoted API) */
     const size_t kv_rows = 512, kv_cols = 512, kv_n = kv_rows * kv_cols;
     uint16_t *kv_t0 = (uint16_t *)malloc(kv_n * sizeof(uint16_t));
     uint16_t *kv_t1 = (uint16_t *)malloc(kv_n * sizeof(uint16_t));
-    uint16_t *kv_dx = (uint16_t *)malloc(kv_n * sizeof(uint16_t));
     uint16_t *kv_rec = (uint16_t *)malloc(kv_n * sizeof(uint16_t));
     uint8_t  *kv_cmp = (uint8_t *)malloc(kv_rows * (kv_cols * 2 + 64));
     size_t   *kv_off = (size_t *)malloc((kv_rows + 1) * sizeof(size_t));
@@ -515,12 +456,10 @@ static int run_exp3_looplm(void) {
     for (size_t i = 0; i < kv_n; i++) {
         kv_t0[i] = fp32_to_bf16(rand_normal(0.5f));
         kv_t1[i] = (rand_uniform() < 0.15f) ? fp32_to_bf16(rand_normal(0.5f)) : kv_t0[i];
-        kv_dx[i] = (uint16_t)(kv_t1[i] ^ kv_t0[i]);
     }
     size_t sz_indep = xeno_v3_pack_bf16(kv_t1, kv_rows, kv_cols, kv_cmp, kv_off, kv_sz);
-    size_t sz_delta = xeno_v3_pack_bf16(kv_dx, kv_rows, kv_cols, kv_cmp, kv_off, kv_sz);
-    xeno_v3_unpack_bf16(kv_cmp, kv_off, kv_rows, kv_cols, kv_rec);
-    for (size_t i = 0; i < kv_n; i++) kv_rec[i] = (uint16_t)(kv_rec[i] ^ kv_t0[i]);
+    size_t sz_delta = xeno_v3_pack_xor_delta_bf16(kv_t0, kv_t1, kv_rows, kv_cols, kv_cmp, kv_off, kv_sz);
+    xeno_v3_unpack_xor_delta_bf16(kv_cmp, kv_off, kv_t0, kv_rows, kv_cols, kv_rec);
     int kv_ok = (memcmp(kv_t1, kv_rec, kv_n * sizeof(uint16_t)) == 0);
 
     printf("  FlashLoop Inter-Loop KV  : Independent=%.2f%% -> XOR-Delta+XENO=%.2f%% (%.2fx smaller) | memcmp==0=%s\n",
@@ -531,7 +470,7 @@ static int run_exp3_looplm(void) {
 
     free(W_bf16); free(W_dec); free(W_cmp); free(W_off); free(W_sz); free(W_q4); free(scales);
     free(h_ref); free(h_xeno); free(h_w4); free(tmp); free(gamma);
-    free(kv_t0); free(kv_t1); free(kv_dx); free(kv_rec); free(kv_cmp); free(kv_off); free(kv_sz);
+    free(kv_t0); free(kv_t1); free(kv_rec); free(kv_cmp); free(kv_off); free(kv_sz);
     return (w_exact && xeno_drift == 0.0 && kv_ok) ? 0 : 1;
 }
 
@@ -625,16 +564,17 @@ static int run_exp4_subq_sparse_kv(int ci) {
         }
     }
 
-    /* Sparse Paged XENO-BF16 Attention (O(1) random page unpack via row_offsets!) */
+    /* Sparse Paged XENO-BF16 v4 Attention (promoted O(1) batched random-page AVX2 unpack!) */
+    uint16_t *pages_k = (uint16_t *)malloc(k_pages * blk_el * sizeof(uint16_t));
+    uint16_t *pages_v = (uint16_t *)malloc(k_pages * blk_el * sizeof(uint16_t));
     uint16_t page_k[256], page_v[256];
     t0 = xeno_now_sec();
     for (int it = 0; it < iters; it++) {
+        xeno_v3_unpack_pages_bf16(K_cmp, K_off, sel, k_pages, blk_el, pages_k);
         for (size_t j = 0; j < k_pages; j++) {
-            size_t p = sel[j];
-            size_t one_off[2] = { 0, K_off[p + 1] - K_off[p] };
-            xeno_v3_unpack_bf16(K_cmp + K_off[p], one_off, 1, blk_el, page_k);
+            const uint16_t *pk = pages_k + j * blk_el;
             for (int k2 = 0; k2 < 2; k2++) {
-                const uint16_t *kt = page_k + (size_t)k2 * head_dim;
+                const uint16_t *kt = pk + (size_t)k2 * head_dim;
                 __m256 a0 = _mm256_setzero_ps();
                 for (size_t d = 0; d < head_dim; d += 8) {
                     __m128i b = _mm_loadu_si128((const __m128i *)(kt + d));
@@ -646,13 +586,12 @@ static int run_exp4_subq_sparse_kv(int ci) {
         }
         spear_softmax_avx2(scores, scores, 1, k_pages * 2);
         memset(O_sparse_xeno, 0, sizeof(O_sparse_xeno));
+        xeno_v3_unpack_pages_bf16(V_cmp, V_off, sel, k_pages, blk_el, pages_v);
         for (size_t j = 0; j < k_pages; j++) {
-            size_t p = sel[j];
-            size_t one_off[2] = { 0, V_off[p + 1] - V_off[p] };
-            xeno_v3_unpack_bf16(V_cmp + V_off[p], one_off, 1, blk_el, page_v);
+            const uint16_t *pv = pages_v + j * blk_el;
             for (int k2 = 0; k2 < 2; k2++) {
                 __m256 pw = _mm256_set1_ps(scores[j * 2 + (size_t)k2]);
-                const uint16_t *vt = page_v + (size_t)k2 * head_dim;
+                const uint16_t *vt = pv + (size_t)k2 * head_dim;
                 for (size_t d = 0; d < head_dim; d += 8) {
                     __m128i b = _mm_loadu_si128((const __m128i *)(vt + d));
                     __m256 vf = _mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(b), 16));
@@ -717,17 +656,18 @@ static int run_exp4_subq_sparse_kv(int ci) {
     }
 
     printf("\n=== EXP 4: SUBQ/SSA SPARSE PAGED KV ATTENTION (top-4%% of %zu tokens) ===\n", n_tokens);
-    printf("  KV Store Ratios            : XENO-v3=%.2f%% | NF12-AVX2=%.2f%% (lossless random-access)\n",
+    printf("  KV Store Ratios            : XENO-v4=%.2f%% | NF12-AVX2=%.2f%% (lossless random-access)\n",
            100.0 * (double)(kc + vc) / (double)(2 * raw_b),
            100.0 * (double)(knf_b + vnf_b) / (double)(2 * raw_b));
     printf("  Dense Raw BF16 Attention   : %.3f ms\n", dt_dense * 1e3);
-    printf("  SSA Top-4%% XENO-v3 (scalar): %.3f ms (%.2fx vs dense — scalar unpack bottleneck!)\n",
+    printf("  SSA Top-4%% XENO-v4 (AVX2)  : %.3f ms (%.2fx speedup vs dense!)\n",
            dt_sparse * 1e3, dt_dense / (dt_sparse > 0.0 ? dt_sparse : 1e-9));
     printf("  SSA Top-4%% NF12-AVX2 (SIMD): %.3f ms (%.2fx speedup vs dense!)\n",
            dt_sparse_nf12 * 1e3, dt_dense / (dt_sparse_nf12 > 0.0 ? dt_sparse_nf12 : 1e-9));
     printf("  Exact Sparse Parity        : xeno_err=%.3e | nf12_err=%.3e (sink=%.3f)\n",
            max_err, max_err_nf, O_dense[0]);
 
+    free(pages_k); free(pages_v);
     free(K_nf.packed12); free(K_nf.esc_buf); free(V_nf.packed12); free(V_nf.esc_buf);
     free(Q); free(K_raw); free(V_raw); free(K_cmp); free(V_cmp);
     free(K_off); free(V_off); free(sz_tmp); free(sel); free(scores);

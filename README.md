@@ -64,33 +64,33 @@ there) though it stays bit-exact. Draco/Meshopt rows are **lossy** (quantized ge
 while XENO and deflate are lossless byte-stream codecs, so the .glb rows are context,
 not a fair fight. Oodle is proprietary with no public CLI, so it is not benchmarked here.
 
-## XENO-SPEAR Unified Suite (v3–v6, CMake + CTest + PyTorch)
+## XENO-SPEAR Unified Suite (v3–v7, CMake + CTest + PyTorch)
 
-Unified C99/AVX2/FMA/OpenMP build (`CMakeLists.txt`, `pyproject.toml`, `.github/workflows/ci-xeno-spear.yml`) combining **XENO-BF16 v3** (6 adaptive bit-exact modes + L1-tiled `6×16` GEMM) with **SuperSpear** zero-`libm` algebraic kernels (`SiLU`, `GELU`, `RoPE cos/sin`, `RMSNorm`, `Softmax`, FP64 `Exp2` PMT) and the `.xeno` 64-byte `mmap` container + CRC32. Verified **14/14 CTest suites PASS** under both **GCC 13** and **Clang 18** with `-Wall -Wextra -Werror` (`memcmp == 0` everywhere):
+Unified C99/AVX2/FMA/OpenMP build (`CMakeLists.txt`, `pyproject.toml`, `.github/workflows/ci-xeno-spear.yml`) combining **XENO-BF16 v4** (7 adaptive bit-exact modes including **Mode `0x06` NF12-style fixed-12b shift-nibble** + AVX2 32-BF16/iter unpack + L1-tiled `6×16` GEMM) with **SuperSpear** zero-`libm` algebraic kernels (`SiLU`, `GELU`, `RoPE cos/sin`, `RMSNorm`, `Softmax`, **DeepSeek mHC `4×4` Sinkhorn-Knopp**, FP64 `Exp2` PMT) and the `.xeno` 64-byte `mmap` container + CRC32. Verified **16/16 CTest suites PASS** under **GCC 13**, **Clang 18**, and **Windows MinGW64** with `-Wall -Wextra -Werror` (`memcmp == 0` everywhere):
 
 | Module / Suite | Artifact | Ratio (`memcmp == 0`) | Measured Result |
 |---|---|---|---|
-| Core library + promoted v4/v5 APIs | `core/bf16/xeno_bf16_v3.{h,c}`, `xeno_container.h` | 36.9–77.4% (gauss/outliers/sparse) | Runtime CPUID dispatch (`AVX2+FMA`), fused AdamW+repack (**1.41×**), RMSNorm (**2.78×**), Softmax (**7.02×**) |
+| Core library + v4/v5/v7 promoted APIs | `core/bf16/xeno_bf16_v3.{h,c}`, `xeno_container.h` | **36.8–75.7%** (gauss/outliers/sparse) | Mode `0x06` AVX2 unpack **9.55–13.12 GB/s** (`memcmp == 0`), CPUID (`AVX2+FMA`), fused AdamW+repack (**1.27–1.41×**), RMSNorm (**2.78×**), Softmax (**7.51–9.19×**), mHC Sinkhorn (**6.20–6.65×**) |
 | XENO-CC ↔ SuperSpear Codegen + MCP | `xenocc/codegen/{xenocc_spear_codegen,mcp_xenocc_bridge}.py` | — | 4/4 epilogues PASS (`≤ 8 YMM`, `1.55e-7`–`4.73e-4`) + live MCP `-Werror` audit |
 | Combo #1: LLM Edge FFN (`264 MiB`) | `usecases/part3/llm_edge/combo1_ffn_full.c` | **76.66%** (`202.38 MiB`) | **1.66×** on 8T lab (`0.94×` on 2T VM), `max_err = 6.32e-6` |
-| Combo #2 v3 & v4 HFT Tail (`262k–524k`) | `usecases/part3/fintech_hft/combo2_fintech_v3.c`, `benchmarks/spear/bench_hft_fused_tail.c` | **9.29%** (`2.97 B/quote`) | **5.56–6.08×** throughput, p50–p99 **1.15–1.53×**, `max_rel_err = 3.41e-11` |
+| Combo #2 v3 & v4 HFT Tail (`262k–524k`) | `usecases/part3/fintech_hft/combo2_fintech_v3.c`, `benchmarks/spear/bench_hft_fused_tail.c` | **9.29%** (`2.97 B/quote`) | **5.56–6.08×** throughput, p50–p99 **1.35–2.39×**, `max_rel_err = 3.41e-11` |
 | Combo #3 & v6 Neural-Git / Surface | `usecases/part3/symbolic_physics/combo3_symbolic_residual.c`, `benchmarks/spear/bench_neural_git_3dgs.c` | **48.31%** physics · **21.54%** delta · **25.00%** surface | **1.87×** & **2.99×** smaller vs plain Δ-ULP |
-| `.xeno` `mmap` Container + Fuzzing | `tests/test_xeno_mmap_fuzz.c` | **78.71%** + CRC32 | **54/54** edge cases + **5000/5000** random fuzzing PASS (POSIX + Win32) |
-| PyTorch CPU + `xeno` CLI | `bindings/python/xenocodec/{torch_v3,cli}.py` | **72.10%** post-train FFN | Mini-LLaMA 5-step `max_loss_diff = 5.70e-5`, pure-PyTorch `xeno pack/info/verify` PASS |
+| `.xeno` `mmap` Container + Fuzzing + v4 API | `tests/test_xeno_mmap_fuzz.c`, `tests/test_v4_frontier_api.c` | **75.68–78.71%** + CRC32 | **5054/5054** fuzzing (POSIX + Win32) + Mode `0x06`, mHC odd-tail, Paged KV & XOR-delta PASS |
+| PyTorch CPU + `xeno` CLI | `bindings/python/xenocodec/{torch_v3,cli}.py` | **72.10%** post-train FFN · **75.70%** CLI | Mini-LLaMA 5-step `max_loss_diff = 5.70e-5`, `spear_mhc_sinkhorn` (`≤ 5.96e-7`), pure-PyTorch `xeno pack/info/verify` PASS |
 
-Build & run all 15 suites: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON && cmake --build build --parallel && ctest --test-dir build --output-on-failure`. Full synthesis & roofline caveats: [`papers/XENO_SPEAR_v6.md`](papers/XENO_SPEAR_v6.md) and [`papers/benchmarks/v3_2026-12-09/`](papers/benchmarks/v3_2026-12-09/).
+Build & run all 16 suites: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON && cmake --build build --parallel && ctest --test-dir build --output-on-failure`. Full synthesis & roofline caveats: [`papers/XENO_SPEAR_v6.md`](papers/XENO_SPEAR_v6.md) and [`papers/benchmarks/v3_2026-12-09/`](papers/benchmarks/v3_2026-12-09/).
 
 ### 2026 Frontier Architectures & Empirical Synergies (`benchmarks/frontier/`)
 
-Head-to-head empirical benchmarks ([`benchmarks/frontier/bench_frontier_2026.c`](benchmarks/frontier/bench_frontier_2026.c), CTest `frontier_2026_synergies`, GCC 13 + Clang 18 `-Werror`) evaluating ultra-recent 2025–2026 architectures against XENO-BF16 + SuperSpear — full technical analysis in [`docs/research/FRONTIER_ARCHITECTURES_2026.md`](docs/research/FRONTIER_ARCHITECTURES_2026.md):
+Head-to-head empirical benchmarks ([`benchmarks/frontier/bench_frontier_2026.c`](benchmarks/frontier/bench_frontier_2026.c), CTest `frontier_2026_synergies`, GCC 13 + Clang 18 + MinGW64 `-Werror`) evaluating ultra-recent 2025–2026 architectures — **all three top synergies shipped in `v0.7`** (`core/bf16/xeno_bf16_v3.{h,c}`, `tests/test_v4_frontier_api.c`, `xenocodec`), full technical analysis in [`docs/research/FRONTIER_ARCHITECTURES_2026.md`](docs/research/FRONTIER_ARCHITECTURES_2026.md):
 
-| Frontier Paper / Architecture | Experiment (`bench_frontier_2026.c`) | Measured Result | Engineering Verdict |
+| Frontier Paper / Architecture | Experiment (`bench_frontier_2026.c`) | Measured Result (`v0.7` shipped) | Status |
 |---|---|---|---|
-| **NyoomFloat12 (NF12, NeurIPS 2026)** vs **XENO-BF16 v3** | 5 weight distributions (`memcmp == 0`) | Dense Gauss: NF12 **75.11%** @ **5.34–6.56 GB/s** vs XENO `77.15%`; Pruned 2:4 & Sparse 70%: XENO **56.84% / 36.82%** vs NF12 **175% / 169% blow-up** | **v0.7 #1:** Add NF12 fixed-12b as Mode `0x06` → strictly Pareto-dominant hybrid |
-| **DeepSeek mHC** (`arXiv:2512.24880`, Jan 2026) | 16,384 × `4×4` Birkhoff Sinkhorn-Knopp (20 iters) | SPEAR AVX2 zero-`libm`: **6.22–6.63× speedup** (`11.98 → 1.93 ms`), `max_abs_err = 7.45e-7` | **v0.7 #2:** Promote `spear_mhc_sinkhorn_avx2` into `core/bf16/` |
-| **LoopLM / Ouro / Loopy / FlashLoop** (`2510.25741`) | `R=1..8` recurrent loops + inter-loop KV XOR-delta | W4 drift compounds `13.25% → 19.98%` vs XENO **`0.000`**; Inter-loop KV XOR-delta **21.87%** (**3.47× smaller**, `memcmp == 0`) | **v0.7 #3:** Lossless LoopLM core + FlashLoop XOR-delta KV |
-| **SubQ / SSA** (May–Dec 2026) & **DeepSeek DSA** | Top-4% sparse paged attention over 16,384 tokens | NF12-AVX2 paged KV: **10.18× speedup** vs dense BF16 (`0.096 ms` vs `0.973 ms`) @ **75.12%** lossless RAM (`err = 2.24e-8`) | Unlocked by Mode `0x06` + vectorized `decode_row_v3_to_bf16` |
-| **Plato's Key** (Stanford Hazy, Nov 2026) | `2048D → 256-PC` + `.xeno` + AVX2 `sR(z-μ)` | **10.44× wire reduction** (`2048 → 196 KiB`), `memcmp == 0` on 256-PC stream, `8.3–25 µs/key` | Multi-agent Neuralese `.xeno` transport (lossy subspace, lossless wire) |
+| **NyoomFloat12 (NF12, NeurIPS 2026)** vs **XENO-BF16 v4** | 5 weight distributions (`memcmp == 0`) | **XENO v4 Mode `0x06` + AVX2:** Dense Gauss/Outliers **75.69–75.74% @ 9.55–13.12 GB/s** (**1.9–2.2× faster** than standalone NF12 `5.0–6.0 GB/s`, **12–16× faster** than v3 scalar); Pruned 2:4 & Sparse 70%: **56.84% / 36.82%** vs NF12 **175% / 169% blow-up** | **SHIPPED (`v0.7` #32)** ✅ |
+| **DeepSeek mHC** (`arXiv:2512.24880`, Jan 2026) | 16,384 × `4×4` Birkhoff Sinkhorn-Knopp (20 iters) | Promoted `spear_mhc_sinkhorn_4x4_avx2` + PyTorch `spear_mhc_sinkhorn`: **6.20–6.65× speedup** (`11.74 → 1.89 ms`), `max_abs_err = 7.45e-7`, arbitrary batch tail | **SHIPPED (`v0.7` #33)** ✅ |
+| **LoopLM / Ouro / Loopy / FlashLoop** (`2510.25741`) | `R=1..8` recurrent loops + inter-loop KV XOR-delta | W4 drift compounds `13.25% → 19.98%` vs XENO **`0.000`**; Promoted `xeno_v3_pack/unpack_xor_delta_bf16`: **21.87%** (**3.44× smaller**, `memcmp == 0`) | **SHIPPED (`v0.7` #34)** ✅ |
+| **SubQ / SSA** (May–Dec 2026) & **DeepSeek DSA** | Top-4% sparse paged attention over 16,384 tokens | Promoted `xeno_v3_unpack_pages_bf16` (Mode `0x06` + AVX2): **5.91× speedup** vs dense BF16 (`0.102 ms` vs `0.604 ms`) @ **75.26%** lossless RAM (`err = 2.24e-8`) | **SHIPPED (`v0.7` #34)** ✅ |
+| **Plato's Key** (Stanford Hazy, Nov 2026) | `2048D → 256-PC` + `.xeno` + AVX2 `sR(z-μ)` | **10.58× wire reduction** (`2048 → 193.56 KiB`), `memcmp == 0` on 256-PC stream, `8.57 µs/key` | Multi-agent `.xeno` transport |
 
 ## Part III frontier modules (`usecases/part3`)
 
@@ -367,15 +367,15 @@ where the reusable pieces are being extracted:
 ## Layout
 
 ```
-CMakeLists.txt   Unified C99/AVX2/FMA/OpenMP build + XENO-CC codegen + 15 CTest suites
-pyproject.toml   scikit-build-core packaging for xenocodec v3 + `xeno` CLI
+CMakeLists.txt   Unified C99/AVX2/FMA/OpenMP build + XENO-CC codegen + 16 CTest suites
+pyproject.toml   scikit-build-core packaging for xenocodec v3/v4 + `xeno` CLI
 
 core/            Core compression & compute engines
   xeno_core.h      Modes 0–5, 8-lane tANS (BMI2, tail-safe #31), XN27 router, SIMD v7
   xeno_cross.h     DLL build: adaptive asm decoder (L3 vs non-temporal DRAM)
-  bf16/            XENO-SPEAR v3–v6 unified library (xeno_bf16_v3.{h,c}, xeno_container.h, xeno_platform.h)
-                   6-mode adaptive BF16 codec, 6x16 L1-tiled GEMM, CPUID dispatch,
-                   SPEAR RMSNorm/Softmax, fused AdamW+repack, 64B .xeno mmap + CRC32
+  bf16/            XENO-SPEAR v3–v7 unified library (xeno_bf16_v3.{h,c}, xeno_container.h, xeno_platform.h)
+                   7-mode adaptive BF16 codec (incl. Mode 0x06 NF12-AVX2), 6x16 L1-tiled GEMM, CPUID dispatch,
+                   SPEAR RMSNorm/Softmax/mHC Sinkhorn, fused AdamW+repack, paged KV & XOR-delta, 64B .xeno mmap + CRC32
 
 xenocc/          XENO-CC compiler & SuperSpear AVX2 epilogue bridge
   codegen/         Deterministic epilogue emitter (xenocc_spear_codegen.py) + live MCP auditor (mcp_xenocc_bridge.py)
@@ -392,7 +392,7 @@ usecases/        Reproducible domain suites (all memcmp == 0)
 benchmarks/      All benchmark sources
   spear/           v4–v6 breakthroughs (fused AdamW, KV-cache, HFT tail, progressive tiers, norms, Neural-Git, autotune)
   frontier/        2026 frontier architecture benchmarks (NF12, DeepSeek mHC, LoopLM, SubQ/SSA, Plato's Key)
-tests/           C & shell verification suites (incl. test_xeno_mmap_fuzz 5054-case, test_isa_dispatch, OSFS)
+tests/           C & shell verification suites (incl. test_xeno_mmap_fuzz 5054-case, test_isa_dispatch, test_v4_frontier_api, OSFS)
 
 cli/ & bin/      Standalone C CLIs (`xeno`, `xeno_cli`) + vendored miniz
 osfs/            XENO-OS v2/v3 transparent VFS (Linux LD_PRELOAD + Windows IAT hook + asm)

@@ -33,3 +33,17 @@ GPU-class wins need more cores or a real accelerator.
 `xeno_spear_torch.load_xeno_spear_lib()` could not load the freshly built DLL:
 Python 3.8+ ignores `PATH` when resolving DLL dependencies, so `libgomp-1.dll` was not found.
 Fix: `os.add_dll_directory()` over `PATH` entries (handles kept alive). Verified: DLL loads.
+
+## Style eval: inconclusive (honest)
+
+`benchmarks/eval_caveman_style.py` trains two identical char-level MiniLLaMA models
+(1200 steps, 96x16 windows) on the caveman corpus vs a control (same corpus without the
+caveman-side lines) and scores the generated text on caveman-token rate.
+
+Measured on this machine: the caveman model generated incoherent text (0.0% caveman tokens),
+the control 40.0%. That is the opposite of the expectation and it does NOT show the caveman
+model learned the style. Likely causes: the model is far too small/short-trained for the
+higher-entropy caveman corpus, while the control is highly repetitive (memorized fragments
+look like style). Verdict: style acquisition is not demonstrated; only the loss curves are.
+To settle it: a bigger model, more steps, and an exact-match format eval instead of a token rate.
+

@@ -240,3 +240,62 @@ def repack_all_xeno(module: nn.Module) -> Tuple[int, int]:
 
 def verify_all_xeno_bit_exact(module: nn.Module) -> bool:
     return all(m.verify_bit_exact() for m in module.modules() if isinstance(m, XenoLinear))
+
+# ---- Fused AdamW + XENO-BF16 v3 repack (C AVX2, meme contrat que le bench C) ----
+_V3_LIB = None
+
+
+def load_xeno_v3_lib() -> ctypes.CDLL:
+    global _V3_LIB
+    if _V3_LIB is not None:
+        return _V3_LIB
+    here = Path(__file__).resolve().parent
+    src = here / "core" / "bf16" / "xeno_bf16_v3.c"
+    is_win = platform.system() == "Windows"
+    lib_path = here / ("libxeno_bf16_v3.dll" if is_win else "libxeno_bf16_v3.so")
+    if not lib_path.exists() or src.stat().st_mtime > lib_path.stat().st_mtime:
+        cmd = ["gcc", "-O3", "-march=native", "-fopenmp", "-shared", "-std=c99", "-I", str(src.parent)]
+        if not is_win:
+            cmd.append("-fPIC")
+        cmd += [str(src), "-lm", "-o", str(lib_path)]
+        print(f"[XENO-BF16 v3] Compilation : {' '.join(cmd)}")
+        subprocess.run(cmd, check=True)
+    _add_path_dll_dirs()
+    lib = ctypes.CDLL(str(lib_path))
+    fp = ctypes.POINTER(ctypes.c_float)
+    lib.xeno_v3_adamw_repack_fused.restype = ctypes.c_size_t
+    lib.xeno_v3_adamw_repack_fused.argtypes = [
+        fp, fp, fp, fp,
+        ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_size_t),
+        ctypes.c_size_t, ctypes.c_size_t,
+        ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+        ctypes.c_float, ctypes.c_float, ctypes.c_float,
+    ]
+    _V3_LIB = lib
+    return lib
+
+
+def fused_adamw_repack(w, m, v, g, lr=3e-4, beta1=0.9, beta2=0.999, eps=1e-8,
+                       weight_decay=0.01, step=1):
+    """AdamW + quant BF16 + repack v3 en un seul passage C AVX2 (w/m/v mis a jour en place).
+
+    w, m, v, g : tenseurs float32 torch (rows, cols), contigus.
+    Renvoie (compressed_bytes, dst_uint8, row_offsets_uint64).
+    """
+    import numpy as np
+    lib = load_xeno_v3_lib()
+    rows, cols = w.shape
+    max_row = (cols // 256) * 513 + (cols % 256) * 2 + 32
+    dst = np.empty(rows * max_row, dtype=np.uint8)
+    off = np.empty(rows + 1, dtype=np.uint64)
+    bc1 = 1.0 - beta1 ** step
+    bc2 = 1.0 - beta2 ** step
+    fp = ctypes.POINTER(ctypes.c_float)
+    n = lib.xeno_v3_adamw_repack_fused(
+        ctypes.cast(w.data_ptr(), fp), ctypes.cast(m.data_ptr(), fp),
+        ctypes.cast(v.data_ptr(), fp), ctypes.cast(g.data_ptr(), fp),
+        dst.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8)),
+        off.ctypes.data_as(ctypes.POINTER(ctypes.c_size_t)),
+        rows, cols, lr, beta1, beta2, eps, weight_decay, bc1, bc2,
+    )
+    return n, dst, off

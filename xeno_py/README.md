@@ -44,3 +44,26 @@ Benchmark (bit-exactness is asserted, ratio is compared to zlib -9 and lzma):
 ```powershell
 python xeno_py/benchmarks/bench.py
 ```
+
+## Streaming load (`qwen4_xnt.py`, v0.4.1)
+
+`iter_xnt_tensors` / `load_xnt_into_model` decode a `.xnt` shard **in place**
+into `torch.bfloat16` tensors straight from `memoryview` slices of the mmap
+(one pass, no NumPy staging copy), verify tensors by hashing a `memoryview`
+(no second copy), and let the codec's own OpenMP loop own every core.
+New helpers: `native.decompress_to_uint16`, `native.decompressor()`,
+`decompress_bf16_into()`. Measured numbers and reproduction commands:
+`benchmarks/RESULTS_XNT_STREAM_LOAD.md`.
+
+## Poids compressés en RAM (`XenoInfLinear`)
+
+```python
+from xeno_py import XenoInfLinear, replace_linear_with_xeno
+replace_linear_with_xeno(model, min_features=512)   # nn.Linear -> Mode 0x07 packé
+```
+
+`memcmp == 0` sur les poids (71,71 % de la RAM dense) ; le forward reste
+**équivalent** à `F.linear` (≤ 1–3 ULP, pas bit-identique) et **plus lent** sur
+CPU que oneDNN : `0,24–0,58×`. Chiffres : `benchmarks/RESULTS_XENO_INF_LINEAR.md`.
+Depuis un shard `.xnt`, sans jamais matérialiser les poids denses :
+`from qwen4_xnt import attach_xnt_shard`.

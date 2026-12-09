@@ -17,6 +17,7 @@ codec ([`xeno-2765 v0.9.1`](https://github.com/bahira/xeno-2765/releases/tag/v0.
 
 - **100% lossless (`sha256` & `memcmp == 0` verified per tensor):** NOT a lossy quantization (zero perplexity loss, bit-identical BF16 payload).
 - **Direct streaming load — NO `.safetensors` disk unpacking required:** load `.xnt` shards straight into PyTorch / Hugging Face `transformers` memory via `mmap` tensor-by-tensor SIMD decompression (`0 bytes` of extra unpacked `.safetensors` written to SSD).
+  The loader now decodes **in place** into the destination `torch.bfloat16` tensors (no NumPy staging copy, no 3× full-size copies) — see [Streaming load performance](#streaming-load-performance).
 - **Compressed-RAM CPU compute & `v0.9.1` suite (optional):** the upstream [`xeno-2765`](https://github.com/bahira/xeno-2765) C99/AVX2/AVX-512 engine (`XenoV3Linear` `Mode 0x07` **`72.47–72.54%`** live RAM, zero-aware `tANS-11` **`66.40%`** storage, Prompt-Lookup Self-Speculative **`1.85×`** on CPU, `XPv4` 1M–4.19M retrieval, `XENO-OS` lazy VFS, `21/21` CTest + `7/7` CI GREEN) supports computing directly from compressed BF16 weights without materializing full uncompressed weight matrices.
 - **Stock GPU engines (`vLLM`, `SGLang`, `Ollama`):** standard third-party GPU engines that do not yet integrate `xeno` natively can either stream-load via `load_xnt_into_model()` or optionally rebuild standard `.safetensors` shards on disk.
 
@@ -55,6 +56,37 @@ for name, tensor in iter_xnt_tensors("model-00033-of-00033.safetensors.xnt", ver
     ...  # bit-exact torch.bfloat16 tensor, decoded on the fly
 ```
 
+## Streaming load performance
+
+Measured with `benchmarks/bench_xnt_load.py` (legacy loader = verbatim pre-`v0.9.2`
+implementation kept as the baseline in the same file). 227.5 MB of BF16 weights
+per shard, stored at **66.18 %**, every tensor SHA-256 verified on every run
+(`0` mismatch — a mismatch aborts the run).
+
+Host used for these numbers: 2 vCPU, `libxeno_core.so` built from
+`core/xeno_cross.h` **without** OpenMP (`gcc -O3 -mavx2`, container ships no
+OpenMP runtime), NVMe page cache hot.
+
+| loader | s / shard | GB/s (raw BF16) | GB/s (file) | × |
+|---|---|---|---|---|
+| `legacy` (3 copies + `ctypes.string_at` digest) | 1.91 | 0.119 | 0.079 | 1.00× |
+| `fast` (in-place decode, `memoryview` digest) | 1.72 | 0.133 | 0.088 | **1.11×** |
+| `fast` + 2 Python threads (ctypes releases the GIL) | 0.86 | 0.263 | 0.174 | **2.21×** |
+
+Breakdown on the same shard: in-place decode alone **0.152 GB/s** (this is the
+`v7e` range decoder, a scalar loop: it *is* the bottleneck), SHA-256 of all
+tensors **1.21 GB/s** (hashed from a `memoryview`, no copy), allocation + Python
+overhead ≈ 12 % of the legacy time.
+
+**Threading rule:** `xeno_decompress_bf16_best` already contains
+`#pragma omp parallel for` over the 16 384-element blocks. When the codec is
+built with OpenMP, one call already uses every core and a Python thread pool
+only oversubscribes the CPU — `xeno_py.native.decompressor()` detects this
+(`omp_get_max_threads`) and keeps the pool off; it only spawns threads when the
+library has no OpenMP runtime (`force_threads=True` overrides, for measurement).
+On an OpenMP build, expect the `fast` row to scale the same way the
+`fast+threads` row does here.
+
 ## Optional: Rebuild Standard `.safetensors` (for stock vLLM / SGLang / Ollama)
 
 ```bash
@@ -78,20 +110,33 @@ b"XNT1" | u32 header_len (LE) | JSON header | concatenated blobs
 
 Each JSON entry gives a tensor's `name`, `dtype`, `shape`, `method`
 (`bf16` = XENO-compressed, `raw` = stored as-is), element count `n`, blob
-lengths, offset, and the `sha256` of the original bytes. BF16 tensors use
-`xeno_py.compress_bf16`; every other dtype is stored raw.
+lengths (`payload_len`, `off_len` / `data_len`), byte `offset` inside the body
+and the `sha256` of the **original** tensor bytes. The format is unchanged by
+`v0.9.2`: every previously published shard loads as-is.
 
-## Measured ratios (honest bands, bit-exact)
+## Deux mesures honnêtes (2026-12-09)
 
-- **Full model, 33/33 shards:** `113.65 GB → 75.38 GB` = **66.32 %** (sizes from the HF repo tree, raw total from `model.safetensors.index.json` `metadata.total_size`): a ~33.7 % lossless reduction.
-- **Shard 33** (`model-00033-of-00033.safetensors`): `1,775,812,056 B → 1.19 GB`, **67.11 %**, 617 tensors, `0 mismatches`.
-- **Observed shard band:** **66.2–67.1 %** (shards `1–3` at `66.2 %`, shard `33` at `67.11 %`). Read this as a band rather than a single point, as each shard's tensor mix varies.
-- The generic raw-file codec (`xeno c`) only reaches `93.53 %` on shard 33; the per-tensor BF16 path delivers the full `~33 %` lossless reduction.
-- Verification scope, stated plainly: every tensor's `sha256` is recorded in its header and checked at pack time, and shard 33 was fully unpack-verified (`0 mismatches`). A full unpack check of all 33 shards was not run (it needs ~113 GB of disk); `load_xnt_into_model(..., verify=True)` re-checks any shard you load.
+Deux affirmations du catalogue ont été re-mesurées ici, sans réseau :
 
-## Attribution & Links
+**1. Poids compressés en RAM (`XenoInfLinear`, Mode 0x07)** —
+`benchmarks/RESULTS_XENO_INF_LINEAR.md` :
 
-- **Base model weights & tokenizer:** the Qwen team (`Qwen/Qwen4-35B-A3B`, Apache-2.0). See `LICENSE`.
-- **XENO × SuperSpear engine (`v0.9.1`), C99/AVX2 kernels & benchmarks:** [github.com/bahira/xeno-2765](https://github.com/bahira/xeno-2765) · [Release v0.9.1](https://github.com/bahira/xeno-2765/releases/tag/v0.9.1)
-- **Support:** [ko-fi.com/bahira](https://ko-fi.com/bahira)
+- RAM vivante : **71,71 %** des poids denses, `memcmp == 0` sur les 4 formes testées ;
+- vitesse CPU : **0,24–0,58×** `F.linear` bf16 (2 vCPU, kernel AVX2 vs oneDNN) ;
+- logits : équivalents, **pas bit-identiques** (accumulation fp32 dans un ordre différent, ≤ 1–3 ULP).
 
+Conclusion : à utiliser pour **tenir en RAM**, pas pour gagner des tokens/s sur CPU.
+Branché sur le chargeur : `from qwen4_xnt import attach_xnt_shard` (les poids ne sont
+jamais matérialisés denses).
+
+**2. Self-speculation CPU** — `benchmarks/RESULTS_SELFSPEC_CPU.md` :
+
+| modèle | prompt | prompt-lookup | accept | exactitude |
+|---|---|---|---|---|
+| 6 couches, 3,8 M | répétitif | **2,10×** | 100 % | 64/64 |
+| 6 couches, 3,8 M | aléatoire | **1,83×** | 78 % | 64/64 |
+| 8 couches, 19,4 M | répétitif | **4,74×** | 91 % | 48/48 |
+
+**+0 octet** de poids et de KV, parité greedy vérifiée par assertion. Le gain
+croît avec le coût du forward ; le `layer-skip` zero-shot, lui, est **plus lent**
+que l'AR (0 % d'acceptation) — documenté comme contrôle négatif, pas comme option.

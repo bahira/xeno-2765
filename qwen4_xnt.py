@@ -14,14 +14,25 @@ Direct PyTorch / Transformers loading (ZERO .safetensors disk unpacking):
   load_xnt_into_model(model, shard_dir="./qwen4-xeno", device="cuda")
 
 CLI Usage:
-  python qwen4_xnt.py pack   --shards 33
-  python qwen4_xnt.py unpack --shards 33            # optional safetensors rebuild
-  python qwen4_xnt.py pack   --shards 33 --publish  # pack then upload
+  python qwen4_xnt.py pack    --shards 33
+  python qwen4_xnt.py unpack  --shards 33            # optional safetensors rebuild
+  python qwen4_xnt.py pack    --shards 33 --publish  # pack then upload
+  python benchmarks/bench_xnt_load.py --file model-00001-of-00033.safetensors.xnt
 
 HF_TOKEN must be set for --publish. Source repo: Qwen/Qwen4-35B-A3B (Apache-2.0).
+
+Fast path (v0.9.1.2)
+------------------
+Loading a .xnt shard used to cost three full-size copies per BF16 tensor
+(mmap slice -> np.uint16 -> ``.copy()`` -> torch tensor) plus a fourth
+temporary for the optional SHA-256 check. The loader now decodes **in place**
+into the destination ``torch.bfloat16`` storage straight from ``memoryview``
+slices of the mmap, hashes a ``memoryview`` of the tensor (no
+``ctypes.string_at`` copy) and lets the codec's own OpenMP loop own every core
+(a Python thread pool only oversubscribed it). ``benchmarks/bench_xnt_load.py``
+measures the result in GB/s and verifies ``0`` SHA-256 mismatches.
 """
 import argparse
-import ctypes
 import hashlib
 import json
 import mmap
@@ -29,8 +40,9 @@ import os
 import struct
 import sys
 from pathlib import Path
-from typing import Dict, Iterable, Iterator, Tuple, Union
+from typing import Dict, Iterable, Iterator, List, Sequence, Tuple, Union
 
+import numpy as np
 import torch
 
 SRC_REPO = "Qwen/Qwen4-35B-A3B"
@@ -39,22 +51,124 @@ WORK = Path(__file__).resolve().parent / "qwen4-work"
 MAGIC = b"XNT1"
 
 
+def _np_dtypes():
+    import numpy as np
+    return {"bfloat16": np.uint16, "float32": np.float32, "float16": np.float16,
+            "float64": np.float64, "int8": np.int8, "uint8": np.uint8,
+            "int16": np.int16, "uint16": np.uint16, "int32": np.int32,
+            "uint32": np.uint32, "int64": np.int64, "uint64": np.uint64,
+            "bool": np.bool_}
+
+
+_NP_DTYPES = _np_dtypes()
+
+
+def _pkg():
+    """The ``xeno_py`` package, whether run from the repo or pip-installed."""
+    try:
+        import xeno_py.xeno_py as pkg   # repo layout: xeno_py/xeno_py/
+    except ImportError:
+        import xeno_py as pkg           # installed wheel: xeno_py/
+    return pkg
+
+
 def _xp():
-    import xeno_py.xeno_py as xp
-    return xp
+    return _pkg()
+
+
+def _native():
+    return _pkg().native
 
 
 def shard_name(i: int) -> str:
     return f"model-{i:05d}-of-{TOTAL_SHARDS:05d}.safetensors"
 
 
-def sha256(b: bytes) -> str:
+def sha256(b) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def _tensor_bytes(t: torch.Tensor) -> bytes:
-    tc = t.detach().cpu().contiguous()
-    return ctypes.string_at(tc.data_ptr(), tc.numel() * tc.element_size())
+def tensor_digest(t: torch.Tensor) -> str:
+    """SHA-256 of a tensor's bytes, without duplicating it in RAM.
+
+    Hashes a ``memoryview`` over the tensor storage instead of materialising a
+    full-size ``bytes`` object (the previous ``ctypes.string_at(ptr, nbytes)``
+    path allocated a second copy of every tensor it verified).
+    """
+    tc = t.detach()
+    if tc.device.type != "cpu":
+        tc = tc.cpu()
+    if not tc.is_contiguous():
+        tc = tc.contiguous()
+    return hashlib.sha256(memoryview(tc.view(torch.uint8).numpy())).hexdigest()
+
+
+def _decode_into(
+    payload,
+    offsets,
+    entry: dict,
+    *,
+    into: torch.Tensor = None,
+    native=None,
+    fn=None,
+) -> torch.Tensor:
+    """XENO-decode one ``method == "bf16"`` entry into a BF16 destination tensor.
+
+    ``payload`` / ``offsets`` are ``memoryview`` slices of the shard mmap, so the
+    compressed bytes are never copied. The codec works on whole 16 384-element
+    blocks; a non-multiple tail is decoded into one small scratch block and only
+    its useful prefix is copied out.
+    """
+    native = native or _native()
+    shape = tuple(int(d) for d in entry["shape"])
+    n = int(entry["n"])
+    blk = native.BLK
+    whole = n - (n % blk)
+
+    dst = into if into is not None else torch.empty(shape, dtype=torch.bfloat16)
+    flat = dst.view(torch.uint16).reshape(-1)
+    if whole:
+        native.decompress_to_uint16(payload, offsets, whole, flat[:whole], fn=fn)
+    if whole < n:
+        scratch = native.decompress_to_uint16(payload, offsets, native.padded_n(n), fn=fn)
+        flat[whole:n] = torch.from_numpy(scratch[whole:n])
+    return dst.view(shape)
+
+
+def _open_shard(path: Union[str, Path]):
+    """mmap a .xnt shard and parse its header -> ``(fp, mm, mv, entries, body_off)``."""
+    fp = open(path, "rb")
+    try:
+        mm = mmap.mmap(fp.fileno(), 0, access=mmap.ACCESS_READ)
+    except Exception:
+        fp.close()
+        raise
+    if mm[:4] != MAGIC:
+        mm.close()
+        fp.close()
+        raise ValueError(f"{path}: invalid magic {mm[:4]!r} (expected {MAGIC!r})")
+    hlen = struct.unpack("<I", mm[4:8])[0]
+    entries = json.loads(mm[8:8 + hlen].decode("utf-8"))["entries"]
+    return fp, mm, memoryview(mm), entries, 8 + hlen
+
+
+def _readonly_view(buf, dtype) -> torch.Tensor:
+    """Zero-copy torch view of a read-only mmap slice, without the numpy warning."""
+    import warnings
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="The given NumPy array is not writable")
+        return torch.from_numpy(np.frombuffer(buf, dtype=dtype))
+
+
+def _close_mmap(mv, mm, fp) -> None:
+    """Release a shard mmap, tolerating views still alive (e.g. in a traceback)."""
+    try:
+        mv.release()
+        mm.close()
+    except BufferError:
+        pass
+    finally:
+        fp.close()
 
 
 def iter_xnt_tensors(
@@ -62,48 +176,53 @@ def iter_xnt_tensors(
     *,
     device: str = "cpu",
     verify: bool = False,
+    into: Dict[str, torch.Tensor] = None,
+    pin_memory: bool = False,
 ) -> Iterator[Tuple[str, torch.Tensor]]:
     """Stream tensors directly from a .xnt shard via mmap (zero disk unpacking).
 
     Decompresses each BF16 tensor on the fly via XENO SIMD and yields
     ``(name, tensor)`` straight into RAM or VRAM without writing unpacked
     ``.safetensors`` files to disk.
+
+    Zero-copy path: every compressed blob is decoded **in place** into a fresh
+    ``torch.bfloat16`` tensor (one pass, no NumPy staging copy); ``verify=True``
+    hashes a ``memoryview`` of that tensor, so verification no longer allocates
+    a second copy per tensor.
+
+    ``into`` (optional) maps names to pre-allocated destination tensors (e.g.
+    the model's own parameters) so the decode lands directly in live weights.
+    ``pin_memory=True`` page-locks the CPU staging tensors so a
+    ``device="cuda"`` copy can overlap with the next decode.
     """
-    with open(path, "rb") as f:
-        mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-        mv = memoryview(mm)
-        try:
-            if mm[:4] != MAGIC:
-                raise ValueError(f"{path}: invalid magic {mm[:4]!r} (expected {MAGIC!r})")
-            hlen = struct.unpack("<I", mm[4:8])[0]
-            header = json.loads(mm[8:8 + hlen].decode("utf-8"))
-            body_off = 8 + hlen
-            xp = None
-            np = None
-            for e in header["entries"]:
-                lo = body_off + e["offset"]
-                hi = lo + e["stored_len"]
-                if e["method"] == "bf16":
-                    if xp is None:
-                        import numpy as np_mod
-                        np = np_mod
-                        xp = _xp()
-                    plen = e["payload_len"]
-                    payload = np.frombuffer(mv[lo:lo + plen], dtype=np.uint8)
-                    offsets = bytes(mv[lo + plen:hi])
-                    arr = xp.decompress_bf16(payload, offsets, e["n"])
-                    t = torch.from_numpy(arr.reshape(e["shape"]).copy()).view(torch.bfloat16)
-                else:
-                    t = torch.frombuffer(
-                        bytearray(mv[lo:hi]), dtype=getattr(torch, e["dtype"])
-                    ).reshape(e["shape"])
-                if verify:
-                    if sha256(_tensor_bytes(t)) != e["sha256"]:
-                        raise ValueError(f"SHA-256 mismatch on {e['name']} in {path}")
-                yield e["name"], (t.to(device, non_blocking=True) if device != "cpu" else t)
-        finally:
-            mv.release()
-            mm.close()
+    fp, mm, mv, entries, body_off = _open_shard(path)
+    native = _native()
+    into = into or {}
+    try:
+        for e in entries:
+            lo = body_off + e["offset"]
+            hi = lo + e["stored_len"]
+            if e["method"] == "bf16":
+                t = _decode_into(mv[lo:lo + e["payload_len"]], mv[lo + e["payload_len"]:hi],
+                                 e, into=into.get(e["name"]), native=native)
+            else:
+                # Read-only mmap view -> tensor, then one copy into a writable
+                # allocation. Non-BF16 tensors are a tiny fraction of a shard.
+                # np.frombuffer shares the mmap (no copy, and unlike
+                # torch.frombuffer it stays quiet on a read-only buffer).
+                dt = getattr(torch, e["dtype"])
+                src = _readonly_view(mv[lo:hi], _NP_DTYPES[e["dtype"]])
+                t = into.get(e["name"])
+                if t is None:
+                    t = torch.empty(tuple(e["shape"]), dtype=dt,
+                                    pin_memory=pin_memory and device != "cpu")
+                t.view(torch.uint8).reshape(-1).copy_(src.reshape(-1).view(torch.uint8))
+                t = t.view(tuple(e["shape"]))
+            if verify and tensor_digest(t) != e["sha256"]:
+                raise ValueError(f"SHA-256 mismatch on {e['name']} in {path}")
+            yield e["name"], (t.to(device, non_blocking=True) if device != "cpu" else t)
+    finally:
+        _close_mmap(mv, mm, fp)
 
 
 def load_xnt_state_dict(
@@ -136,52 +255,211 @@ def load_xnt_into_model(
     """Stream .xnt shards directly into a PyTorch / HF Transformers model, shard by shard.
 
     Peak disk overhead is 0 bytes (no unpacked .safetensors written) and peak
-    host staging RAM is bounded to a single shard at a time.
+    host staging RAM is bounded to a single shard at a time. With
+    ``device="cpu"`` the BF16 weights are decoded **in place into the model's
+    own parameters** (``into=``), so no full-size staging tensor is allocated.
     """
     p = Path(shard_dir)
     shard_paths = sorted(p.glob("*.xnt")) if p.is_dir() else [p]
     if not shard_paths:
         raise FileNotFoundError(f"No .xnt shards found in {shard_dir}")
+    targets: Dict[str, torch.Tensor] = {}
+    if device == "cpu":
+        for name, buf in list(model.named_parameters()) + list(model.named_buffers()):
+            if buf.dtype == torch.bfloat16 and buf.is_contiguous():
+                targets[name] = buf.detach()
     for sp in shard_paths:
-        shard_sd = dict(iter_xnt_tensors(sp, device=device, verify=verify))
-        model.load_state_dict(shard_sd, strict=strict, assign=True)
+        shard_sd = dict(iter_xnt_tensors(sp, device=device, verify=verify, into=targets))
+        model.load_state_dict(shard_sd, strict=strict, assign=(device != "cpu"))
         del shard_sd
+
+
+def attach_xnt_shard(
+    model: torch.nn.Module,
+    shard: Union[str, Path],
+    *,
+    device: str = "cpu",
+    verify: bool = False,
+    min_features: int = 512,
+    skip: Sequence[str] = ("lm_head",),
+    lib=None,
+    exact_check: bool = False,
+) -> Tuple[int, int, int]:
+    """Load a ``.xnt`` shard straight into ``XenoInfLinear`` layers (still packed).
+
+    Every ``nn.Linear`` of ``model`` whose ``name`` matches a ``method == "bf16"``
+    entry of the shard is replaced by a :class:`xeno_py.xeno_inf.XenoInfLinear`
+    holding the weights **XENO-packed in RAM** (never the dense matrix), and the
+    shard's other tensors (embeddings, norms, raw entries) go through the normal
+    in-place path. Peak memory is one tensor + one scratch row.
+
+    Returns ``(n_layers, raw_bytes, packed_bytes)``; the packed/raw ratio is the
+    live-RAM ratio of the model's linear weights. CPU only (the C kernel reads
+    host memory).
+
+    ``exact_check=True`` additionally rehydrates every packed layer and compares
+    it with the directly-decoded tensor (bit-exactness proof for the weights).
+    """
+    if device != "cpu":
+        raise ValueError("attach_xnt_shard keeps weights in compressed host RAM; "
+                         "use load_xnt_into_model(device=...) for GPU loading")
+    native = _native()          # repo layout or installed wheel
+    pkg = _pkg()
+    XenoInfLinear, load_spear_lib = pkg.XenoInfLinear, pkg.xeno_inf.load_spear_lib
+
+    lib = lib or load_spear_lib()
+    fp, mm, mv, entries, body_off = _open_shard(shard)
+    by_name = {e["name"]: e for e in entries}
+    stats = [0, 0, 0]
+    try:
+        for name, module in list(model.named_modules()):
+            if not name:            # the model itself has no parent to swap in
+                continue
+            parent_name, _, attr = name.rpartition(".")
+            parent = model.get_submodule(parent_name) if parent_name else model
+            e = by_name.get(name + ".weight")
+            if e is None:
+                continue
+            if torch.nn.modules.linear.Linear in type(module).__mro__ and e["method"] == "bf16" \
+                    and len(e["shape"]) == 2 and int(e["shape"][1]) >= min_features \
+                    and not any(s in name for s in skip):
+                lo = body_off + e["offset"]
+                payload = mv[lo:lo + e["payload_len"]]
+                offsets = mv[lo + e["payload_len"]:lo + e["stored_len"]]
+                n = int(e["n"])
+                dense = torch.empty(tuple(e["shape"]), dtype=torch.bfloat16)
+                flat = dense.view(torch.uint16).reshape(-1)
+                whole = n - n % native.BLK
+                if whole:
+                    native.decompress_to_uint16(payload, offsets, whole, flat[:whole])
+                if whole < n:
+                    scratch = native.decompress_to_uint16(payload, offsets, native.padded_n(n))
+                    flat[whole:n] = torch.from_numpy(scratch[whole:n])
+                if verify and tensor_digest(dense) != e["sha256"]:
+                    raise ValueError(f"SHA-256 mismatch on {e['name']} in {shard}")
+                bias = None
+                eb = by_name.get(name + ".bias")
+                if eb is not None:
+                    lb = body_off + eb["offset"]
+                    bias = _readonly_view(mv[lb:lb + eb["stored_len"]], _NP_DTYPES[eb["dtype"]])
+                packed = XenoInfLinear.from_bf16(dense, bias=bias, lib=lib, verify=True)
+                if exact_check and not torch.equal(packed.rehydrate().view(torch.uint16).reshape(-1),
+                                                   flat.view(-1)):
+                    raise RuntimeError(f"packed layer {name} is not bit-exact")
+                setattr(parent, attr, packed)
+                del dense
+                stats[0] += 1
+                stats[1] += packed.raw_bytes
+                stats[2] += packed.compressed_bytes
+        # everything that is not a packed linear (embeddings, norms, raw tensors)
+        targets = {}
+        for name, buf in list(model.named_parameters()) + list(model.named_buffers()):
+            if isinstance(buf, torch.Tensor) and buf.dtype == torch.bfloat16 and buf.is_contiguous():
+                targets[name] = buf.detach()
+        rest = dict(iter_xnt_tensors(shard, device="cpu", verify=verify, into=targets))
+        model.load_state_dict(rest, strict=False)
+        del rest
+    finally:
+        _close_mmap(mv, mm, fp)
+    return tuple(stats)
+
+
+class XntShardWriter:
+    """Incremental ``XNT1`` writer that never holds a whole shard in RAM.
+
+    ``pack_shard`` used to accumulate every compressed blob in a list and join
+    them at the end, which doubles the resident size of the shard being packed.
+    Entries are now streamed to a side file and only the header is prepended at
+    the end, so peak memory stays at a single tensor.
+    """
+
+    def __init__(self, out: Union[str, Path], *, shard: str = ""):
+        self.out = Path(out)
+        self.shard = shard
+        self.entries: List[dict] = []
+        self._body = 0
+        self._tmp = self.out.with_name(self.out.name + ".body")
+        self._fp = open(self._tmp, "wb")
+
+    # -- rollback support (a bf16 entry may turn out bigger than raw) -------
+    def mark(self):
+        return (len(self.entries), self._body, self._fp.tell())
+
+    def rollback(self, mark) -> None:
+        n_entries, body, pos = mark
+        del self.entries[n_entries:]
+        self._body = body
+        self._fp.seek(pos)
+        self._fp.truncate()
+
+    # -- entries -----------------------------------------------------------
+    def add_bf16(self, name: str, t: torch.Tensor) -> dict:
+        xp = _xp()
+        payload, off = xp.compress_bf16(t.view(torch.uint16).reshape(-1).numpy())
+        return self._append(name, t, [memoryview(payload), off],
+                            method="bf16", n=int(t.numel()),
+                            payload_len=len(payload), off_len=len(off))
+
+    def add_raw(self, name: str, t: torch.Tensor) -> dict:
+        raw = memoryview(t.view(torch.uint8).reshape(-1).numpy())
+        return self._append(name, t, [raw], method="raw", data_len=len(raw))
+
+    def _append(self, name, t, buffers, *, method, **extra) -> dict:
+        e = {
+            "name": name,
+            "dtype": str(t.dtype).replace("torch.", ""),
+            "shape": [int(d) for d in t.shape],
+            "raw_len": int(t.numel() * t.element_size()),
+            "sha256": tensor_digest(t),
+            "method": method,
+        }
+        e.update(extra)
+        e["offset"] = self._body
+        e["stored_len"] = sum(len(b) for b in buffers)
+        self._body += e["stored_len"]
+        for b in buffers:
+            self._fp.write(b)
+        self.entries.append(e)
+        return e
+
+    # -- finalisation ------------------------------------------------------
+    def close(self) -> Path:
+        self._fp.close()
+        header = json.dumps({"shard": self.shard, "entries": self.entries}).encode()
+        with open(self.out, "wb") as f, open(self._tmp, "rb") as body:
+            f.write(MAGIC + struct.pack("<I", len(header)) + header)
+            while True:
+                chunk = body.read(1 << 22)
+                if not chunk:
+                    break
+                f.write(chunk)
+        self._tmp.unlink(missing_ok=True)
+        return self.out
 
 
 def pack_shard(n: int) -> Path:
     from safetensors import safe_open
-    xp = _xp()
     raw = WORK / shard_name(n)
     if not raw.exists():
         from huggingface_hub import hf_hub_download
         hf_hub_download(SRC_REPO, raw.name, local_dir=WORK)
     out = WORK / (raw.name + ".xnt")
 
-    entries, blobs, pos = [], [], 0
-    with safe_open(str(raw), "pt") as f:
-        for name in f.keys():
-            t = f.get_tensor(name).contiguous()
-            buf = t.view(torch.uint8).numpy().tobytes()
-            e = {"name": name, "dtype": str(t.dtype).replace("torch.", ""),
-                 "shape": list(t.shape), "raw_len": len(buf), "sha256": sha256(buf)}
-            if t.dtype == torch.bfloat16:
-                payload, off = xp.compress_bf16(t.view(torch.uint16).flatten().numpy())
-                e.update(method="bf16", n=t.numel(), payload_len=len(payload), off_len=len(off))
-                data = payload.tobytes() + off
-            else:
-                e.update(method="raw", data_len=len(buf))
-                data = buf
-            if len(data) >= len(buf):  # tiny tensors: padding can expand
-                e.update(method="raw", data_len=len(buf))
-                data = buf
-            e["offset"] = pos
-            e["stored_len"] = len(data)
-            pos += len(data)
-            entries.append(e)
-            blobs.append(data)
+    writer = XntShardWriter(out, shard=raw.name)
+    try:
+        with safe_open(str(raw), "pt") as f:
+            for name in f.keys():
+                t = f.get_tensor(name).contiguous()
+                if t.dtype == torch.bfloat16:
+                    mark = writer.mark()
+                    e = writer.add_bf16(name, t)
+                    if e["stored_len"] < e["raw_len"]:
+                        continue
+                    writer.rollback(mark)  # tiny tensor: padding can expand
+                writer.add_raw(name, t)
+    finally:
+        writer.close()
 
-    header = json.dumps({"shard": raw.name, "entries": entries}).encode()
-    out.write_bytes(MAGIC + struct.pack("<I", len(header)) + header + b"".join(blobs))
     raw_bytes = raw.stat().st_size
     print(f"  packed {out.name}: {out.stat().st_size / 1e9:.2f} GB "
           f"({100 * out.stat().st_size / raw_bytes:.2f}%)", flush=True)
@@ -195,12 +473,8 @@ def unpack_shard(n: int) -> None:
     for name, t in iter_xnt_tensors(src, device="cpu", verify=False):
         tensors[name] = t
     # Re-verify hashes explicitly for diagnostic mismatch count
-    with open(src, "rb") as f:
-        assert f.read(4) == MAGIC
-        hlen = struct.unpack("<I", f.read(4))[0]
-        header = json.loads(f.read(hlen).decode("utf-8"))
-    for e in header["entries"]:
-        if sha256(_tensor_bytes(tensors[e["name"]])) != e["sha256"]:
+    for e in _open_shard(src)[3]:
+        if tensor_digest(tensors[e["name"]]) != e["sha256"]:
             bad += 1
             print(f"  MISMATCH {e['name']}")
     out = WORK / ("roundtrip-" + shard_name(n))
@@ -274,7 +548,7 @@ def parse_shards(spec: str):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["pack", "unpack", "bench"])
-    ap.add_argument("--shards", required=True, help="shard range (pack/unpack) or ignored with --file")
+    ap.add_argument("--shards", default="", help="shard range (pack/unpack)")
     ap.add_argument("--file", help="safetensors file to bench")
     ap.add_argument("--sample", type=int, default=0, help="bench only the N largest tensors")
     ap.add_argument("--repo-id", default="ichibanm/Qwen4-35B-A3B-XENO")
@@ -290,6 +564,8 @@ def main():
             sys.exit("--file is required for bench")
         bench_file(Path(args.file), args.sample)
         return
+    if not args.shards:
+        sys.exit("--shards is required for pack/unpack")
     for n in parse_shards(args.shards):
         print(f"[{n}/{TOTAL_SHARDS}] {shard_name(n)}", flush=True)
         if args.cmd == "pack":

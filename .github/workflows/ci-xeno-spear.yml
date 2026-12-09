@@ -105,7 +105,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch
-          pip install numpy
+          # pytest & numpy: the Pytest step below is the only thing that runs the
+          # 28 python tests, and the runner image does not ship pytest.
+          pip install numpy pytest
 
       - name: Build shared library (libxeno_spear_v3.so) & xeno_py XPv4 (libxeno_xpv4.so)
         run: |
@@ -121,22 +123,8 @@ jobs:
           # 13 tests (test_qwen4_xnt_stream.py, test_xeno_inf.py) were launched by
           # no job before this step. Tests needing an optional dependency now skip
           # cleanly via pytest.importorskip instead of erroring at collection.
-          set +e
-          python -m pytest tests/ -q > /tmp/pytest-tests.log 2>&1
-          rc1=$?
-          python -m pytest xeno_py/tests -q > /tmp/pytest-xeno_py.log 2>&1
-          rc2=$?
-          set -e
-          for f in /tmp/pytest-tests.log /tmp/pytest-xeno_py.log; do
-            echo "===== $f ====="
-            cat "$f"
-            # surface the tail as a GitHub annotation so it is visible without
-            # downloading the (large) job log
-            while IFS= read -r line; do
-              echo "::error::$line"
-            done < <(tail -60 "$f")
-          done
-          [ $rc1 -eq 0 ] && [ $rc2 -eq 0 ]
+          python -m pytest tests/ -q --maxfail=1
+          python -m pytest xeno_py/tests -q --maxfail=1
 
       - name: XENO v7e decoder regression (bit-exact + GB/s)
         run: |

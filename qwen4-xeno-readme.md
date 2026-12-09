@@ -13,16 +13,25 @@ tags:
 
 **Bit-exact lossless XENO-compressed weights** for [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)
 (Apache-2.0, by the Qwen team), packed **tensor by tensor** with the XENO BF16
-codec ([`xenocodec`](https://pypi.org/project/xenocodec/) / [`xeno-2765`](https://github.com/bahira/xeno-2765)).
+codec ([`xeno-2765 v0.9.1`](https://github.com/bahira/xeno-2765/releases/tag/v0.9.1)).
 
 - **100% lossless (`sha256` & `memcmp == 0` verified per tensor):** NOT a lossy quantization (zero perplexity loss, bit-identical BF16 payload).
 - **Direct streaming load — NO `.safetensors` disk unpacking required:** load `.xnt` shards straight into PyTorch / Hugging Face `transformers` memory via `mmap` tensor-by-tensor SIMD decompression (`0 bytes` of extra unpacked `.safetensors` written to SSD).
-- **Compressed-RAM CPU compute (optional):** the upstream [`xeno-2765`](https://github.com/bahira/xeno-2765) C99/AVX2 engine (`XenoV3Linear` / `XENO-OS` lazy VFS) also supports computing directly from compressed BF16 weights in CPU RAM without materializing the full uncompressed weight matrices.
-- **Stock GPU engines (`vLLM`, `SGLang`, `Ollama`):** standard third-party GPU engines that do not yet integrate `xenocodec` natively can either stream-load via `load_xnt_into_model()` or optionally rebuild standard `.safetensors` shards on disk.
+- **Compressed-RAM CPU compute & `v0.9.1` suite (optional):** the upstream [`xeno-2765`](https://github.com/bahira/xeno-2765) C99/AVX2/AVX-512 engine (`XenoV3Linear` `Mode 0x07` **`72.47–72.54%`** live RAM, zero-aware `tANS-11` **`66.40%`** storage, Prompt-Lookup Self-Speculative **`1.85×`** on CPU, `XPv4` 1M–4.19M retrieval, `XENO-OS` lazy VFS, `21/21` CTest + `7/7` CI GREEN) supports computing directly from compressed BF16 weights without materializing full uncompressed weight matrices.
+- **Stock GPU engines (`vLLM`, `SGLang`, `Ollama`):** standard third-party GPU engines that do not yet integrate `xeno` natively can either stream-load via `load_xnt_into_model()` or optionally rebuild standard `.safetensors` shards on disk.
+
+## Installation (from GitHub source — PyPI wheel build verified, upload pending)
+
+```bash
+git clone https://github.com/bahira/xeno-2765.git
+pip install ./xeno-2765/xeno_py torch safetensors numpy huggingface_hub
+# Optional (full v0.9.1 C99/AVX2 PyTorch & CLI wheel):
+pip install --no-build-isolation ./xeno-2765
+```
 
 ## Direct Loading in PyTorch / Transformers (Zero Disk Unpacking)
 
-Stream `.xnt` shards directly from disk into RAM/VRAM without ever writing ~70 GB of unpacked `.safetensors` to disk:
+Stream `.xnt` shards directly from disk into RAM/VRAM without ever writing ~75–114 GB of unpacked `.safetensors` to disk:
 
 ```python
 import torch
@@ -31,7 +40,7 @@ from qwen4_xnt import load_xnt_into_model
 
 config = AutoConfig.from_pretrained("./Qwen4-35B-A3B-XENO", trust_remote_code=True)
 with torch.device("meta"):
-    model = AutoModelForCausalLM.from_config(config, torch_dtype=torch.bfloat16, trust_remote_code=True)
+    model = AutoModelForCausalLM.from_config(config, dtype=torch.bfloat16, trust_remote_code=True)
 
 # Streams shard-by-shard via mmap + SIMD decode directly into RAM/GPU (0 B unpacked on disk)
 load_xnt_into_model(model, "./Qwen4-35B-A3B-XENO", device="cuda", verify=True)
@@ -49,7 +58,6 @@ for name, tensor in iter_xnt_tensors("model-00033-of-00033.safetensors.xnt", ver
 ## Optional: Rebuild Standard `.safetensors` (for stock vLLM / SGLang / Ollama)
 
 ```bash
-pip install xenocodec torch safetensors numpy huggingface_hub
 python qwen4_xnt.py unpack --shards 1-33
 ```
 
@@ -84,6 +92,6 @@ lengths, offset, and the `sha256` of the original bytes. BF16 tensors use
 ## Attribution & Links
 
 - **Base model weights & tokenizer:** the Qwen team (`Qwen/Qwen4-35B-A3B`, Apache-2.0). See `LICENSE`.
-- **XENO × SuperSpear engine, C99/AVX2 kernels & benchmarks:** [github.com/bahira/xeno-2765](https://github.com/bahira/xeno-2765)
+- **XENO × SuperSpear engine (`v0.9.1`), C99/AVX2 kernels & benchmarks:** [github.com/bahira/xeno-2765](https://github.com/bahira/xeno-2765) · [Release v0.9.1](https://github.com/bahira/xeno-2765/releases/tag/v0.9.1)
 - **Support:** [ko-fi.com/bahira](https://ko-fi.com/bahira)
 

@@ -58,6 +58,17 @@ def load_xeno_spear_lib() -> ctypes.CDLL:
     lib.xeno_linear_bwd_dw.argtypes = [c_void_p, c_void_p, c_void_p, c_size_t, c_size_t, c_size_t]
     lib.xeno_linear_bwd_dw.restype = None
 
+    lib.xeno_linear_fwd2.argtypes = [c_void_p, c_void_p, c_void_p, c_void_p,
+                                     c_void_p, c_void_p, c_void_p,
+                                     c_size_t, c_size_t, c_size_t]
+    lib.xeno_linear_fwd2.restype = None
+
+    lib.xeno_linear_bwd2.argtypes = [c_void_p, c_void_p, c_void_p, c_void_p,
+                                     c_void_p, c_void_p, c_void_p,
+                                     c_void_p, c_void_p, c_void_p,
+                                     c_size_t, c_size_t, c_size_t]
+    lib.xeno_linear_bwd2.restype = None
+
     lib.spear_swiglu_fwd.argtypes = [c_void_p, c_void_p, c_void_p, c_size_t]
     lib.spear_swiglu_fwd.restype = None
 
@@ -116,6 +127,69 @@ class _XenoLinearFn(torch.autograd.Function):
             batch, out_features, in_features,
         )
         return dx_2d.view(*orig_shape, in_features), dw, None, None
+
+
+class _XenoLinearFn2(torch.autograd.Function):
+    """Forward fusionne de deux linears de meme forme (gate+up) :
+    x est charge une seule fois, un seul hop autograd pour les deux."""
+
+    @staticmethod
+    def forward(ctx, x: torch.Tensor, wA: torch.Tensor, cmpA: torch.Tensor, offA: torch.Tensor,
+                wB: torch.Tensor, cmpB: torch.Tensor, offB: torch.Tensor):
+        lib = load_xeno_spear_lib()
+        orig_shape = x.shape[:-1]
+        in_features = x.shape[-1]
+        out_features = wA.shape[0]
+
+        x_2d = x.detach().contiguous().view(-1, in_features)
+        if x_2d.dtype != torch.float32:
+            x_2d = x_2d.float()
+        batch = x_2d.shape[0]
+        yA = torch.empty((batch, out_features), dtype=torch.float32)
+        yB = torch.empty((batch, out_features), dtype=torch.float32)
+
+        lib.xeno_linear_fwd2(
+            cmpA.data_ptr(), offA.data_ptr(),
+            cmpB.data_ptr(), offB.data_ptr(),
+            x_2d.data_ptr(), yA.data_ptr(), yB.data_ptr(),
+            batch, out_features, in_features,
+        )
+
+        ctx.save_for_backward(x_2d, cmpA, offA, cmpB, offB)
+        ctx.dims = (out_features, in_features, orig_shape)
+        return yA.view(*orig_shape, out_features), yB.view(*orig_shape, out_features)
+
+    @staticmethod
+    def backward(ctx, grad_A: torch.Tensor, grad_B: torch.Tensor):
+        lib = load_xeno_spear_lib()
+        x_2d, cmpA, offA, cmpB, offB = ctx.saved_tensors
+        out_features, in_features, orig_shape = ctx.dims
+
+        if grad_A is None:
+            grad_A = torch.zeros_like(x_2d[:, :out_features])
+        if grad_B is None:
+            grad_B = torch.zeros_like(x_2d[:, :out_features])
+        dyA = grad_A.detach().contiguous().view(-1, out_features)
+        dyB = grad_B.detach().contiguous().view(-1, out_features)
+        if dyA.dtype != torch.float32:
+            dyA = dyA.float()
+        if dyB.dtype != torch.float32:
+            dyB = dyB.float()
+        batch = dyA.shape[0]
+
+        dx = torch.empty((batch, in_features), dtype=torch.float32)
+        dwA = torch.empty((out_features, in_features), dtype=torch.float32)
+        dwB = torch.empty((out_features, in_features), dtype=torch.float32)
+
+        lib.xeno_linear_bwd2(
+            cmpA.data_ptr(), offA.data_ptr(),
+            cmpB.data_ptr(), offB.data_ptr(),
+            dyA.data_ptr(), dyB.data_ptr(), x_2d.data_ptr(),
+            dx.data_ptr(), dwA.data_ptr(), dwB.data_ptr(),
+            batch, out_features, in_features,
+        )
+        return (dx.view(*orig_shape, in_features), dwA, None, None,
+                dwB, None, None)
 
 
 class _SpearSwiGLUFn(torch.autograd.Function):
@@ -209,8 +283,11 @@ class XenoSpearSwiGLUFFN(nn.Module):
         self.w_down = XenoLinear(d_ff, d_model)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        g = self.w_gate(x)
-        u = self.w_up(x)
+        g, u = _XenoLinearFn2.apply(
+            x,
+            self.w_gate.weight, self.w_gate._w_cmp, self.w_gate._row_offsets,
+            self.w_up.weight, self.w_up._w_cmp, self.w_up._row_offsets,
+        )
         h = spear_swiglu(g, u)
         return self.w_down(h)
 

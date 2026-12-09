@@ -592,6 +592,50 @@ static inline void xeno_unpack32_step(
     *w1 = _mm512_castsi512_ps(_mm512_slli_epi32(_mm512_cvtepu16_epi32(bf1), 16));
 }
 
+/* ---- Cache de cursors par ligne (c0-outer) : evite de re-marcher le
+ *        stream a chaque tranche. Etat : curseur sur la tranche next_j du
+ *        bloc cur_blk ; stream = debut du bloc suivant. ---- */
+typedef struct {
+    xeno_blk_cursor_t cur;
+    const uint8_t *stream;
+    int cur_blk;            /* -1 = invalide */
+    int next_j;             /* prochaine tranche a consommer (0..8) */
+} xeno_row_cur_t;
+
+static inline void xeno_rc_reset(xeno_row_cur_t *rc, const uint8_t *row_base) {
+    rc->stream  = row_base;
+    rc->cur_blk = -1;
+    rc->next_j  = 0;
+}
+
+static inline void xeno_rc_ensure(xeno_row_cur_t *rc, const uint8_t *row_base,
+                                  long long blk, int j, __m512 *d0, __m512 *d1) {
+    if (rc->cur_blk == (int)blk && rc->next_j == j) return;
+
+    if (rc->cur_blk == (int)blk && rc->next_j < j) {
+        for (int s = rc->next_j; s < j; s++) xeno_unpack32_step(&rc->cur, d0, d1);
+        rc->next_j = j;
+        return;
+    }
+
+    if (rc->cur_blk == (int)blk - 1 && rc->next_j == 8) {
+        /* transition naturelle : bloc precedent entierement consomme */
+        xeno_init_block_cursor(&rc->stream, &rc->cur);
+        rc->cur_blk++;
+        rc->next_j = 0;
+    } else {
+        /* reconstruction depuis le debut de range */
+        xeno_rc_reset(rc, row_base);
+        for (long long b = 0; b <= blk; b++) {
+            xeno_init_block_cursor(&rc->stream, &rc->cur);
+            rc->cur_blk = (int)b;
+            rc->next_j  = 0;
+        }
+    }
+    for (int s = 0; s < j; s++) xeno_unpack32_step(&rc->cur, d0, d1);
+    rc->next_j = j;
+}
+
 /* Transpose 16x16 float (valide par test unitaire) :
  * in[i][j] -> out[j][i]. Trois niveaux : unpack (2-wide),
  * shuffle_ps (4-wide), shuffle_f32x4 (16-wide). */
@@ -672,6 +716,9 @@ XENO_API void xeno_linear_fwd(
             float *acc = xeno_tls_acquire(batch * rows);
             if (!acc) { /* echec : rien a faire */ }
             else accs[tid] = acc;
+            xeno_row_cur_t *rc = (xeno_row_cur_t *)calloc(rows16 ? rows16 : 1,
+                                                          sizeof(xeno_row_cur_t));
+            for (size_t qi = 0; qi < rows16; qi++) xeno_rc_reset(&rc[qi], NULL);
 
             #pragma omp for schedule(static)
             for (idx = 0; idx < (ptrdiff_t)(nblocks * BLK_SIZE); idx += 32) {
@@ -681,18 +728,14 @@ XENO_API void xeno_linear_fwd(
                 __m512 dummy0, dummy1;
 
                 for (size_t r0 = 0; r0 < rows16; r0 += 16) {
-                    /* decode 16 lignes une fois : skip jusqu'a la tranche (blk, j) */
+                    /* decode 16 lignes via cache de cursors (evite le re-walk) */
                     __m512 wlo[16], whi[16];
-                    {
-                        xeno_blk_cursor_t cu[16];
-                        for (int i = 0; i < 16; i++) {
-                            const uint8_t *s = w_cmp + row_off[r0 + (size_t)i];
-                            xeno_blk_cursor_t tc;
-                            for (size_t b = 0; b < blk; b++) xeno_init_block_cursor(&s, &tc);
-                            xeno_init_block_cursor(&s, &cu[i]);
-                            for (size_t jj = 0; jj < j; jj++) xeno_unpack32_step(&cu[i], &dummy0, &dummy1);
-                            xeno_unpack32_step(&cu[i], &wlo[i], &whi[i]);
-                        }
+                    for (int i = 0; i < 16; i++) {
+                        xeno_row_cur_t *R = &rc[r0 + (size_t)i];
+                        xeno_rc_ensure(R, w_cmp + row_off[r0 + (size_t)i],
+                                       (long long)blk, (int)j, &dummy0, &dummy1);
+                        xeno_unpack32_step(&R->cur, &wlo[i], &whi[i]);
+                        R->next_j++;
                     }
 
                     __m512 wT[32];
@@ -734,7 +777,9 @@ XENO_API void xeno_linear_fwd(
                 }
             }
 
-            /* Row-tail (rows % 16) : ecrit directement y (ranges disjoints) */
+            free(rc);
+
+        /* Row-tail (rows % 16) : ecrit directement y (ranges disjoints) */
             #pragma omp for schedule(static)
             for (size_t rr = rows16; rr < rows; rr++) {
                 const uint8_t *s = w_cmp + row_off[rr];
@@ -910,6 +955,172 @@ XENO_API void xeno_linear_fwd(
     }
 }
 
+/* ---- Forward FUSIONNE de deux linears de meme forme (gate+up) :
+ *        x charge une seule fois par tuile (partage A/B dans la boucle k),
+ *        sequences de FMAs identiques au fwd simple -> resultats bit-identiques ---- */
+XENO_API void xeno_linear_fwd2(
+    const uint8_t *wA, const size_t *offA,
+    const uint8_t *wB, const size_t *offB,
+    const float *x, float *yA, float *yB,
+    size_t batch, size_t rows, size_t cols
+) {
+    if (cols > rows) {
+        /* pas de variante large : fallback = deux passes simples */
+        xeno_linear_fwd(wA, offA, x, yA, batch, rows, cols);
+        xeno_linear_fwd(wB, offB, x, yB, batch, rows, cols);
+        return;
+    }
+
+    const size_t full_cols = (cols / BLK_SIZE) * BLK_SIZE;
+    const size_t nblocks   = full_cols / BLK_SIZE;
+    const size_t rows16    = (rows / 16) * 16;
+    const __m512 z = _mm512_setzero_ps();
+    ptrdiff_t r;
+
+    #pragma omp parallel for schedule(static)
+    for (r = 0; r < (ptrdiff_t)rows16; r += 16) {
+        size_t r0 = (size_t)r;
+        const uint8_t *sA[16], *sB[16];
+        for (int i = 0; i < 16; i++) {
+            sA[i] = wA + offA[r0 + (size_t)i];
+            sB[i] = wB + offB[r0 + (size_t)i];
+        }
+
+        /* deux accm contigus dans le pool TLS : [A | B] */
+        float *pool = xeno_tls_acquire(batch * 32);
+        if (!pool) continue;
+        float (*accmA)[16] = (float (*)[16])pool;
+        float (*accmB)[16] = (float (*)[16])(pool + batch * 16);
+
+        for (size_t blk = 0; blk < nblocks; blk++) {
+            xeno_blk_cursor_t cuA[16], cuB[16];
+            for (int i = 0; i < 16; i++) {
+                xeno_init_block_cursor(&sA[i], &cuA[i]);
+                xeno_init_block_cursor(&sB[i], &cuB[i]);
+            }
+
+            for (int j = 0; j < 8; j++) {
+                __m512 wloA[16], whiA[16], wloB[16], whiB[16];
+                for (int i = 0; i < 16; i++) {
+                    xeno_unpack32_step(&cuA[i], &wloA[i], &whiA[i]);
+                    xeno_unpack32_step(&cuB[i], &wloB[i], &whiB[i]);
+                }
+
+                __m512 wTA[32], wTB[32];
+                xeno_transpose16(wloA, wTA);
+                xeno_transpose16(whiA, wTA + 16);
+                xeno_transpose16(wloB, wTB);
+                xeno_transpose16(whiB, wTB + 16);
+
+                size_t c0 = blk * BLK_SIZE + (size_t)j * 32;
+                for (size_t b0 = 0; b0 < batch; b0 += 4) {
+                    size_t bt = batch - b0;
+                    if (bt > 4) bt = 4;
+
+                    __m512 aA0 = _mm512_loadu_ps(accmA[b0 + 0]);
+                    __m512 aA1 = (bt > 1) ? _mm512_loadu_ps(accmA[b0 + 1]) : z;
+                    __m512 aA2 = (bt > 2) ? _mm512_loadu_ps(accmA[b0 + 2]) : z;
+                    __m512 aA3 = (bt > 3) ? _mm512_loadu_ps(accmA[b0 + 3]) : z;
+                    __m512 aB0 = _mm512_loadu_ps(accmB[b0 + 0]);
+                    __m512 aB1 = (bt > 1) ? _mm512_loadu_ps(accmB[b0 + 1]) : z;
+                    __m512 aB2 = (bt > 2) ? _mm512_loadu_ps(accmB[b0 + 2]) : z;
+                    __m512 aB3 = (bt > 3) ? _mm512_loadu_ps(accmB[b0 + 3]) : z;
+
+                    for (int k = 0; k < 32; k++) {
+                        __m512 wva = wTA[k], wvb = wTB[k];
+                        const float *xr0 = x + (b0 + 0) * cols + c0 + (size_t)k;
+                        __m512 x0 = _mm512_set1_ps(xr0[0]);
+                        aA0 = _mm512_fmadd_ps(wva, x0, aA0);
+                        aB0 = _mm512_fmadd_ps(wvb, x0, aB0);
+                        if (bt > 1) {
+                            const float *xr1 = x + (b0 + 1) * cols + c0 + (size_t)k;
+                            __m512 x1 = _mm512_set1_ps(xr1[0]);
+                            aA1 = _mm512_fmadd_ps(wva, x1, aA1);
+                            aB1 = _mm512_fmadd_ps(wvb, x1, aB1);
+                        }
+                        if (bt > 2) {
+                            const float *xr2 = x + (b0 + 2) * cols + c0 + (size_t)k;
+                            __m512 x2 = _mm512_set1_ps(xr2[0]);
+                            aA2 = _mm512_fmadd_ps(wva, x2, aA2);
+                            aB2 = _mm512_fmadd_ps(wvb, x2, aB2);
+                        }
+                        if (bt > 3) {
+                            const float *xr3 = x + (b0 + 3) * cols + c0 + (size_t)k;
+                            __m512 x3 = _mm512_set1_ps(xr3[0]);
+                            aA3 = _mm512_fmadd_ps(wva, x3, aA3);
+                            aB3 = _mm512_fmadd_ps(wvb, x3, aB3);
+                        }
+                    }
+
+                    _mm512_storeu_ps(accmA[b0 + 0], aA0);
+                    if (bt > 1) _mm512_storeu_ps(accmA[b0 + 1], aA1);
+                    if (bt > 2) _mm512_storeu_ps(accmA[b0 + 2], aA2);
+                    if (bt > 3) _mm512_storeu_ps(accmA[b0 + 3], aA3);
+                    _mm512_storeu_ps(accmB[b0 + 0], aB0);
+                    if (bt > 1) _mm512_storeu_ps(accmB[b0 + 1], aB1);
+                    if (bt > 2) _mm512_storeu_ps(accmB[b0 + 2], aB2);
+                    if (bt > 3) _mm512_storeu_ps(accmB[b0 + 3], aB3);
+                }
+            }
+        }
+
+        /* finalisation A puis B (identique au fwd simple) */
+        for (int pass = 0; pass < 2; pass++) {
+            float (*accm)[16] = pass ? accmB : accmA;
+            const uint8_t **ss = pass ? sB : sA;
+            float *yy = pass ? yB : yA;
+            for (size_t b = 0; b < batch; b++) {
+                float *yrow = yy + b * rows + r0;
+                if (cols > full_cols) {
+                    for (int i = 0; i < 16; i++) {
+                        float a = accm[b][i];
+                        const uint16_t *tt = (const uint16_t *)ss[i];
+                        const float *xb = x + b * cols;
+                        for (size_t c = full_cols; c < cols; c++) {
+                            a += bf16_to_fp32_scalar(tt[c - full_cols]) * xb[c];
+                        }
+                        yrow[i] = a;
+                    }
+                } else {
+                    _mm512_storeu_ps(yrow, _mm512_loadu_ps(accm[b]));
+                }
+            }
+        }
+    }
+
+    /* Row-tail (rows % 16) : scalaire, pour A puis B */
+    for (int pass = 0; pass < 2; pass++) {
+        const uint8_t *wbase = pass ? wB : wA;
+        const size_t *off    = pass ? offB : offA;
+        float *yy = pass ? yB : yA;
+        for (size_t rr = rows16; rr < rows; rr++) {
+            const uint8_t *s = wbase + off[rr];
+            for (size_t b = 0; b < batch; b++) {
+                float a = 0.0f;
+                const uint8_t *p = s;
+                const float *xb = x + b * cols;
+                for (size_t blk = 0; blk < nblocks; blk++) {
+                    xeno_blk_cursor_t cur;
+                    xeno_init_block_cursor(&p, &cur);
+                    for (int jj = 0; jj < 8; jj++) {
+                        __m512 w0, w1;
+                        xeno_unpack32_step(&cur, &w0, &w1);
+                        a += _mm512_reduce_add_ps(_mm512_mul_ps(w0, _mm512_loadu_ps(xb + blk * BLK_SIZE + jj * 32)));
+                        a += _mm512_reduce_add_ps(_mm512_mul_ps(w1, _mm512_loadu_ps(xb + blk * BLK_SIZE + jj * 32 + 16)));
+                    }
+                }
+                if (cols > full_cols) {
+                    const uint16_t *tt = (const uint16_t *)p;
+                    for (size_t c = full_cols; c < cols; c++) {
+                        a += bf16_to_fp32_scalar(tt[c - full_cols]) * xb[c];
+                    }
+                }
+                yy[b * rows + rr] = a;
+            }
+        }
+    }
+}
+
 /* ---- Backward dX : c0-outer — par tranche, bandes acc_t/dy compactes (L1/L2),
  *        decode 16 lignes avec skip des tranches precedentes (x28 unpacks, ~0.2ms),
  *        acc partiel par thread [batch][cols] persistant sur tous les r,
@@ -943,6 +1154,9 @@ XENO_API void xeno_linear_bwd_dx(
 #endif
         float *acc = xeno_tls_acquire(batch * cols);
         if (acc) accs[tid] = acc;
+        xeno_row_cur_t *rc = (xeno_row_cur_t *)calloc(rows16 ? rows16 : 1,
+                                                      sizeof(xeno_row_cur_t));
+        for (size_t qi = 0; qi < rows16; qi++) xeno_rc_reset(&rc[qi], NULL);
 
         if (cols > rows) {
         /* C0-outer : par tranche (32 colonnes), on balaye tous les ranges de 16 rangées */
@@ -954,20 +1168,15 @@ XENO_API void xeno_linear_bwd_dx(
             __m512 dummy0, dummy1;
 
             for (size_t r0 = 0; r0 < rows16; r0 += 16) {
-                /* decode 16 lignes UNE fois : wlo/whi[16] (spill L1 entre tiles) */
+                /* decode 16 lignes via cache de cursors (evite le re-walk) */
                 __m512 wlo[16], whi[16];
-                {
-                    xeno_blk_cursor_t cu[16];
-                    for (int i = 0; i < 16; i++) {
-                        const uint8_t *s = w_cmp + row_off[r0 + (size_t)i];
-                        xeno_blk_cursor_t tc;
-                        for (size_t b = 0; b < blk; b++) xeno_init_block_cursor(&s, &tc);
-                        xeno_init_block_cursor(&s, &cu[i]);
-                        for (size_t jj = 0; jj < j; jj++) xeno_unpack32_step(&cu[i], &dummy0, &dummy1);
-                        xeno_unpack32_step(&cu[i], &wlo[i], &whi[i]);
-                    }
+                for (int i = 0; i < 16; i++) {
+                    xeno_row_cur_t *R = &rc[r0 + (size_t)i];
+                    xeno_rc_ensure(R, w_cmp + row_off[r0 + (size_t)i],
+                                   (long long)blk, (int)j, &dummy0, &dummy1);
+                    xeno_unpack32_step(&R->cur, &wlo[i], &whi[i]);
+                    R->next_j++;
                 }
-                (void)blk;
 
                 for (size_t b0 = 0; b0 < batch; b0 += 8) {
                     size_t bt = batch - b0;
@@ -1182,6 +1391,8 @@ XENO_API void xeno_linear_bwd_dx(
             }
         }
 
+        free(rc);
+
         /* Row-tail (rows % 16) : accumulation directe dans acc */
         #pragma omp for schedule(static)
         for (size_t rr = rows16; rr < rows; rr++) {
@@ -1331,6 +1542,21 @@ XENO_API void xeno_linear_bwd_dw(
             }
         }
     }
+}
+
+/* ---- Backward FUSIONNE de deux linears (gate+up) : un seul appel,
+ *        dx cumule (accumulate=0 puis 1), dw A et B ---- */
+XENO_API void xeno_linear_bwd2(
+    const uint8_t *wA, const size_t *offA,
+    const uint8_t *wB, const size_t *offB,
+    const float *dyA, const float *dyB, const float *x,
+    float *dx, float *dwA, float *dwB,
+    size_t batch, size_t rows, size_t cols
+) {
+    xeno_linear_bwd_dx(wA, offA, dyA, dx, batch, rows, cols, 0);
+    xeno_linear_bwd_dx(wB, offB, dyB, dx, batch, rows, cols, 1);
+    xeno_linear_bwd_dw(dyA, x, dwA, batch, rows, cols);
+    xeno_linear_bwd_dw(dyB, x, dwB, batch, rows, cols);
 }
 
 #else /* ===================== FALLBACK AVX2 ===================== */

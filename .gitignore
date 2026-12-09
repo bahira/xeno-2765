@@ -77,3 +77,6 @@ osfs/linux/test_xeno_uffd
 bin/train_c_lm*.exe
 
 xeno_py/dist/
+
+# xeno-lang is its own repo: https://github.com/bahira/xeno-lang
+xeno-lang/

@@ -2,3 +2,6 @@
 *.npz
 # compiled binaries
 *.exe
+
+# generated int8 KV planes (extract_k_i8.py / extract_v_i8.py)
+*_i8_planes/

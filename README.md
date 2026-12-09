@@ -488,9 +488,9 @@ Open hardware/elevated-privilege work is tracked in [v0.5 — hardware & robustn
 - [x] **`xeno_py` + Native XPv4 + `mmap` + `bench_repro.sh`** — `VectorDB(xpv4)` **`898.53×`** (`0` misses), `mmap` **`314×`**, `152K` Vocab Horizon **`4.59×`**
 - [x] **Unified-4K router ([#12](https://github.com/bahira/xeno-2765/issues/12)), RoPE-KV ([#16](https://github.com/bahira/xeno-2765/issues/16)), real `.safetensors` ([#14](https://github.com/bahira/xeno-2765/issues/14)) & HF `Qwen4-35B-A3B` 33/33 ([#29](https://github.com/bahira/xeno-2765/issues/29))** — all closed & verified
 - [x] **Codex v8.0 + Unprecedented Scale Engines (`100M-Bitbucket`, `GIGA-1B`, `36Q`, `KV-Rank`) + Pure-C Trainer + 6 CUDA kernels** — verified (`21/21` CTest, ASAN/UBSAN clean)
+- [x] **Real `Qwen2.5-0.5B` Self-Speculative ([#13](https://github.com/bahira/xeno-2765/issues/13)), Joint `K+V` Rank & `xenocodec 0.9.0` Wheel** — Prompt-Lookup `Mode 0x07` **`1.85×`** vs PyTorch BF16 (`95%` accept, `24/24` exact; Layer-Skip neg-ctrl `0.34×`), Joint `K+V` causal XPv4 (`47.4%` KV RAM, `LogitCos=0.9936`), `wheel` + `sdist` (`9/9` CTest) PASS
 - [ ] **Windows ProjFS VFS** ([#10](https://github.com/bahira/xeno-2765/issues/10)) — blocked: requires elevated Windows Admin + `projectedfslib.h`
 - [ ] **GPU WGSL execution** ([#11](https://github.com/bahira/xeno-2765/issues/11)) — logic verified in C (`max|dy|=1.19e-7`); needs physical WebGPU/GPU run (`core/cuda/` covers NVIDIA `sm_75+`)
-- [ ] **Self-speculative with a full trained Transformer** ([#13](https://github.com/bahira/xeno-2765/issues/13)) — end-to-end speedup measurement on a full trained LLM
 
 ---
 

@@ -43,3 +43,18 @@ Keeping true to our empirical honesty contract, these findings from `TOP10-REPOR
 4. **Repulsive Void-Hunting & Low-$\beta$ Rate-Distortion Open ~100% of Chunks (`Repulsive Partition-Function Ascent.pdf`, `XENO-SHANNON-RD.pdf`):** Once a probe sits in empty interstitial space equidistant from all clusters, or when $\beta$ is small (`N_eff >> 1`), BVH pruning hits the physical information-theoretic boundary and evaluates `97–100%` of chunks cleanly at AVX2 dense throughput.
 5. **Latency Discrepancy (`TOP10` E4/E10 `SYNAPSE-LORA`):** Manifold priors beat SGD by `4.9–7.2×` in MSE, but pure-Python `1M` synthesis took `4.9 s` (not `1.45 ms`) and tiny rank-64 families did not shift full Qwen PPL.
 6. **$O(D)$ Isometry Security Boundary (`XENO-BLIND-ISOMETRY.pdf`):** Fixed orthogonal rotation leaks the Gram matrix $K K^\top$ — it is passive coordinate obfuscation for offloading, **not** IND-CPA cryptography.
+
+---
+
+## 4. Real-Model `Qwen2.5-0.5B-Instruct` CPU & Packaging Validations (2026-12-09)
+
+1. **Adaptive Per-Head KV Rank (`TOP10` E9+E1) on Real `Qwen2.5-0.5B-Instruct` ([`benchmarks/validate_kv_rank_qwen.py`](../../benchmarks/validate_kv_rank_qwen.py)):**
+   - **Joint `K+V` profiling (`xeno_kv_profile_head_rank`, `48` KV heads, `T=192`, `target_mse=0.005`)** measures real spectral rank (`K`: `3.16–27.65`, mean `18.24/64`; `V`: `3.90–38.29`, mean `25.30/64`) in **`704 ms`** and discovers a critical empirical rule: **`L00` (`K_norm_max=270.8` Attention Sink) & `V`-dominant heads like `L23 H1` (`V RD_bits=308.2` vs `K 195.3`) break `INT4` if only `K` is profiled** (`ΔPPL = +21.08` even at `6.2%` INT4).
+   - With **Joint `K+V` + `L0` sink guard**, routing `5/48` (`10.4%`) heads to `INT4` via native C99 [`xpv4_query_causal`](../../core/xpv4/xeno_xpv4.c) cuts 32K KV RAM to **`182.0 MiB` (`47.4%` vs `384.0 MiB` BF16)** with **`PPL = 75.87` (`ΔPPL = +2.69`, `LogitCos = 0.99355`, `Top1Agree = 88.57%`)** — **`115×` lower PPL error than Uniform `INT4` (`PPL = 382.42`, `+309.24`)**, while **`Uniform INT8` (`50.0%`)** achieves near-exact **`PPL = 73.24` (`ΔPPL = +0.065`, `LogitCos = 0.99823`, vs BF16 `73.18`)**.
+2. **Issue #13 Real-Transformer Self-Speculative Decoding on `Qwen2.5-0.5B-Instruct` ([`benchmarks/validate_issue13_selfspec_qwen.py`](../../benchmarks/validate_issue13_selfspec_qwen.py)):**
+   - All `168` attention/MLP linear projections packed with bit-exact `Mode 0x07/0x06` (`682.50 -> 494.64 MiB`, **`72.47%`**, `memcmp == 0`), matching PyTorch BF16 greedy outputs **`24/24` tokens** (`3.07` vs `2.61 tok/s` QA).
+   - **0-byte Prompt-Lookup Self-Speculative (`gamma=4`) + Batched `Mode 0x07` verify:** **`95.0%` accept**, **`4.80 tok/verify`**, **`24/24` exact parity**, **`4.82 tok/s`** (**`1.57×` vs `Mode 0x07` C AR, `1.85×` vs PyTorch BF16 AR**).
+   - **Honest Negative Control (`16/24` zero-shot Layer-Skip + `LoopKV v2`):** on a non-LayerDrop model, skipping middle blocks drops acceptance to **`11.9%`** (`1.50 tok/verify`, `1.47 tok/s = 0.34×`) while remaining **`24/24` bit-exact**.
+3. **PyPI `xenocodec 0.9.0` Wheel & Source Distribution (`python3 -m build --no-isolation`):**
+   - Built `xenocodec-0.9.0-cp312-cp312-linux_x86_64.whl` (`154K`, bundling `libxeno_spear_v3.so`, `libxeno_exact.so`, `libxeno_xpv4_codex.so`) + `sdist` (`144K`); verified isolated install with `XENO_NO_JIT_BUILD=1`, `pack_bf16_storage` `memcmp == 0`, `XenoV3Linear.verify_bit_exact()`, `xeno` CLI, and **`9/9` CTest (`2.50 s`)** compiled cleanly from the extracted `sdist`.
+

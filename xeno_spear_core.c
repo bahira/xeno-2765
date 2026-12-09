@@ -726,7 +726,12 @@ XENO_API void xeno_linear_fwd(
     const __m512 z = _mm512_setzero_ps();
     ptrdiff_t idx;
 
-    if (cols > rows) {
+    /* A/B test hook: XENO_FWD_ORDER=r0|c0 (defaut: auto) */
+    const char *xof = getenv("XENO_FWD_ORDER");
+    int xeno_c0 = 0; /* r0 optimal fwd/fwd2 — A/B mesure */
+    if (xof && xof[0] == 'r') xeno_c0 = 0;
+    else if (xof && xof[0] == 'c') xeno_c0 = 1;
+    if (xeno_c0) {
         /* ---- C0-outer (matrice large) : bandes x/acc compactes, decode
          *        16 lignes une fois par (tranche, range) avec skip, acc partiel
          *        par thread [batch][rows], reduction finale vers y ---- */
@@ -1053,7 +1058,12 @@ XENO_API void xeno_linear_fwd2(
     size_t batch, size_t rows, size_t cols,
     const float *w_decA, const float *w_decB
 ) {
-    if (cols > rows) {
+    /* A/B test hook: XENO_FWD_ORDER=r0|c0 (defaut: auto) */
+    const char *xof = getenv("XENO_FWD_ORDER");
+    int xeno_c0 = 0; /* r0 optimal fwd/fwd2 — A/B mesure */
+    if (xof && xof[0] == 'r') xeno_c0 = 0;
+    else if (xof && xof[0] == 'c') xeno_c0 = 1;
+    if (xeno_c0) {
         /* pas de variante large : fallback = deux passes simples */
         xeno_linear_fwd(wA, offA, x, yA, batch, rows, cols, w_decA);
         xeno_linear_fwd(wB, offB, x, yB, batch, rows, cols, w_decB);
@@ -1286,7 +1296,12 @@ XENO_API void xeno_linear_bwd_dx(
             for (size_t qi = 0; qi < rows16; qi++) xeno_rc_reset(&rc[qi], NULL);
         }
 
-        if (cols > rows) {
+        /* A/B test hook: XENO_BWD_ORDER=r0|c0 force l'ordonnancement (defaut: auto) */
+        const char *xob = getenv("XENO_BWD_ORDER");
+        int xeno_c0 = (cols > rows);
+        if (xob && xob[0] == 'r') xeno_c0 = 0;
+        else if (xob && xob[0] == 'c') xeno_c0 = 1;
+        if (xeno_c0) {
         /* C0-outer : par tranche (32 colonnes), on balaye tous les ranges de 16 rangées */
         #pragma omp for schedule(static)
         for (ptrdiff_t c0p = 0; c0p < (ptrdiff_t)(nblocks * BLK_SIZE); c0p += 32) {

@@ -5,6 +5,10 @@ figure is external, it is labelled as such and never mixed with a local measurem
 
 | Doc | Contents |
 |---|---|
+| [research/PAPERS_MATH_JEWELS_AUDIT.md](research/PAPERS_MATH_JEWELS_AUDIT.md) | Exhaustive audit of all XENO-2765 papers & `monographie.html` (10 mathematical jewels, empirical truth table, debunked traps, and `v0.9` integration blueprint) |
+| [research/FRONTIER_ARCHITECTURES_2026.md](research/FRONTIER_ARCHITECTURES_2026.md) | Frontier 2026 architecture analysis (NF12 Mode `0x06`, DeepSeek mHC Sinkhorn, LoopKV/LoopMax, real `Qwen2.5-0.5B` benchmarks) |
+| [XENO_PAPERS_GAP_ANALYSIS.md](XENO_PAPERS_GAP_ANALYSIS.md) | Papers vs implementation gap analysis (`Codex v2/v3` + T4 rerun) |
+| [XENO_CERTIFIED.md](XENO_CERTIFIED.md) | Certified BF16 mantissa-plane decoding, envelope sampling audit on Qwen2.5, and libm-free unitary rational RoPE |
 | [XENO_WILD.md](XENO_WILD.md) | Rowhammer exponent bound, Squiggle, Swarm-Sync, Attention pruning and LUT-ALU (implemented); Unified-4K router and self-speculative (external) |
 | [XENO_SYSTEM.md](XENO_SYSTEM.md) | CLI SHA256 round-trips, trained draft acceptance, RoPE-KV + pruning at T=32768, the Windows lazy page store, and what is blocked |
 | [XENO_OS_llm_asm.md](XENO_OS_llm_asm.md) | the llm.asm loader integration math |

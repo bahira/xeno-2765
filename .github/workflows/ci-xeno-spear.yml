@@ -152,7 +152,7 @@ jobs:
               if name == "gauss":
                   w_bf16 = tensor.to(torch.bfloat16)
                   blob = pack_bf16_storage(w_bf16)
-                  rt = unpack_bf16_storage(blob)
+                  rt = unpack_bf16_storage(blob, w_bf16.shape)
                   assert torch.equal(rt.view(torch.uint16), w_bf16.view(torch.uint16)), "tANS-11 storage parity FAIL"
                   print(f"[PASS] tANS-11 storage: {100.0 * len(blob) / (w_bf16.numel() * 2):.2f}%")
               print(f"[PASS] {name}: {100.0 * cb / lin.raw_bf16_bytes:.2f}%")

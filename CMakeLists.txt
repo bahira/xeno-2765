@@ -67,10 +67,12 @@ add_custom_command(
 add_custom_target(spear_codegen ALL DEPENDS "${SPEAR_GEN_HEADER}")
 
 # =============================================================================
-# 2. Core Unified Shared Library: xeno_spear_v3 (v3 codec + v4/v5 promoted APIs)
+# 2. Core Unified Shared Library: xeno_spear_v3 (v3-v0.9 codec + frontier APIs)
 # =============================================================================
 add_library(xeno_spear_v3 SHARED
     core/bf16/xeno_bf16_v3.c
+    core/bf16/xeno_tans11_storage.c
+    core/bf16/xeno_loopkv_v2.c
 )
 add_dependencies(xeno_spear_v3 spear_codegen)
 target_include_directories(xeno_spear_v3 PUBLIC
@@ -83,6 +85,20 @@ if(XENO_HAS_OPENMP)
     target_link_libraries(xeno_spear_v3 PRIVATE OpenMP::OpenMP_C)
 endif()
 
+# =============================================================================
+# 2B. Wave 3A Verifiable Deterministic Numerics Library: xeno_exact
+# =============================================================================
+add_library(xeno_exact SHARED
+    core/exact/xeno_exact.c
+)
+target_include_directories(xeno_exact PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/exact"
+)
+target_link_libraries(xeno_exact PRIVATE xeno_compile_opts)
+if(XENO_HAS_OPENMP)
+    target_link_libraries(xeno_exact PRIVATE OpenMP::OpenMP_C)
+endif()
+
 set(XENO_PY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/bindings/python/xenocodec")
 add_custom_command(TARGET xeno_spear_v3 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${XENO_PY_DIR}"
@@ -91,13 +107,13 @@ add_custom_command(TARGET xeno_spear_v3 POST_BUILD
             "${XENO_PY_DIR}/$<TARGET_FILE_NAME:xeno_spear_v3>"
 )
 
-install(TARGETS xeno_spear_v3
+install(TARGETS xeno_spear_v3 xeno_exact
     LIBRARY DESTINATION xenocodec
     RUNTIME DESTINATION xenocodec
 )
 
 # =============================================================================
-# 3. CTest Parity, Container, Fuzzing, ISA Dispatch & MCP Bridge Suites
+# 3. CTest Parity, Container, Fuzzing, ISA Dispatch, v0.9 Jewels & Exact Suites
 # =============================================================================
 include(CTest)
 
@@ -126,6 +142,18 @@ add_executable(test_v4_frontier_api
 )
 target_link_libraries(test_v4_frontier_api PRIVATE xeno_spear_v3 xeno_compile_opts)
 add_test(NAME v4_frontier_api_tests COMMAND test_v4_frontier_api)
+
+add_executable(test_v9_jewels
+    tests/test_v9_jewels.c
+)
+target_link_libraries(test_v9_jewels PRIVATE xeno_spear_v3 xeno_compile_opts)
+add_test(NAME v9_math_jewels_wave1_wave2 COMMAND test_v9_jewels)
+
+add_executable(test_xeno_exact
+    tests/test_xeno_exact.c
+)
+target_link_libraries(test_xeno_exact PRIVATE xeno_exact xeno_compile_opts)
+add_test(NAME v9_xeno_exact_wave3 COMMAND test_xeno_exact)
 
 add_test(
     NAME v6_mcp_xenocc_bridge

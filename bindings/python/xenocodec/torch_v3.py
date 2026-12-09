@@ -31,8 +31,16 @@ def load_xeno_v3_lib() -> ctypes.CDLL:
     src = next((p for p in src_candidates if p.exists()), None)
 
     no_jit = os.environ.get("XENO_NO_JIT_BUILD", "0") == "1"
+    extra_srcs = []
+    if src is not None:
+        for name in ("xeno_tans11_storage.c", "xeno_loopkv_v2.c"):
+            cand = src.parent / name
+            if cand.exists():
+                extra_srcs.append(cand)
+    all_srcs = ([src] + extra_srcs) if src is not None else []
+    newest_mtime = max((p.stat().st_mtime for p in all_srcs), default=0.0)
     need_build = (not lib_path.exists()) or (
-        not no_jit and src is not None and src.stat().st_mtime > lib_path.stat().st_mtime
+        not no_jit and bool(all_srcs) and newest_mtime > lib_path.stat().st_mtime
     )
     if need_build:
         if no_jit or src is None:
@@ -42,7 +50,7 @@ def load_xeno_v3_lib() -> ctypes.CDLL:
         cmd = ["gcc", "-O3", "-mavx2", "-mfma", "-fopenmp", "-shared", "-std=c99", "-Wall", "-Wextra"]
         if not is_win:
             cmd.append("-fPIC")
-        cmd += ["-I", str(src.parent), str(src), "-lm", "-o", str(lib_path)]
+        cmd += ["-I", str(src.parent)] + [str(p) for p in all_srcs] + ["-lm", "-o", str(lib_path)]
         subprocess.run(cmd, check=True)
 
     lib = ctypes.CDLL(str(lib_path))
@@ -52,6 +60,8 @@ def load_xeno_v3_lib() -> ctypes.CDLL:
     lib.xeno_v3_pack_bf16.restype = sz
     lib.xeno_v3_unpack_bf16.argtypes = [vp, vp, sz, sz, vp]
     lib.xeno_v3_unpack_bf16.restype = None
+    lib.xeno_v3_unpack_bf16_nt.argtypes = [vp, vp, sz, sz, vp]
+    lib.xeno_v3_unpack_bf16_nt.restype = None
     lib.xeno_v3_linear_fwd.argtypes = [vp, vp, vp, vp, sz, sz, sz]
     lib.xeno_v3_linear_fwd.restype = None
     lib.xeno_v3_linear_bwd_dx.argtypes = [vp, vp, vp, vp, sz, sz, sz, ci]
@@ -82,6 +92,16 @@ def load_xeno_v3_lib() -> ctypes.CDLL:
     lib.xeno_v3_pack_xor_delta_bf16.restype = sz
     lib.xeno_v3_unpack_xor_delta_bf16.argtypes = [vp, vp, vp, sz, sz, vp]
     lib.xeno_v3_unpack_xor_delta_bf16.restype = None
+    lib.xeno_v3_storage_bound.argtypes = [sz]
+    lib.xeno_v3_storage_bound.restype = sz
+    lib.xeno_v3_pack_bf16_storage.argtypes = [vp, sz, vp, sz]
+    lib.xeno_v3_pack_bf16_storage.restype = sz
+    lib.xeno_v3_unpack_bf16_storage.argtypes = [vp, sz, vp, sz]
+    lib.xeno_v3_unpack_bf16_storage.restype = ci
+    lib.spear_exp_pareto_fast_f32.argtypes = [vp, vp, sz]
+    lib.spear_exp_pareto_fast_f32.restype = None
+    lib.spear_exp_pareto_prec_f32.argtypes = [vp, vp, sz]
+    lib.spear_exp_pareto_prec_f32.restype = None
 
     _LIB_V3 = lib
     return lib
@@ -266,4 +286,50 @@ def spear_mhc_sinkhorn(h: torch.Tensor, iters: int = 20) -> torch.Tensor:
     out_3d = torch.empty_like(h_3d)
     lib.spear_mhc_sinkhorn_4x4_avx2(h_3d.data_ptr(), out_3d.data_ptr(), h_3d.shape[0], int(iters))
     return out_3d.view(orig_shape)
+
+
+def pack_bf16_storage(tensor: torch.Tensor) -> bytes:
+    """Pack a bfloat16 tensor into bit-exact XNS1 zero-aware tANS-11 storage (~66.3%)."""
+    lib = load_xeno_v3_lib()
+    t = tensor.detach().to(torch.bfloat16).contiguous().view(-1)
+    n = int(t.numel())
+    cap = int(lib.xeno_v3_storage_bound(n))
+    buf = torch.empty(cap, dtype=torch.uint8)
+    clen = int(lib.xeno_v3_pack_bf16_storage(t.data_ptr(), n, buf.data_ptr(), cap))
+    if clen == 0:
+        raise RuntimeError("xeno_v3_pack_bf16_storage failed")
+    return bytes(buf[:clen].tolist())
+
+
+def unpack_bf16_storage(data: bytes, shape: Tuple[int, ...]) -> torch.Tensor:
+    """Unpack an XNS1 zero-aware tANS-11 storage payload with CRC32 verification."""
+    lib = load_xeno_v3_lib()
+    n = 1
+    for d in shape:
+        n *= int(d)
+    src = torch.frombuffer(bytearray(data), dtype=torch.uint8)
+    out = torch.empty(n, dtype=torch.bfloat16)
+    rc = int(lib.xeno_v3_unpack_bf16_storage(src.data_ptr(), len(data), out.data_ptr(), n))
+    if rc != 0:
+        raise ValueError(f"xeno_v3_unpack_bf16_storage failed with error code {rc}")
+    return out.view(*shape)
+
+
+def spear_exp_pareto_fast(x: torch.Tensor) -> torch.Tensor:
+    """Asymmetric-Pareto upper envelope exp(x) >= e^x on [-28, 0] (6 ALU, OOD-safe)."""
+    lib = load_xeno_v3_lib()
+    xf = x.detach().to(torch.float32).contiguous()
+    yf = torch.empty_like(xf)
+    lib.spear_exp_pareto_fast_f32(xf.data_ptr(), yf.data_ptr(), xf.numel())
+    return yf
+
+
+def spear_exp_pareto_prec(x: torch.Tensor) -> torch.Tensor:
+    """Rational Pareto exp(x) = (1 + t + t^2/2 + t^3/6)^(-8) (9 ALU, monotone -> 0)."""
+    lib = load_xeno_v3_lib()
+    xf = x.detach().to(torch.float32).contiguous()
+    yf = torch.empty_like(xf)
+    lib.spear_exp_pareto_prec_f32(xf.data_ptr(), yf.data_ptr(), xf.numel())
+    return yf
+
 

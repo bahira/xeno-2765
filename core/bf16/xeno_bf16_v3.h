@@ -32,6 +32,11 @@ XENO_V3_EXPORT void xeno_v3_unpack_bf16(
     size_t rows, size_t cols, uint16_t *out
 );
 
+XENO_V3_EXPORT void xeno_v3_unpack_bf16_nt(
+    const uint8_t *src, const size_t *row_offsets,
+    size_t rows, size_t cols, uint16_t *out
+);
+
 /* =========================================================================
  * 2. L1-Tiled 6x16 Compressed BF16 GEMM (Forward + Backward)
  * ========================================================================= */
@@ -110,6 +115,9 @@ XENO_V3_EXPORT void xeno_bf16_gemv_scalar(
 XENO_V3_EXPORT void xeno_bf16_gemv_avx2(
     const uint16_t *w, const float *x, float *y, size_t rows, size_t cols
 );
+XENO_V3_EXPORT void xeno_bf16_gemv_avx512(
+    const uint16_t *w, const float *x, float *y, size_t rows, size_t cols
+);
 XENO_V3_EXPORT void xeno_bf16_gemv_dispatch(
     const uint16_t *w, const float *x, float *y, size_t rows, size_t cols
 );
@@ -140,6 +148,71 @@ XENO_V3_EXPORT void xeno_v3_unpack_xor_delta_bf16(
     const uint8_t *src, const size_t *row_offsets,
     const uint16_t *prev, size_t rows, size_t cols,
     uint16_t *curr_out
+);
+
+/* =========================================================================
+ * 7. v0.9 Mathematical Jewels: Storage tANS-11, Pareto exp & LoopKV v2
+ * ========================================================================= */
+
+/* Wave 2A: Zero-Aware 11-Bit Zero-Gap 5-Lane GPR tANS BF16 Storage Tier (~66.3%) */
+XENO_V3_EXPORT size_t xeno_v3_storage_bound(size_t n_elems);
+
+XENO_V3_EXPORT size_t xeno_v3_pack_bf16_storage(
+    const uint16_t *w, size_t n_elems, uint8_t *dst, size_t dst_cap
+);
+
+XENO_V3_EXPORT int xeno_v3_unpack_bf16_storage(
+    const uint8_t *src, size_t src_len, uint16_t *out, size_t n_elems
+);
+
+/* Wave 2B: Dual-Slot Asymmetric-Pareto exp(x) & Cumulant-2 Partition (Joyau IV) */
+XENO_V3_EXPORT void spear_exp_pareto_fast_f32(const float *x, float *y, size_t n);
+XENO_V3_EXPORT void spear_exp_pareto_prec_f32(const float *x, float *y, size_t n);
+
+XENO_V3_EXPORT void xeno_cumulant2_page_bounds(
+    double mean_s, double var_s, double ub_s, size_t page_size,
+    double *lb_z, double *ub_z, double *cum2_z
+);
+
+/* Wave 2C: LoopKV v2 (SPEAR 4.5S+A+R Eviction + Isometric L2 1-Spike Peel + N_eff/C_V) */
+typedef struct {
+    float  centroid_norm2;
+    float  r_full;
+    float  r_peeled;
+    size_t spike_local_idx;
+    size_t count;
+} xeno_kv_page_meta_t;
+
+typedef struct {
+    double ln_z;
+    double entropy_s;
+    double n_eff;
+    double c_v;
+    double d_int;
+    int    is_flat_attention;
+} xeno_thermo_audit_t;
+
+XENO_V3_EXPORT void xeno_loopkv_evict_scores_f32(
+    const float *attn_sum, const float *attn_recent,
+    size_t seq_len, size_t sink_tokens, size_t recent_window,
+    float *scores_out
+);
+
+XENO_V3_EXPORT size_t xeno_loopkv_select_topk(
+    const float *scores, size_t seq_len, size_t k, size_t *out_indices
+);
+
+XENO_V3_EXPORT void xeno_loopkv_build_l2_pages(
+    const float *keys, size_t n_keys, size_t dim, size_t page_size,
+    float *centroids_out, xeno_kv_page_meta_t *meta_out
+);
+
+XENO_V3_EXPORT size_t xeno_loopkv_prune_l2_pages(
+    const float *query, const float *keys,
+    size_t n_keys, size_t dim, size_t page_size,
+    const float *centroids, const xeno_kv_page_meta_t *meta,
+    float sigma, float delta_cut,
+    size_t *selected_pages, xeno_thermo_audit_t *thermo_out
 );
 
 #ifdef __cplusplus

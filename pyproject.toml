@@ -4,13 +4,13 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "xenocodec"
-version = "0.7.0"
-description = "XENO-BF16 v4 (Mode 0x06 NF12-AVX2) bit-exact lossless neural codec + SuperSpear zero-libm AVX2 kernels (mHC Sinkhorn, RMSNorm, Softmax)"
+version = "0.9.0"
+description = "XENO-BF16 v0.9 (Top7-3Bit Mode 0x07 + NF12 Mode 0x06 + Zero-Aware tANS-11 66.3% storage + fused GEMV + SuperSpear AVX2/AVX-512 + LoopKV v2 + XENO-Exact)"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Romain Abdel-Aal" }]
-keywords = ["lossless", "compression", "bf16", "avx2", "simd", "pytorch", "llm", "deepseek-mhc", "looplm"]
+keywords = ["lossless", "compression", "bf16", "avx2", "avx512", "simd", "pytorch", "llm", "deepseek-mhc", "looplm"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -44,6 +44,7 @@ sdist.include = [
     "README.md",
     "pyproject.toml",
     "core/bf16/*",
+    "core/exact/*",
     "xenocc/codegen/*",
     "xenocc/ledger/*",
     "xenocc/include/*",
@@ -51,6 +52,8 @@ sdist.include = [
     "tests/test_xeno_mmap_fuzz.c",
     "tests/test_isa_dispatch.c",
     "tests/test_v4_frontier_api.c",
+    "tests/test_v9_jewels.c",
+    "tests/test_xeno_exact.c",
     "bindings/python/xenocodec/*.py",
 ]
 sdist.exclude = ["*"]

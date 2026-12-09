@@ -195,3 +195,33 @@ Cette liste est notre **bouclier anti-régression** : chaque technique ci-dessou
 | **Vague 1 — Vitesse & Ratio `core/bf16/` + `llama.cpp`** | 1. Fused in-register `decode→FMA` dans `xeno_v3_linear_fwd_rows(batch==1)` avec fast-path `n_esc==0`<br>2. Bypass RFO `_mm256_stream_si256` (`vmovntdq`) dans `xeno_v3_unpack_bf16` hors-L3<br>3. Ajout Mode **`0x07` (`Top7-3Bit` 4-op AVX2)** dans `plan_block_v3` / décodeurs<br>4. Unification du chemin AVX-512 de `xeno_spear_core.c` derrière `#ifdef __AVX512F__` | • `llama.cpp` `tg128` : **`0.41× → ~0.65–0.85×`** (2T) / **`>1.05×`** (8T+)<br>• Unpack hors-L3 : **`+50–60%`** (`5.8 → ~9 GB/s` 2T)<br>• Ratio RAM lossless : **`75.75% → ~72.0–72.8%`** (`memcmp==0`) | Faible (100% couvert par CTest + `XENO_GGML_VERIFY=1`) |
 | **Vague 2 — Palier Stockage `66.3%` & `XENO-LoopKV v2`** | 1. Ajouter `xeno_v3_pack/unpack_tans11_bf16` (**zero-aware 5-lane GPR**) dans `core/bf16/` + CLI `xenocodec`<br>2. Intégrer **Dual-Slot Pareto `exp(x)`** (`Joyau IV`) dans `spear_softmax` / `mhc_sinkhorn`<br>3. Ajouter dans `XENO-LoopKV` : score d'éviction **`4.5S+A+R`**, pruning **`UB_ball,L2 + 1-Spike Peel`**, et garde-fou **`N_eff / C_V`** | • Stockage `.xeno`/HF unifié : **`75.6% → 66.3%`** (`−90 MiB` sur 0.5B, `−7 GiB` sur 35B)<br>• Softmax/Sinkhorn sans `libm` ni OOD blow-up<br>• Éviction KV `+1.7–2.8 pts` vs H2O + pruning sûr | Faible à moyen |
 | **Vague 3 — `libxeno_exact` & Extraction CUDA** | 1. Promouvoir `libxeno_bucket` + **Welford-Bucket (`Joyau VII`)** + **Freivalds $\mathbb{F}_{2^{61}-1}$ (`Joyau IX`)** + **INT8 `__dp4a`/VNNI exact split** en module `core/exact/`<br>2. Extraire les noyaux CUDA `Top7-3Bit` v2.1 (`lut64`) et `__dp4a` du notebook Colab vers `core/cuda/` + ouvrir l'enquête sur la régression eager `27.44 → 17.9 t/s` | • Inférence `1T == 8T == GPU` bit-identique & vérifiable ($\varepsilon = 0$, $P_{\text{miss}} \le 2^{-61}$)<br>• Noyaux GPU `320+ GB/s` enfin auditables en source C++/CUDA | Moyen (nécessite GPU T4/Ada pour CI CUDA) |
+
+---
+
+## 8. Bilan d'Implémentation `v0.9` (Vagues 1, 2 & 3 — Vérifié Empiriquement)
+
+Toutes les trois vagues ont été implémentées, compilées sans avertissement sous **GCC 13.3 `-Werror`** et **Clang 18.1 `-Werror`** (**19/19 CTest PASS**), et validées bit-exact (`memcmp == 0`) sur les **290 tenseurs BF16 réels de `Qwen/Qwen2.5-0.5B` (`494,032,768` paramètres, `942.29 MiB`)**.
+
+### Résultats mesurés sur `Qwen/Qwen2.5-0.5B` réel (VM Xeon AVX2 2T)
+
+| Palier (`v0.9`, 290/290 tenseurs BF16) | Taille stockée | Ratio (`memcmp == 0`) | Économie vs `942.29 MiB` | Débit Unpack |
+|---|---:|---:|---:|---:|
+| `v0.7` (Mode `0x06` row-aligned) | `738.30 MiB` | `78.35%` | `204.00 MiB` | `5.77 GB/s` (2T) |
+| `v0.8` (Mode `0x06` + `SubBlk64`) | `713.66 MiB` | `75.75%` | `228.63 MiB` | `5.77 GB/s` (2T) |
+| **`v0.9` Compute/RAM (`Mode 0x07` Top7-3Bit + `0x06` + `SubBlk64`)** | **`683.57 MiB`** | **`72.54%`** (`down_proj` `71.91%`, `layernorm` `67.40%`) | **`258.73 MiB`** | **`5.29 GB/s`** (`186.8 ms` complet, `embed_tokens` `6.13 GB/s`) |
+| **`v0.9` Storage/Archive (Zero-Aware tANS-11 5-Lane GPR + CRC32)** | **`625.65 MiB`** | **`66.40%`** (à `0.85 pt` de Shannon `65.55%`) | **`316.64 MiB`** | `67.2 MB/s` (1T pure GPR, 0 FPU/SIMD, `290/290` CRC32 OK) |
+
+### Composants livrés & vérifiés
+- **Vague 1 ([`core/bf16/xeno_bf16_v3.c`](../../core/bf16/xeno_bf16_v3.c)) :**
+  - Mode `0x07` (`Top7-3Bit` 4-op AVX2, `362 + n_esc B/blk`) + boucles déroulées sans stall store-to-load (`bench_frontier_2026` : LLM Outliers `72.08% @ 5.59 GB/s` bat NF12 `75.60% @ 4.97 GB/s` en taille ET en vitesse ; SSA Top-4% **`7.54×`** vs dense à `71.90%`, battant NF12 `7.03×` à `75.12%`).
+  - `dot_row_v3_fused_f32` (decode→FMA en registres sans tampon `w_buf`, masquage escape `_mm_andnot_si128` sans stall : `4864×896` Qwen FFN `1.739 ms/call`, `5.01 GB/s` eff., `max_err = 6.56e-7`), câblé automatiquement dans `xeno_v3_linear_fwd` et `xeno_v3_linear_fwd_rows` (`llama.cpp`).
+  - Bypass RFO `_mm256_stream_si256` (`vmovntdq`) auto-engagé au-delà de `4 MiB` alignés + API explicite `xeno_v3_unpack_bf16_nt`.
+  - Noyaux AVX-512 multi-versionnés (`__attribute__((target("avx512f,avx512bw")))`) : `xeno_bf16_gemv_avx512` + `microkernel_6x16_f32_avx512` reliés à `xeno_detect_isa()`.
+- **Vague 2 ([`core/bf16/xeno_tans11_storage.c`](../../core/bf16/xeno_tans11_storage.c), [`core/bf16/xeno_loopkv_v2.c`](../../core/bf16/xeno_loopkv_v2.c), [`tests/test_v9_jewels.c`](../../tests/test_v9_jewels.c)) :**
+  - Palier stockage `XNS1` zero-aware tANS-11 5-lane GPR (`66.40%` sur Qwen2.5 réel, `290/290` `memcmp==0` + détection CRC32, garde `nb == 0` vérifiée sur Layernorm quasi-constants).
+  - Dual-Slot Pareto `exp(x)` (`0/10,001` violations sur `[-28, 0]`, `prec_err = 2.63e-4`, OOD-safe à `-1e9`) + `xeno_cumulant2_page_bounds` (`43.4×` plus serré que Jensen).
+  - `XENO-LoopKV v2` : éviction causale SPEAR `4.5S+A+R`, index temporel isométrique $L_2$ avec `1-Spike Peel` (`10.36×` de réduction de rayon sur pages avec outlier, `1/64` page ouverte), et audit thermodynamique 1-passe (`N_eff` sharp=`13.7` vs flat=`1023.7`).
+- **Vague 3 ([`core/exact/xeno_exact.{h,c}`](../../core/exact/xeno_exact.h), [`tests/test_xeno_exact.c`](../../tests/test_xeno_exact.c), [`core/cuda/`](../../core/cuda/README.md)) :**
+  - Bibliothèque `libxeno_exact` : Kulisch 512-bucket (`err = 0.0` sur `[+1e18, π, -1e18]`), Welford-Bucket (`err = 0.0` vs `-9.81e8` FP32 naïf), GEMV BF16 associatif `1T == 4T` (`err = 0.0`), identité exacte 9-bit $\to$ INT8 `m = 2q + r` (`0` diff), et Freivalds Universel $\mathbb{F}_{2^{61}-1}$ (`100/100` cheats attrapés sur Matvec, Conv1D Horner et Dist2 $D_{ij}$, $\varepsilon = 0$).
+  - Extraction complète des 5 sources CUDA autonomes du notebook T4 dans [`core/cuda/`](../../core/cuda/README.md) (`xeno_top7_3bit_v2.cu`, `xeno_dp4a_exact.cu`, `xeno_qwen_top15.cu`, `xeno_holder_kv.cu`, `xeno_wave3d.cu` + `Makefile`).
+

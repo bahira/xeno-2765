@@ -15,6 +15,10 @@ import os
 import sys
 import tempfile
 import time
+
+import pytest  # noqa: E402
+pytest.importorskip("numpy")
+pytest.importorskip("torch")
 import numpy as np
 
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

@@ -33,9 +33,20 @@ What it is, honestly:
   for the search pass. The GEMV-on-compressed path is not wired here yet.
 
 The package loads a prebuilt `xeno_core.dll` shipped inside `xeno_py/` on
-Windows. On Linux it compiles the bundled header-only `xeno_cross.h` with gcc on
-first import (AVX2 + OpenMP required), caching the `.so` next to the package or
-in the system temp dir. In the repo it also falls back to `core/`.
+Windows. On Linux/macOS the wheel **ships `libxeno_core.so`, built at wheel-build
+time** from the bundled header-only `xeno_cross.h` (see `xeno_py/setup.py`), so an
+installed wheel needs no compiler and no PyTorch. If the library is missing, the
+import falls back to compiling the header with gcc on first use (AVX2 + OpenMP
+required), caching the `.so` next to the package or in the system temp dir; in the
+repo it also falls back to `core/`.
+
+PyTorch is optional: `pip install xenocodec` gives the codec, `VectorDB` and the
+xpv4 index; `XenoInfLinear` / `replace_linear_with_xeno` need
+`pip install xenocodec[torch]` and raise an explicit `ImportError` otherwise
+(previously `import xeno_py` itself failed without torch).
+
+Tests: `python -m pytest tests/ xeno_py/tests -q` (28 tests; the repo-level
+`conftest.py` puts `xeno_py/` on `sys.path` so both suites run in one session).
 
 Install from the repo: `pip install ./xeno_py` (needs numpy for the tensor API).
 

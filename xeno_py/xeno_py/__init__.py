@@ -5,7 +5,23 @@ from .tensors import save, load
 from .vectordb import VectorDB
 from .xpv4 import XPv4Index
 from . import native
-from .xeno_inf import XenoInfLinear, replace_linear_with_xeno, load_spear_lib
+# xeno_inf est le pont PyTorch (couche lineaire compressee) : il ne doit PAS
+# conditionner l'import du codec lui-meme, sinon `pip install xenocodec` sans
+# torch de ~2 Go casse `import xeno_py`. On garde des noms utilisables qui
+# levent une erreur explicite au lieu d'un ImportError a la collecte.
+try:  # pragma: no cover - depend de l'environnement
+    from .xeno_inf import XenoInfLinear, replace_linear_with_xeno, load_spear_lib
+except ImportError as _exc:  # torch (ou libxeno_spear_v3) absent
+    _TORCH_ERR = _exc
+
+    def _needs_torch(*_a, **_k):
+        raise ImportError(
+            "xeno_py est installe sans PyTorch : cette API (XenoInfLinear, "
+            "replace_linear_with_xeno, load_spear_lib) exige `pip install torch`. "
+            f"Cause d'origine : {_TORCH_ERR}"
+        )
+
+    XenoInfLinear = replace_linear_with_xeno = load_spear_lib = _needs_torch
 
 __all__ = [
     "compress_bf16",

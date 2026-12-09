@@ -28,6 +28,18 @@ Read honestly: the SPEAR path is verified bit-exact and converges identically, b
 faster here; on 2 cores the OpenMP dispatch and pack/unpack overhead dominate. The 4-thread
 GPU-class wins need more cores or a real accelerator.
 
+## Same bench on the LLM-generated API dataset (216 pairs, `caveman_synth_api.txt`)
+
+| Model | ms/step | tok/s | Loss 1 -> 12 |
+|---|---:|---:|---|
+| Baseline PyTorch | 6202.44 | **320.7** | 5.6655 -> 2.9883 |
+| XENO+SPEAR | 14453.98 | **138.4** | 5.6654 -> 2.9883 |
+
+- Ratio **0.43x**, same as the template corpus; loss gap 3.86e-05; FFN 78.71% bit-exact PASS.
+- Absolute tok/s are lower than the first run (837.9) because other jobs were running on the
+  machine at the same time; only the ratio is comparable across runs.
+
+
 ## Bug fixed on the way
 
 `xeno_spear_torch.load_xeno_spear_lib()` could not load the freshly built DLL:

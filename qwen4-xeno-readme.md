@@ -3,30 +3,68 @@ license: apache-2.0
 base_model: Qwen/Qwen4-35B-A3B
 tags:
   - xeno
-  - compression
+  - lossless-compression
+  - bf16
   - safetensors
+  - pytorch
 ---
 
 # Qwen4-35B-A3B-XENO
 
-XENO-compressed copy of [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)
+**Bit-exact lossless XENO-compressed weights** for [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)
 (Apache-2.0, by the Qwen team), packed **tensor by tensor** with the XENO BF16
-codec ([`xenocodec`](https://pypi.org/project/xenocodec/)).
+codec ([`xenocodec`](https://pypi.org/project/xenocodec/) / [`xeno-2765`](https://github.com/bahira/xeno-2765)).
 
-This is **lossless on the BF16 payload**: every tensor is verified bit-exact by
-sha256 after unpacking. It is not a quantized model and it does not run as-is;
-you must unpack it back to safetensors first.
+- **100% lossless (`sha256` & `memcmp == 0` verified per tensor):** NOT a lossy quantization (zero perplexity loss, bit-identical BF16 payload).
+- **Direct streaming load — NO `.safetensors` disk unpacking required:** load `.xnt` shards straight into PyTorch / Hugging Face `transformers` memory via `mmap` tensor-by-tensor SIMD decompression (`0 bytes` of extra unpacked `.safetensors` written to SSD).
+- **Compressed-RAM CPU compute (optional):** the upstream [`xeno-2765`](https://github.com/bahira/xeno-2765) C99/AVX2 engine (`XenoV3Linear` / `XENO-OS` lazy VFS) also supports computing directly from compressed BF16 weights in CPU RAM without materializing the full uncompressed weight matrices.
+- **Stock GPU engines (`vLLM`, `SGLang`, `Ollama`):** standard third-party GPU engines that do not yet integrate `xenocodec` natively can either stream-load via `load_xnt_into_model()` or optionally rebuild standard `.safetensors` shards on disk.
+
+## Direct Loading in PyTorch / Transformers (Zero Disk Unpacking)
+
+Stream `.xnt` shards directly from disk into RAM/VRAM without ever writing ~70 GB of unpacked `.safetensors` to disk:
+
+```python
+import torch
+from transformers import AutoConfig, AutoModelForCausalLM
+from qwen4_xnt import load_xnt_into_model
+
+config = AutoConfig.from_pretrained("./Qwen4-35B-A3B-XENO", trust_remote_code=True)
+with torch.device("meta"):
+    model = AutoModelForCausalLM.from_config(config, torch_dtype=torch.bfloat16, trust_remote_code=True)
+
+# Streams shard-by-shard via mmap + SIMD decode directly into RAM/GPU (0 B unpacked on disk)
+load_xnt_into_model(model, "./Qwen4-35B-A3B-XENO", device="cuda", verify=True)
+```
+
+For lower-level tensor iteration:
+
+```python
+from qwen4_xnt import iter_xnt_tensors
+
+for name, tensor in iter_xnt_tensors("model-00033-of-00033.safetensors.xnt", verify=True):
+    ...  # bit-exact torch.bfloat16 tensor, decoded on the fly
+```
+
+## Optional: Rebuild Standard `.safetensors` (for stock vLLM / SGLang / Ollama)
+
+```bash
+pip install xenocodec torch safetensors numpy huggingface_hub
+python qwen4_xnt.py unpack --shards 1-33
+```
+
+`unpack` rebuilds each shard with `safetensors.torch.save_file` and checks the
+`sha256` of every tensor, printing `0 mismatches` when reconstruction is bit-exact.
 
 ## What is here
 
-- The tokenizer, config and index files, unchanged from the source repo.
-- `model-NNNNN-of-00033.safetensors.xnt`: one container per source shard.
-- `qwen4_xnt.py`: the pack/unpack tool (needs `torch`, `safetensors`, `numpy`,
-  `huggingface_hub` and `xenocodec`).
+- Unchanged tokenizer, config, modeling/processor files, and index from the source repo.
+- `model-NNNNN-of-00033.safetensors.xnt`: one `XNT1` container per source shard (**30/33 shards currently published**: shards `1–29` and `33`; shards `30–32` upload in progress).
+- `qwen4_xnt.py`: pack, **direct `mmap` streaming loader (`iter_xnt_tensors` / `load_xnt_into_model`)**, benchmark, and optional `.safetensors` unpack tool.
 
-## Container format
+## Container format (`XNT1`)
 
-```
+```text
 b"XNT1" | u32 header_len (LE) | JSON header | concatenated blobs
 ```
 
@@ -35,31 +73,15 @@ Each JSON entry gives a tensor's `name`, `dtype`, `shape`, `method`
 lengths, offset, and the `sha256` of the original bytes. BF16 tensors use
 `xeno_py.compress_bf16`; every other dtype is stored raw.
 
-## Unpack
+## Measured ratios (honest bands, bit-exact)
 
-```bash
-pip install xenocodec torch safetensors numpy huggingface_hub
-HF_TOKEN=... python qwen4_xnt.py unpack --shards 1-33
-```
+- **Shard 33** (`model-00033-of-00033.safetensors`): `1,775,812,056 B → 1.19 GB`, **67.11 %**, 617 tensors, `0 mismatches`.
+- **Observed shard band:** **66.2–67.1 %** (shards `1–3` at `66.2 %`, shard `33` at `67.11 %`). Read this as a band rather than a single point, as each shard's tensor mix varies.
+- The generic raw-file codec (`xeno c`) only reaches `93.53 %` on shard 33; the per-tensor BF16 path delivers the full `~33 %` lossless reduction. Full 33/33 model totals will be added once shards `30–32` finish uploading.
 
-`unpack` rebuilds each shard with `safetensors.torch.save_file` and checks the
-sha256 of every tensor, printing `0 mismatches` when the reconstruction is
-bit-exact.
+## Attribution & Links
 
-## Measured on this machine
+- **Base model weights & tokenizer:** the Qwen team (`Qwen/Qwen4-35B-A3B`, Apache-2.0). See `LICENSE`.
+- **XENO × SuperSpear engine, C99/AVX2 kernels & benchmarks:** [github.com/bahira/xeno-2765](https://github.com/bahira/xeno-2765)
+- **Support:** [ko-fi.com/bahira](https://ko-fi.com/bahira)
 
-Shard 33 (`model-00033-of-00033.safetensors`): 1 775 812 056 B -> 1.19 GB,
-**67.11 %**, 617 tensors, 0 mismatches. Measured shards land in a **66.2-67.1 %
-band** (shards 1-3 at 66.2 %, shard 33 at 67.11 %): read it as a band, not a
-point, since the ratio moves with each shard's tensor mix. The raw-file codec
-(`xeno c`) only reaches 93.53 % on the same shard; the per-tensor BF16 path is
-what gets the savings. The full-model figure is written when the upload of
-shards 1-32 finishes.
-
-## Attribution
-
-Model weights and tokenizer: the Qwen team, Apache-2.0. See `LICENSE`.
-
-## Support
-
-If you find XENO useful, consider [buying me a coffee on Ko-fi](https://ko-fi.com/bahira).

@@ -1,4 +1,4 @@
-"""Pack Qwen4 safetensors shards tensor by tensor with the XENO BF16 codec.
+"""Pack, stream-load, or unpack Qwen4 safetensors shards tensor by tensor with XENO BF16.
 
 BF16 tensors go through xeno_py.compress_bf16 (lossless on the BF16 payload);
 every other dtype is stored raw. Each shard becomes one .xnt container:
@@ -6,34 +6,42 @@ every other dtype is stored raw. Each shard becomes one .xnt container:
     b"XNT1" | u32 header_len (LE) | JSON header | concatenated blobs
 
 The JSON header lists, per tensor: name, dtype, shape, method, n, lengths,
-offset and the sha256 of the original bytes, so unpack verifies every tensor.
+offset and the sha256 of the original bytes, so both streaming load and unpack
+can verify every tensor bit-for-bit.
 
-Usage:
+Direct PyTorch / Transformers loading (ZERO .safetensors disk unpacking):
+  from qwen4_xnt import load_xnt_into_model
+  load_xnt_into_model(model, shard_dir="./qwen4-xeno", device="cuda")
+
+CLI Usage:
   python qwen4_xnt.py pack   --shards 33
-  python qwen4_xnt.py unpack --shards 33            # rebuild + verify hashes
+  python qwen4_xnt.py unpack --shards 33            # optional safetensors rebuild
   python qwen4_xnt.py pack   --shards 33 --publish  # pack then upload
 
 HF_TOKEN must be set for --publish. Source repo: Qwen/Qwen4-35B-A3B (Apache-2.0).
 """
 import argparse
+import ctypes
 import hashlib
 import json
+import mmap
 import os
 import struct
 import sys
 from pathlib import Path
+from typing import Dict, Iterable, Iterator, Tuple, Union
 
-import numpy as np
 import torch
-from safetensors import safe_open
-from safetensors.torch import save_file
-
-import xeno_py.xeno_py as xp
 
 SRC_REPO = "Qwen/Qwen4-35B-A3B"
 TOTAL_SHARDS = 33
 WORK = Path(__file__).resolve().parent / "qwen4-work"
 MAGIC = b"XNT1"
+
+
+def _xp():
+    import xeno_py.xeno_py as xp
+    return xp
 
 
 def shard_name(i: int) -> str:
@@ -44,7 +52,105 @@ def sha256(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
+def _tensor_bytes(t: torch.Tensor) -> bytes:
+    tc = t.detach().cpu().contiguous()
+    return ctypes.string_at(tc.data_ptr(), tc.numel() * tc.element_size())
+
+
+def iter_xnt_tensors(
+    path: Union[str, Path],
+    *,
+    device: str = "cpu",
+    verify: bool = False,
+) -> Iterator[Tuple[str, torch.Tensor]]:
+    """Stream tensors directly from a .xnt shard via mmap (zero disk unpacking).
+
+    Decompresses each BF16 tensor on the fly via XENO SIMD and yields
+    ``(name, tensor)`` straight into RAM or VRAM without writing unpacked
+    ``.safetensors`` files to disk.
+    """
+    with open(path, "rb") as f:
+        mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+        mv = memoryview(mm)
+        try:
+            if mm[:4] != MAGIC:
+                raise ValueError(f"{path}: invalid magic {mm[:4]!r} (expected {MAGIC!r})")
+            hlen = struct.unpack("<I", mm[4:8])[0]
+            header = json.loads(mm[8:8 + hlen].decode("utf-8"))
+            body_off = 8 + hlen
+            xp = None
+            np = None
+            for e in header["entries"]:
+                lo = body_off + e["offset"]
+                hi = lo + e["stored_len"]
+                if e["method"] == "bf16":
+                    if xp is None:
+                        import numpy as np_mod
+                        np = np_mod
+                        xp = _xp()
+                    plen = e["payload_len"]
+                    payload = np.frombuffer(mv[lo:lo + plen], dtype=np.uint8)
+                    offsets = bytes(mv[lo + plen:hi])
+                    arr = xp.decompress_bf16(payload, offsets, e["n"])
+                    t = torch.from_numpy(arr.reshape(e["shape"]).copy()).view(torch.bfloat16)
+                else:
+                    t = torch.frombuffer(
+                        bytearray(mv[lo:hi]), dtype=getattr(torch, e["dtype"])
+                    ).reshape(e["shape"])
+                if verify:
+                    if sha256(_tensor_bytes(t)) != e["sha256"]:
+                        raise ValueError(f"SHA-256 mismatch on {e['name']} in {path}")
+                yield e["name"], (t.to(device, non_blocking=True) if device != "cpu" else t)
+        finally:
+            mv.release()
+            mm.close()
+
+
+def load_xnt_state_dict(
+    paths: Union[str, Path, Iterable[Union[str, Path]]],
+    *,
+    device: str = "cpu",
+    verify: bool = False,
+) -> Dict[str, torch.Tensor]:
+    """Load one or more .xnt shards (or a directory of shards) directly into a state_dict."""
+    if isinstance(paths, (str, Path)):
+        p = Path(paths)
+        shard_paths = sorted(p.glob("*.xnt")) if p.is_dir() else [p]
+    else:
+        shard_paths = [Path(p) for p in paths]
+    state: Dict[str, torch.Tensor] = {}
+    for sp in shard_paths:
+        for name, tensor in iter_xnt_tensors(sp, device=device, verify=verify):
+            state[name] = tensor
+    return state
+
+
+def load_xnt_into_model(
+    model: torch.nn.Module,
+    shard_dir: Union[str, Path],
+    *,
+    device: str = "cpu",
+    verify: bool = False,
+    strict: bool = False,
+) -> None:
+    """Stream .xnt shards directly into a PyTorch / HF Transformers model, shard by shard.
+
+    Peak disk overhead is 0 bytes (no unpacked .safetensors written) and peak
+    host staging RAM is bounded to a single shard at a time.
+    """
+    p = Path(shard_dir)
+    shard_paths = sorted(p.glob("*.xnt")) if p.is_dir() else [p]
+    if not shard_paths:
+        raise FileNotFoundError(f"No .xnt shards found in {shard_dir}")
+    for sp in shard_paths:
+        shard_sd = dict(iter_xnt_tensors(sp, device=device, verify=verify))
+        model.load_state_dict(shard_sd, strict=strict, assign=True)
+        del shard_sd
+
+
 def pack_shard(n: int) -> Path:
+    from safetensors import safe_open
+    xp = _xp()
     raw = WORK / shard_name(n)
     if not raw.exists():
         from huggingface_hub import hf_hub_download
@@ -83,25 +189,20 @@ def pack_shard(n: int) -> Path:
 
 
 def unpack_shard(n: int) -> None:
+    from safetensors.torch import save_file
     src = WORK / (shard_name(n) + ".xnt")
-    blob = src.read_bytes()
-    assert blob[:4] == MAGIC
-    hlen = struct.unpack("<I", blob[4:8])[0]
-    header = json.loads(blob[8:8 + hlen])
-    body = blob[8 + hlen:]
     tensors, bad = {}, 0
+    for name, t in iter_xnt_tensors(src, device="cpu", verify=False):
+        tensors[name] = t
+    # Re-verify hashes explicitly for diagnostic mismatch count
+    with open(src, "rb") as f:
+        assert f.read(4) == MAGIC
+        hlen = struct.unpack("<I", f.read(4))[0]
+        header = json.loads(f.read(hlen).decode("utf-8"))
     for e in header["entries"]:
-        data = body[e["offset"]:e["offset"] + e["stored_len"]]
-        if e["method"] == "bf16":
-            arr = xp.decompress_bf16(np.frombuffer(data[:e["payload_len"]], dtype=np.uint8),
-                                     data[e["payload_len"]:], e["n"])
-            t = torch.from_numpy(arr.reshape(e["shape"]).copy()).view(torch.bfloat16)
-        else:
-            t = torch.frombuffer(bytearray(data), dtype=getattr(torch, e["dtype"])).reshape(e["shape"])
-        if sha256(t.view(torch.uint8).numpy().tobytes()) != e["sha256"]:
+        if sha256(_tensor_bytes(tensors[e["name"]])) != e["sha256"]:
             bad += 1
             print(f"  MISMATCH {e['name']}")
-        tensors[e["name"]] = t
     out = WORK / ("roundtrip-" + shard_name(n))
     save_file(tensors, str(out))
     print(f"  unpacked {len(tensors)} tensors, {bad} mismatches -> {out.name}", flush=True)
@@ -111,7 +212,10 @@ def bench_file(path: Path, sample: int = 0) -> None:
     """Compression ratio and speed per tensor, versus zstd-19 and zlib-9."""
     import time
     import zlib
+    import numpy as np
     import zstandard
+    from safetensors import safe_open
+    xp = _xp()
     zc = zstandard.ZstdCompressor(level=19)
     rows = []
     with safe_open(str(path), "pt") as f:

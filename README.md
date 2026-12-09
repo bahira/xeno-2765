@@ -66,7 +66,7 @@ not a fair fight. Oodle is proprietary with no public CLI, so it is not benchmar
 
 ## XENO-SPEAR Unified Suite (v3–v7, CMake + CTest + PyTorch)
 
-Unified C99/AVX2/FMA/OpenMP build (`CMakeLists.txt`, `pyproject.toml`, `.github/workflows/ci-xeno-spear.yml`) combining **XENO-BF16 v4** (7 adaptive bit-exact modes including **Mode `0x06` NF12-style fixed-12b shift-nibble** + AVX2 32-BF16/iter unpack + L1-tiled `6×16` GEMM) with **SuperSpear** zero-`libm` algebraic kernels (`SiLU`, `GELU`, `RoPE cos/sin`, `RMSNorm`, `Softmax`, **DeepSeek mHC `4×4` Sinkhorn-Knopp**, FP64 `Exp2` PMT) and the `.xeno` 64-byte `mmap` container + CRC32. Verified **16/16 CTest suites PASS** under **GCC 13**, **Clang 18**, and **Windows MinGW64** with `-Wall -Wextra -Werror` (`memcmp == 0` everywhere):
+Unified C99/AVX2/FMA/OpenMP build (`CMakeLists.txt`, `pyproject.toml`, `.github/workflows/ci-xeno-spear.yml`) combining **XENO-BF16 v4** (7 adaptive bit-exact modes including **Mode `0x06` NF12-style fixed-12b shift-nibble** + AVX2 32-BF16/iter unpack + L1-tiled `6×16` GEMM) with **SuperSpear** zero-`libm` algebraic kernels (`SiLU`, `GELU`, `RoPE cos/sin`, `RMSNorm`, `Softmax`, **DeepSeek mHC `4×4` Sinkhorn-Knopp**, FP64 `Exp2` PMT) and the `.xeno` 64-byte `mmap` container + CRC32. Verified **17/17 CTest suites PASS** under **GCC 13**, **Clang 18**, and **Windows MinGW64** with `-Wall -Wextra -Werror` (`memcmp == 0` everywhere):
 
 | Module / Suite | Artifact | Ratio (`memcmp == 0`) | Measured Result |
 |---|---|---|---|
@@ -78,17 +78,18 @@ Unified C99/AVX2/FMA/OpenMP build (`CMakeLists.txt`, `pyproject.toml`, `.github/
 | `.xeno` `mmap` Container + Fuzzing + v4 API | `tests/test_xeno_mmap_fuzz.c`, `tests/test_v4_frontier_api.c` | **75.68–78.71%** + CRC32 | **5054/5054** fuzzing (POSIX + Win32) + Mode `0x06`, mHC odd-tail, Paged KV & XOR-delta PASS |
 | PyTorch CPU + `xeno` CLI | `bindings/python/xenocodec/{torch_v3,cli}.py` | **72.10%** post-train FFN · **75.70%** CLI | Mini-LLaMA 5-step `max_loss_diff = 5.70e-5`, `spear_mhc_sinkhorn` (`≤ 5.96e-7`), pure-PyTorch `xeno pack/info/verify` PASS |
 
-Build & run all 16 suites: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON && cmake --build build --parallel && ctest --test-dir build --output-on-failure`. Full synthesis & roofline caveats: [`papers/XENO_SPEAR_v6.md`](papers/XENO_SPEAR_v6.md) and [`papers/benchmarks/v3_2026-12-09/`](papers/benchmarks/v3_2026-12-09/).
+Build & run all 17 suites: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON && cmake --build build --parallel && ctest --test-dir build --output-on-failure`. Full synthesis & roofline caveats: [`papers/XENO_SPEAR_v6.md`](papers/XENO_SPEAR_v6.md) and [`papers/benchmarks/v3_2026-12-09/`](papers/benchmarks/v3_2026-12-09/).
 
 ### 2026 Frontier Architectures & Empirical Synergies (`benchmarks/frontier/`)
 
-Head-to-head empirical benchmarks ([`benchmarks/frontier/bench_frontier_2026.c`](benchmarks/frontier/bench_frontier_2026.c), CTest `frontier_2026_synergies`, GCC 13 + Clang 18 + MinGW64 `-Werror`) evaluating ultra-recent 2025–2026 architectures — **all three top synergies shipped in `v0.7`** (`core/bf16/xeno_bf16_v3.{h,c}`, `tests/test_v4_frontier_api.c`, `xenocodec`), full technical analysis in [`docs/research/FRONTIER_ARCHITECTURES_2026.md`](docs/research/FRONTIER_ARCHITECTURES_2026.md):
+Head-to-head empirical benchmarks ([`benchmarks/frontier/bench_frontier_2026.c`](benchmarks/frontier/bench_frontier_2026.c), [`bench_loopmax_xeno.c`](benchmarks/frontier/bench_loopmax_xeno.c), CTest `frontier_2026_synergies` & `frontier_loopmax_xeno`, GCC 13 + Clang 18 + MinGW64 `-Werror`) evaluating ultra-recent 2025–2026 architectures — **all top synergies shipped in `v0.7`** (`core/bf16/xeno_bf16_v3.{h,c}`, `tests/test_v4_frontier_api.c`, `xenocodec`), full technical analysis in [`docs/research/FRONTIER_ARCHITECTURES_2026.md`](docs/research/FRONTIER_ARCHITECTURES_2026.md):
 
-| Frontier Paper / Architecture | Experiment (`bench_frontier_2026.c`) | Measured Result (`v0.7` shipped) | Status |
+| Frontier Paper / Architecture | Experiment (`benchmarks/frontier/`) | Measured Result (`v0.7` shipped) | Status |
 |---|---|---|---|
 | **NyoomFloat12 (NF12, NeurIPS 2026)** vs **XENO-BF16 v4** | 5 weight distributions (`memcmp == 0`) | **XENO v4 Mode `0x06` + AVX2:** Dense Gauss/Outliers **75.69–75.74% @ 9.55–13.12 GB/s** (**1.9–2.2× faster** than standalone NF12 `5.0–6.0 GB/s`, **12–16× faster** than v3 scalar); Pruned 2:4 & Sparse 70%: **56.84% / 36.82%** vs NF12 **175% / 169% blow-up** | **SHIPPED (`v0.7` #32)** ✅ |
 | **DeepSeek mHC** (`arXiv:2512.24880`, Jan 2026) | 16,384 × `4×4` Birkhoff Sinkhorn-Knopp (20 iters) | Promoted `spear_mhc_sinkhorn_4x4_avx2` + PyTorch `spear_mhc_sinkhorn`: **6.20–6.65× speedup** (`11.74 → 1.89 ms`), `max_abs_err = 7.45e-7`, arbitrary batch tail | **SHIPPED (`v0.7` #33)** ✅ |
 | **LoopLM / Ouro / Loopy / FlashLoop** (`2510.25741`) | `R=1..8` recurrent loops + inter-loop KV XOR-delta | W4 drift compounds `13.25% → 19.98%` vs XENO **`0.000`**; Promoted `xeno_v3_pack/unpack_xor_delta_bf16`: **21.87%** (**3.44× smaller**, `memcmp == 0`) | **SHIPPED (`v0.7` #34)** ✅ |
+| **LoopMax** (`arXiv:2612.11533`, NUS Dec 2026) | `bench_loopmax_xeno.c`: `M=16/32/48` GEMM + Huginn `R=32` Tiered KV + Progressive Draft | `xeno_v3_linear_fwd` hits **6.83–11.91×** tok/s gain (**3.25–3.96×** Ouro round speedup); Huginn `32×` KV crushed to **36.86%** (**2.71× smaller**, 9 Hot Mode `0x06` + 23 Cold XOR-Δ, **32/32 `memcmp == 0`**); Tier-2 12b draft `cos=0.99965` (`96.9%` top-1) | **VERIFIED (CTest #17)** ✅ |
 | **SubQ / SSA** (May–Dec 2026) & **DeepSeek DSA** | Top-4% sparse paged attention over 16,384 tokens | Promoted `xeno_v3_unpack_pages_bf16` (Mode `0x06` + AVX2): **5.91× speedup** vs dense BF16 (`0.102 ms` vs `0.604 ms`) @ **75.26%** lossless RAM (`err = 2.24e-8`) | **SHIPPED (`v0.7` #34)** ✅ |
 | **Plato's Key** (Stanford Hazy, Nov 2026) | `2048D → 256-PC` + `.xeno` + AVX2 `sR(z-μ)` | **10.58× wire reduction** (`2048 → 193.56 KiB`), `memcmp == 0` on 256-PC stream, `8.57 µs/key` | Multi-agent `.xeno` transport |
 

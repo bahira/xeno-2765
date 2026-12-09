@@ -142,4 +142,22 @@ Reproducible script: [`benchmarks/frontier/bench_real_safetensors.py`](../../ben
 
 *Honest note:* In row-aligned GEMM mode, layers with `cols = 896` (`896 = 3×256 + 128`) leave a 128-element raw tail per row (`79.1%`), whereas 256-aligned layers (`down_proj`, `4864`) and `--flat256` storage packing hit **75.60%** across the entire model (`-229.91 MiB` saved, full model decoded in `171 ms` on 2 CPU threads, `memcmp == 0`).
 
+---
+
+## 6. LoopMax (`arXiv:2612.11533`, NUS Dec 7, 2026) × XENO-SPEAR Empirical Validation
+
+Reproducible CTest #17: [`benchmarks/frontier/bench_loopmax_xeno.c`](../../benchmarks/frontier/bench_loopmax_xeno.c) (`frontier_loopmax_xeno`, GCC 13 & Clang 18 `-Wall -Wextra -Werror`, `memcmp == 0`).
+
+LoopMax accelerates Looped Transformers (`Ouro-1.4B/2.6B`, `Huginn-3.5B`) by **9.90×** (`τ = 16.3` tokens/verify) via shared-backbone `B = 16` parallel drafting + speculative verification across recurrent depths (`d=1/R=4` on Ouro, `d=8/R=32` on Huginn). Three direct CPU/memory synergies validated empirically:
+
+1. **Batched Verification Amortization (`EXP A`, `2048×2048` XENO-BF16 v4 @ `75.70%`, `memcmp == 0`):**
+   - `xeno_v3_linear_fwd` (`6×16` L1-tiled AVX2 GEMM) scales from `1.463 ms/tok` at `M = 1` (AR) to **`0.214 ms/tok` (`6.83×`)** at `M = 16`, **`0.139 ms/tok` (`10.56×`)** at `M = 32` (`12.11×` on Clang 18), and **`0.123 ms/tok` (`11.91×`)** at `M = 48`.
+   - End-to-end Ouro (`d=1, R=4, τ=15`) linear cost drops from `87.77 ms → 27.01 ms` (**3.25× CPU speedup** on GCC 13, **3.96×** on Clang 18; `max_abs_err ≤ 7.15e-7`, preserving LoopMax's exact target distribution).
+2. **Huginn-3.5B (`R = 32` loops) Tiered Multi-Loop KV-Cache (`EXP B`):**
+   - LoopMax reads only **9 Hot loops** (`r = 1..8` shallow verifier + `r = 32` final draft context) on every draft step, leaving **23 Cold loops** (`r = 9..31`) idle until amortized full verification.
+   - Storing the 9 Hot loops in Mode `0x06` (`75.22%`) + the 23 Cold loops via [`xeno_v3_pack_xor_delta_bf16`](../../core/bf16/xeno_bf16_v3.h) (`21.86%`, full cold sweep `0.89 ms`) shrinks the `32×` KV footprint to **`36.86%` (2.71× smaller than raw BF16)** with **32/32 loops `memcmp == 0` PASS** (`0.00%` drop in acceptance length `τ`, synthetic 15% deep-loop sparse refinement model).
+3. **Progressive 1-File LoopMax Drafting (`EXP C`):**
+   - One lossless weight buffer serves **Tier 2 (12-bit, 75% weight bytes)** for shallow drafting (`cos_sim = 0.999653`, **96.9%** top-1 agreement) and **Tier 3 (16-bit exact, `memcmp == 0`)** for final target verification with **0 bytes** of extra draft model RAM.
+
+
 

@@ -223,4 +223,10 @@ if(XENO_BUILD_BENCHMARKS)
     )
     target_link_libraries(bench_frontier_2026 PRIVATE xeno_spear_v3 xeno_compile_opts)
     add_test(NAME frontier_2026_synergies COMMAND bench_frontier_2026 --ci)
+
+    add_executable(bench_loopmax_xeno
+        benchmarks/frontier/bench_loopmax_xeno.c
+    )
+    target_link_libraries(bench_loopmax_xeno PRIVATE xeno_spear_v3 xeno_compile_opts)
+    add_test(NAME frontier_loopmax_xeno COMMAND bench_loopmax_xeno --ci)
 endif()

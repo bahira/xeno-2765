@@ -194,6 +194,18 @@ static inline void xrc_dec_upd(XenoRangeDec *rc, uint32_t cum, uint32_t freq) {
 #define XENO_V7E_HDR  (16 + 2 + 2 + 32 + 4 + 4) /* 60 bytes, packed */
 typedef struct { uint8_t lut16[16]; uint16_t n_exc, n; uint16_t freqs[16]; uint32_t rc_bytes, exc_off; } __attribute__((packed)) XenoV7EHdr;
 
+/* Thread count for the encoder scratch arena. The CLI and the Windows CI job are
+ * built WITHOUT -fopenmp (pragmas become no-ops), so a bare omp_get_max_threads()
+ * here would be an implicit declaration and an undefined symbol at link time.
+ * Detect the runtime instead of assuming it. */
+#if defined(_OPENMP)
+#define XENO_OMP_THREADS() omp_get_max_threads()
+#define XENO_OMP_TID()     omp_get_thread_num()
+#else
+#define XENO_OMP_THREADS() 1
+#define XENO_OMP_TID()     0
+#endif
+
 /* ---- mode 3: the same v7e stream split into XENO_V7E_NS independent range coders ----
  * The single-stream decoder is latency-bound, not division-bound: every symbol
  * depends on the previous renormalisation (measured, see
@@ -393,13 +405,13 @@ XENO_API size_t xeno_compress_bf16_best(const uint16_t *w, size_t n_weights, uin
     if (estr > stride) stride = estr;
     uint8_t *tmp = xeno_alloc(64, nblk * stride), *v7tmp = xeno_alloc(64, nblk * vstride);
     size_t *sz = malloc(nblk * sizeof(size_t));
-    int nt = omp_get_max_threads();
+    int nt = XENO_OMP_THREADS();
     size_t per = (size_t)XENO_V7E_NS * (XENO_V7_BLK / XENO_V7E_NS + 32) + 2 * stride + 128;
     uint8_t *scr = xeno_alloc(64, (size_t)nt * per);
     #pragma omp parallel for schedule(static)
     for (size_t b = 0; b < nblk; b++) {
         uint8_t *out = tmp + b * stride;
-        uint8_t *alt = scr + (size_t)omp_get_thread_num() * per;
+        uint8_t *alt = scr + (size_t)XENO_OMP_TID() * per;
         uint8_t *scratch = alt + stride;
         size_t e1 = xeno_v7e_enc_blk(w + b * XENO_V7_BLK, out, lut, vl, v7tmp + b * vstride);
         /* out[0] is the per-block mode (0 = v7, 1 = v7e, 2 = raw). Only when v7e

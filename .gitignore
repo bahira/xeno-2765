@@ -64,4 +64,4 @@ bindings/python/xenocodec/*.dll
 bindings/python/xenocodec/*.dylib
 minillama_ci.json
 *.xeno
-
+.venv/

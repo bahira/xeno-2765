@@ -1,0 +1,21 @@
+=== 1. AUDIT UNITAIRE FFN (BIT-EXACT + PARITE FORWARD/BACKWARD) ===
+  Compression XENO-BF16 v2 : 3.54 MiB / 4.50 MiB (78.71%)
+  Bit-exact (memcmp == 0)  : PASS
+  Parite Fwd / dX / dW     : max_err_y=8.64e-07 | max_err_dx=1.01e-06 | max_err_dw=6.20e-06
+
+Dataset : corpus integre (122,200 octets)
+=== 2. ENTRAINEMENT MINI-LLAMA (2L, d=512, d_ff=1536, eff_batch=32) ===
+
+--- Baseline PyTorch (nn.Linear + F.silu + AdamW) ---
+  Fwd+Bwd :  645.16 ms/step | Opt+Pack :  23.63 ms/step
+  Debit   :   3062.2 tok/s | Loss step 1 -> 12 : 5.6599 -> 2.4414
+
+--- XENO v2 + SPEAR v2 (C99/AVX2/OMP + AdamW Re-Pack) ---
+  Fwd+Bwd :  945.69 ms/step | Opt+Pack :  37.88 ms/step
+  Debit   :   2082.2 tok/s | Loss step 1 -> 12 : 5.6599 -> 2.4414
+  XENO v2 : ratio FFN = 78.71% | bit-exact post-training = PASS
+
+================================================================
+Ratio vitesse global (XENO+SPEAR / PyTorch) : 0.68x
+Ecart max de loss sur 12 steps             : 4.6849e-05
+================================================================

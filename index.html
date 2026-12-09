@@ -34,36 +34,38 @@
 <main>
 <header>
   <h1>&#9889; XENO &times; SuperSpear</h1>
-  <p class="lead">Lossless compression that beats the lossy ones. Bit-exact everywhere. <code>memcmp == 0</code>. No asterisks.</p>
-  <p class="lead">BF16 v4 Mode <code>0x06</code> @ 75.6% (13.1 GB/s AVX2) &middot; real Qwen2.5-0.5B 290/290 exact &middot; zero-libm DeepSeek mHC 6.65&times; &middot; screen video 3.6%</p>
+  <p class="lead">Bit-exact lossless compression &amp; SIMD inference for BF16 LLMs, KV-caches, telemetry &amp; verifiable math. <code>memcmp == 0</code> everywhere.</p>
+  <p class="lead">Real Qwen2.5-0.5B: <strong>66.40%</strong> storage &middot; <strong>72.54%</strong> live RAM (290/290 exact) &middot; SSA KV <strong>7.54&times;</strong> &middot; DeepSeek mHC <strong>7.15&times;</strong> &middot; T4 CUDA <strong>320+ GB/s</strong></p>
   <div class="badges">
-    <span>v0.7.0</span><span>C99</span><span>AVX2 / FMA</span><span>x86_64 asm</span><span>tANS</span>
-    <span>PyTorch CPU</span><span>16/16 CTest CI</span><span>Windows</span><span>Linux</span>
+    <span>v0.9.0</span><span>C99</span><span>AVX2 / AVX-512</span><span>CUDA sm_75+</span><span>Zero-Aware tANS-11</span>
+    <span>PyTorch CPU</span><span>llama.cpp</span><span>19/19 CTest CI</span><span>Linux &amp; Windows</span>
   </div>
 </header>
 
-<h2>What it is</h2>
-<p>Generic compressors see bytes. XENO sees the physics of the data: float exponent
-distributions, temporal autocorrelation, sensor dynamics, planar image structure. It routes
-each stream to the transform that matches its statistics, then vectorizes the decode path
-(Mode <code>0x06</code> NF12-style shift-nibble AVX2, <code>vpshufb</code>, fused loads, BMI2,
-and SuperSpear zero-<code>libm</code> algebraic kernels). Every result is verified bit-exact, not
-&ldquo;visually identical&rdquo;.</p>
+<h2>Proven Benchmarks (Bit-Exact <code>memcmp == 0</code>)</h2>
+<p>Generic compressors see bytes. XENO sees the physics of your data: BF16 exponent
+distributions, temporal autocorrelation, sensor dynamics, and planar structure. It routes
+each tensor to the optimal bit-exact transform &mdash; from <strong>66.40%</strong> zero-aware
+5-lane GPR tANS storage to <strong>72.54%</strong> Mode <code>0x07</code> Top7-3Bit live RAM with
+fused in-register GEMV, non-temporal <code>vmovntdq</code> stores, runtime AVX-512 dispatch,
+zero-<code>libm</code> SuperSpear kernels, and Freivalds <code>F<sub>2<sup>61</sup>&minus;1</sub></code> cryptographic verification.</p>
 <div class="grid">
-  <div class="card"><b>75.60% &middot; 290/290</b><small>Real Qwen2.5-0.5B BF16 (494M params, 942&rarr;712 MiB, 5.77&ndash;10.0 GB/s, <code>memcmp == 0</code>)</small></div>
-  <div class="card"><b>13.12 GB/s</b><small>XENO-BF16 v4 Mode <code>0x06</code> AVX2 (2.2&times; vs NF12, 36.8&ndash;56.8% on sparse/pruned)</small></div>
-  <div class="card"><b>6.20&ndash;6.65&times;</b><small>DeepSeek mHC 4&times;4 Sinkhorn-Knopp zero-<code>libm</code> AVX2 (<code>err = 7.45e-7</code>, C99 + PyTorch)</small></div>
-  <div class="card"><b>5.91&times; &middot; 21.87%</b><small>SubQ/SSA Top-4% Paged KV (16k tok) &amp; LoopLM/FlashLoop inter-loop XOR-delta</small></div>
-  <div class="card"><b>3.60%</b><small>Screen capture video, 4.5&times; smaller than FFV1 @ 45 fps lossless</small></div>
-  <div class="card"><b>9.29% &middot; 6.08&times;</b><small>HFT L3 quotes (2.97 B/quote) fused zero-buffer into SPEAR FP64 pricing</small></div>
+  <div class="card"><b>66.40% &middot; 290/290</b><small>Real Qwen2.5-0.5B Storage Tier (<code>942&rarr;626 MiB</code>, <code>-317 MiB</code>, 0.85 pt from Shannon, CRC32 + <code>memcmp==0</code>)</small></div>
+  <div class="card"><b>72.54% &middot; 6.13 GB/s</b><small>Real Qwen2.5-0.5B Live RAM (Mode <code>0x07</code> Top7-3Bit + <code>0x06</code>, <code>-259 MiB</code>, 96.9% <code>llama.cpp</code> prefill parity)</small></div>
+  <div class="card"><b>7.54&times; &middot; 71.90%</b><small>SubQ/SSA Top-4% Paged KV Attention (16k tok) &mdash; beats NF12 in both speed &amp; size; LoopLM XOR-Δ <b>21.87%</b></small></div>
+  <div class="card"><b>7.15&times; &middot; 0 libm</b><small>DeepSeek mHC 4&times;4 Sinkhorn-Knopp AVX2 (<code>err = 7.45e-7</code>) + Dual-Slot Pareto <code>exp(x)</code> (0 OOD blow-up)</small></div>
+  <div class="card"><b>100/100 &middot; &epsilon; = 0</b><small><code>libxeno_exact</code>: <code>1T==4T</code> BF16 GEMV, Kulisch/Welford anti-cancellation, Freivalds <code>F<sub>2<sup>61</sup>&minus;1</sub></code> audit</small></div>
+  <div class="card"><b>320&ndash;334 GB/s</b><small>Standalone <code>core/cuda/</code> T4 kernels (<code>2.5&ndash;3.6&times;</code> vs raw) + HFT <b>9.29% / 6.08&times;</b> + Screen video <b>3.60%</b></small></div>
 </div>
-<p style="color:var(--dim);font-size:.9rem">Verified 16/16 CTest PASS under Ubuntu GCC 13, Ubuntu Clang 18, Windows MinGW64 (<code>-Werror</code>) &amp; PyTorch CPU. Honest hardware caveats (2C vs 8C rooflines &amp; where XENO loses) are published in the README.</p>
+<p style="color:var(--dim);font-size:.9rem">Verified <strong>19/19 CTest PASS</strong> under Ubuntu GCC 13, Ubuntu Clang 18, Windows MinGW64 (<code>-Werror</code>) &amp; PyTorch CPU. Honest roofline boundaries and falsified hypotheses are published openly in <a href="docs/research/PAPERS_MATH_JEWELS_AUDIT.md">PAPERS_MATH_JEWELS_AUDIT.md</a>.</p>
 
-<h2>v0.7 Frontier &amp; Unified Suite</h2>
+<h2>Direct Use Cases &amp; v0.9.0 Highlights</h2>
 <ul class="links">
-  <li><a href="docs/research/FRONTIER_ARCHITECTURES_2026.md">2026 Frontier Architectures &amp; Empirical Synergies</a><span>NyoomFloat12 Mode <code>0x06</code>, DeepSeek mHC, LoopLM/Ouro/FlashLoop, SubQ/SSA, Plato&rsquo;s Key &amp; real Qwen2.5-0.5B</span></li>
-  <li><a href="papers/XENO_SPEAR_v6.md">XENO &times; SuperSpear v3&ndash;v6 Synthesis</a><span>unified CMake/CTest/PyTorch suite, fused AdamW+repack, HFT tail, progressive tiers, Neural-Git</span></li>
-  <li><a href="https://github.com/bahira/xeno-2765/releases/tag/v0.7.0">Release v0.7.0</a><span>Mode <code>0x06</code> NF12-AVX2, promoted mHC Sinkhorn (C99 + PyTorch), XENO-LoopKV paged &amp; XOR-delta APIs</span></li>
+  <li><a href="docs/research/PAPERS_MATH_JEWELS_AUDIT.md">v0.9 Mathematical Jewels Audit &amp; Verified Results</a><span>All 3 waves integrated: Mode <code>0x07</code> Top7-3Bit, fused GEMV, <code>vmovntdq</code>, AVX-512, <code>66.40%</code> tANS-11, Pareto <code>exp</code>, <code>LoopKV v2</code>, <code>libxeno_exact</code> &amp; <code>core/cuda/</code></span></li>
+  <li><a href="integrations/llama.cpp/README.md">llama.cpp (<code>ggml-cpu</code>) Lossless BF16 Hook</a><span>169/169 real BF16 weight matrices bit-exact, <code>96.9%</code> <code>pp512</code> parity, fused in-register <code>batch=1</code> dot</span></li>
+  <li><a href="core/cuda/README.md">Standalone CUDA Kernels (<code>core/cuda/</code>)</a><span>5 auditable <code>.cu</code> sources extracted verbatim from T4 validation (<code>Top7-3Bit</code> v2.1, <code>__dp4a</code> exact, Qwen Top15, H&ouml;lder KV, Wave3D)</span></li>
+  <li><a href="docs/research/FRONTIER_ARCHITECTURES_2026.md">2026 Frontier Architectures &amp; Synergies</a><span>NF12 Mode <code>0x06/0x07</code>, DeepSeek mHC, LoopLM/Ouro/LoopMax, SubQ/SSA, Plato&rsquo;s Key &amp; real Qwen2.5-0.5B</span></li>
+  <li><a href="https://github.com/bahira/xeno-2765/releases/tag/v0.9.0">Release v0.9.0</a><span>Full release notes, real Qwen2.5-0.5B dual-tier numbers, <code>xenocodec 0.9.0</code> &amp; reproducible one-liners</span></li>
 </ul>
 
 <h2>Papers</h2>
@@ -91,17 +93,17 @@ and SuperSpear zero-<code>libm</code> algebraic kernels). Every result is verifi
 
 <h2>Code and tracking</h2>
 <ul class="links">
-  <li><a href="https://github.com/bahira/xeno-2765">GitHub repository</a><span>source, 16 CTest suites, benchmarks</span></li>
-  <li><a href="https://github.com/bahira/xeno-2765/releases">Releases</a><span>v0.7.0 release notes &amp; reproducible one-liners</span></li>
+  <li><a href="https://github.com/bahira/xeno-2765">GitHub repository</a><span>source, 19 CTest suites, benchmarks</span></li>
+  <li><a href="https://github.com/bahira/xeno-2765/releases">Releases</a><span>v0.9.0 release notes &amp; reproducible one-liners</span></li>
   <li><a href="https://github.com/bahira/xeno-2765/issues">Issues</a><span>open work and evidence per issue</span></li>
-  <li><a href="https://github.com/bahira/xeno-2765/milestones">Milestones</a><span>v0.6 &amp; v0.7 closed &middot; open hardware/integration milestones</span></li>
-  <li><a href="README.md">README</a><span>the full numbers table and public-corpus shootout</span></li>
+  <li><a href="https://github.com/bahira/xeno-2765/milestones">Milestones</a><span>v0.6, v0.7 &amp; M2 closed &middot; open hardware/integration milestones</span></li>
+  <li><a href="README.md">README</a><span>direct use cases, full numbers table &amp; public-corpus shootout</span></li>
 </ul>
 
 <h2>Support</h2>
 <ul class="links">
   <li><a href="https://ko-fi.com/bahira">Ko-fi</a><span>if you find XENO useful, consider buying me a coffee</span></li>
-  <li><a href="https://huggingface.co/ichibanm/Qwen4-35B-A3B-XENO">HuggingFace model</a><span>XENO-compressed Qwen4-35B-A3B (66.2&ndash;67.1% band, lossless BF16)</span></li>
+  <li><a href="https://huggingface.co/ichibanm/Qwen4-35B-A3B-XENO">HuggingFace model</a><span>XENO-compressed Qwen4-35B-A3B (33/33 shards, <strong>66.32%</strong>, <code>113.65 &rarr; 75.38 GB</code>, zero-disk <code>mmap</code> streaming loader)</span></li>
 </ul>
 
 <footer>XENO-2765 &middot; every number comes from a runnable script &middot; <code>memcmp == 0</code> or it is not claimed.</footer>

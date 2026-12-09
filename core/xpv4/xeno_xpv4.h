@@ -276,6 +276,75 @@ XPV4_API int xpv4_loop_cg_solve(
     float *out_cg_pred,
     int *out_chunks_opened);
 
+/* --------------------------------------------------------------------------
+ * Part V — Papers PDF Mathematical Jewels (TOP10 E1 Causal lnZ, Heston-Cov,
+ *          Ricci-Dimension LID, Adaptive-Cutoff DP-Oracle)
+ * -------------------------------------------------------------------------- */
+
+/* Causal prefix XPv4 query restricting tokens to t in [0, max_token_idx] (closes TOP10 E1 gap). */
+XPV4_API void xpv4_query_causal(
+    const xpv4_index_t *idx,
+    const float *Q,
+    int max_token_idx,
+    float beta,
+    int scale_inv_sqrt_d,
+    float delta_cut,
+    const float *K_raw_opt,
+    const float *V_raw_opt,
+    float *out_v,
+    xpv4_thermo_t *out_thermo);
+
+/* Exact logsumexp partition merge across disjoint token windows (prefix A + local window B). */
+XPV4_API void xpv4_softmax_merge(
+    int dim,
+    const float *v_a, double log_z_a,
+    const float *v_b, double log_z_b,
+    float *out_v, double *out_log_z);
+
+/* XENO-HESTON-COV: Single-pass expectation E_beta[V] + exact query sensitivity
+ * grad_Q (E_beta[V[v_col]]) = scale * beta * Cov_beta(K, V[v_col]). */
+XPV4_API int xpv4_cov_grad_f64(
+    const xpv4_index_t *idx,
+    const float *Q,
+    float beta,
+    int scale_inv_sqrt_d,
+    float delta_cut,
+    const float *K_raw_opt,
+    const float *V_raw_opt,
+    int v_col,
+    double *out_ev_col,
+    double *out_grad_q,
+    int *out_chunks_opened);
+
+/* XENO-RICCI-DIMENSION: Dual-scale Local Intrinsic Dimension d_hat(x) =
+ * (ln Z(sigma2) - ln Z(sigma1)) / ln(sigma2 / sigma1) + OOD log-density flag.
+ * idx must be an FGT-lifted index built with xpv4_fgt_lift_keys (dim = d_in + 1). */
+XPV4_API int xpv4_ricci_lid_f64(
+    const xpv4_index_t *idx,
+    const float *K_lift_raw,
+    const float *x,
+    int d_in,
+    double sigma1,
+    double sigma2,
+    double *out_lid,
+    double *out_log_z1,
+    double *out_log_z2);
+
+/* XENO-DP-ORACLE: Privacy-bounded Exponential Mechanism categorical sampler over
+ * calibrated cutoff delta_cut = eps + ln(N / delta) with beta = eps / (2 * delta_u). */
+XPV4_API int xpv4_dp_sample(
+    const xpv4_index_t *idx,
+    const float *Q,
+    int scale_inv_sqrt_d,
+    double eps,
+    double delta,
+    double delta_u,
+    uint64_t rng_seed,
+    const float *K_raw_opt,
+    int *out_sampled_idx,
+    double *out_delta_cut_used,
+    int *out_chunks_opened);
+
 #ifdef __cplusplus
 }
 #endif

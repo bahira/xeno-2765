@@ -1927,3 +1927,410 @@ XPV4_API int xpv4_loop_cg_solve(
     free(b);
     return 0;
 }
+
+/* ============================================================================
+ * Part V — Papers PDF Math Jewels (Causal lnZ, Heston-Cov, Ricci LID, DP)
+ * ============================================================================ */
+
+XPV4_API void xpv4_query_causal(
+    const xpv4_index_t *idx, const float *Q, int max_token_idx,
+    float beta, int scale_inv_sqrt_d, float delta_cut,
+    const float *K_raw_opt, const float *V_raw_opt,
+    float *out_v, xpv4_thermo_t *out_thermo)
+{
+    if (!idx || !Q || max_token_idx < 0) return;
+    if (max_token_idx >= idx->n_tokens - 1) {
+        xpv4_query_thermo(idx, Q, beta, scale_inv_sqrt_d, delta_cut, K_raw_opt, V_raw_opt, out_v, out_thermo);
+        return;
+    }
+    if (beta <= 0.0f) beta = 1.0f;
+    int n_limit = max_token_idx + 1;
+
+    xpv4_qquant_t qq;
+    quantize_query(Q, idx->dim, idx->d_pad, scale_inv_sqrt_d, &qq);
+
+    int n_sp_act = (n_limit + XPV4_SUPERPAGE_SIZE - 1) / XPV4_SUPERPAGE_SIZE;
+    int n_ck_act = (n_limit + XPV4_CHUNK_SIZE - 1) / XPV4_CHUNK_SIZE;
+    float *sp_ub   = (float *)malloc((size_t)n_sp_act * sizeof(float));
+    float *sp_mean = (float *)malloc((size_t)n_sp_act * sizeof(float));
+    if (!sp_ub || !sp_mean) { free(sp_ub); free(sp_mean); return; }
+
+    for (int p = 0; p < n_sp_act; p++) {
+        size_t off = (size_t)p * (size_t)idx->d_pad;
+        float ubox, uball, ms;
+        eval_dual_ub_block(&qq, idx->sp_L + off, idx->sp_U + off, idx->sp_mu + off,
+            idx->sp_sB[p], idx->sp_smu[p], idx->sp_RB[p], &ubox, &uball, &ms);
+        sp_ub[p]   = ubox < uball ? ubox : uball;
+        sp_mean[p] = ms;
+    }
+
+    int top_k = n_sp_act < 8 ? n_sp_act : 8;
+    int top_sp[8];
+    float top_val[8];
+    for (int i = 0; i < top_k; i++) { top_sp[i] = -1; top_val[i] = -FLT_MAX; }
+    for (int p = 0; p < n_sp_act; p++) {
+        float u = sp_ub[p];
+        if (u > top_val[top_k - 1]) {
+            int pos = top_k - 1;
+            while (pos > 0 && u > top_val[pos - 1]) {
+                top_val[pos] = top_val[pos - 1];
+                top_sp[pos]  = top_sp[pos - 1];
+                pos--;
+            }
+            top_val[pos] = u;
+            top_sp[pos]  = p;
+        }
+    }
+
+    float m_best = -FLT_MAX;
+    int best_tok = 0;
+    for (int i = 0; i < top_k; i++) {
+        int p = top_sp[i];
+        int c0 = p * XPV4_CHUNKS_PER_SP;
+        int c1 = c0 + XPV4_CHUNKS_PER_SP;
+        if (c1 > n_ck_act) c1 = n_ck_act;
+        int bc = c0;
+        float bcu = -FLT_MAX;
+        for (int c = c0; c < c1; c++) {
+            size_t off = (size_t)c * (size_t)idx->d_pad;
+            float ubox, uball, ms;
+            eval_dual_ub_block(&qq, idx->ck_L + off, idx->ck_U + off, idx->ck_mu + off,
+                idx->ck_sB[c], idx->ck_smu[c], idx->ck_RB[c], &ubox, &uball, &ms);
+            float cu = ubox < uball ? ubox : uball;
+            if (cu > bcu) { bcu = cu; bc = c; }
+        }
+        int t0 = bc * XPV4_CHUNK_SIZE;
+        int t1 = t0 + XPV4_CHUNK_SIZE;
+        if (t1 > n_limit) t1 = n_limit;
+        for (int t = t0; t < t1; t++) {
+            float sc = beta * eval_token_score(idx, &qq, Q, K_raw_opt, t);
+            if (sc > m_best) { m_best = sc; best_tok = t; }
+        }
+    }
+
+    double gm = (double)m_best, gl = 0.0, e_acc = 0.0;
+    double v_acc[XPV4_MAX_DIM];
+    int want_v = (out_v != NULL && (idx->has_v || V_raw_opt != NULL));
+    if (want_v) for (int d = 0; d < idx->dim; d++) v_acc[d] = 0.0;
+
+    int chunks_opened = 0, sp_opened = 0, sp_skipped = 0;
+    float l3_thresh = (delta_cut > 0.0f) ? (delta_cut + 7.0f) : 0.0f;
+
+    for (int p = 0; p < n_sp_act; p++) {
+        int t_start_p = p * XPV4_SUPERPAGE_SIZE;
+        int t_end_p   = t_start_p + XPV4_SUPERPAGE_SIZE;
+        int is_partial_sp = (t_end_p > n_limit);
+        if (is_partial_sp) t_end_p = n_limit;
+        int cnt_p = t_end_p - t_start_p;
+        float ub_p = beta * sp_ub[p];
+
+        if (ub_p < (float)gm - 21.0f) { sp_skipped++; continue; }
+        /* Never take coarse L3/L2 fallback on a boundary partial block containing future tokens! */
+        if (!is_partial_sp && delta_cut > 0.0f && ub_p < (float)gm - l3_thresh) {
+            double sbar = (double)beta * (double)sp_mean[p];
+            if (sbar > gm) {
+                double r = exp(gm - sbar);
+                gl *= r; e_acc *= r;
+                if (want_v) for (int d = 0; d < idx->dim; d++) v_acc[d] *= r;
+                gm = sbar;
+            }
+            double w = (double)cnt_p * exp(sbar - gm);
+            gl += w; e_acc += w * (-sbar / (double)beta);
+            if (want_v && idx->sp_vmean) {
+                accum_mean_v(idx->sp_vmean + (size_t)p * (size_t)idx->d_pad, idx->sp_sv[p], idx->dim, w, v_acc);
+            }
+            continue;
+        }
+
+        sp_opened++;
+        int c0 = p * XPV4_CHUNKS_PER_SP;
+        int c1 = c0 + XPV4_CHUNKS_PER_SP;
+        if (c1 > n_ck_act) c1 = n_ck_act;
+
+        for (int c = c0; c < c1; c++) {
+            int t0 = c * XPV4_CHUNK_SIZE;
+            int t1 = t0 + XPV4_CHUNK_SIZE;
+            int is_partial_ck = (t1 > n_limit);
+            if (is_partial_ck) t1 = n_limit;
+            int cnt_c = t1 - t0;
+
+            size_t off = (size_t)c * (size_t)idx->d_pad;
+            float ubox, uball, ms;
+            eval_dual_ub_block(&qq, idx->ck_L + off, idx->ck_U + off, idx->ck_mu + off,
+                idx->ck_sB[c], idx->ck_smu[c], idx->ck_RB[c], &ubox, &uball, &ms);
+            float ub_c = beta * (ubox < uball ? ubox : uball);
+
+            if (ub_c < (float)gm - 21.0f) continue;
+            if (!is_partial_ck && delta_cut > 0.0f && ub_c < (float)gm - delta_cut) {
+                double sbar = (double)beta * (double)ms;
+                if (sbar > gm) {
+                    double r = exp(gm - sbar);
+                    gl *= r; e_acc *= r;
+                    if (want_v) for (int d = 0; d < idx->dim; d++) v_acc[d] *= r;
+                    gm = sbar;
+                }
+                double w = (double)cnt_c * exp(sbar - gm);
+                gl += w; e_acc += w * (-sbar / (double)beta);
+                if (want_v && idx->ck_vmean) {
+                    accum_mean_v(idx->ck_vmean + off, idx->ck_sv[c], idx->dim, w, v_acc);
+                }
+                continue;
+            }
+            if (delta_cut <= 0.0f && ub_c < (float)m_best) continue;
+
+            chunks_opened++;
+            for (int t = t0; t < t1; t++) {
+                float sc = beta * eval_token_score(idx, &qq, Q, K_raw_opt, t);
+                if (sc > m_best) { m_best = sc; best_tok = t; }
+                double sd = (double)sc;
+                if (sd > gm) {
+                    double r = exp(gm - sd);
+                    gl *= r; e_acc *= r;
+                    if (want_v) for (int d = 0; d < idx->dim; d++) v_acc[d] *= r;
+                    gm = sd;
+                }
+                double w = exp(sd - gm);
+                gl += w; e_acc += w * (-sd / (double)beta);
+                if (want_v) accum_token_v(idx, V_raw_opt, t, w, v_acc);
+            }
+        }
+    }
+
+    if (want_v && gl > 0.0) {
+        double inv_gl = 1.0 / gl;
+        for (int d = 0; d < idx->dim; d++) out_v[d] = (float)(v_acc[d] * inv_gl);
+    } else if (out_v) {
+        memset(out_v, 0, (size_t)idx->dim * sizeof(float));
+    }
+
+    if (out_thermo) {
+        double log_z = (gl > 0.0) ? (gm + log(gl)) : gm;
+        double F     = -log_z / (double)beta;
+        double E_bar = (gl > 0.0) ? (e_acc / gl) : (-gm / (double)beta);
+        double S     = (double)beta * (E_bar - F);
+        if (S < 0.0 && S > -1e-9) S = 0.0;
+        out_thermo->argmax             = best_tok;
+        out_thermo->max_score          = m_best;
+        out_thermo->log_z              = log_z;
+        out_thermo->free_energy        = F;
+        out_thermo->mean_energy        = E_bar;
+        out_thermo->entropy            = S;
+        out_thermo->chunks_opened      = chunks_opened;
+        out_thermo->superpages_opened  = sp_opened;
+        out_thermo->superpages_skipped = sp_skipped;
+    }
+    free(sp_ub);
+    free(sp_mean);
+}
+
+XPV4_API void xpv4_softmax_merge(
+    int dim, const float *v_a, double log_z_a,
+    const float *v_b, double log_z_b, float *out_v, double *out_log_z)
+{
+    if (!v_a || !v_b || dim <= 0) return;
+    double m  = (log_z_a > log_z_b) ? log_z_a : log_z_b;
+    double wa = exp(log_z_a - m);
+    double wb = exp(log_z_b - m);
+    double wsum = wa + wb;
+    if (out_log_z) *out_log_z = m + log(wsum);
+    if (out_v && wsum > 0.0) {
+        double inv = 1.0 / wsum;
+        for (int d = 0; d < dim; d++) {
+            out_v[d] = (float)((wa * (double)v_a[d] + wb * (double)v_b[d]) * inv);
+        }
+    }
+}
+
+XPV4_API int xpv4_cov_grad_f64(
+    const xpv4_index_t *idx, const float *Q, float beta, int scale_inv_sqrt_d,
+    float delta_cut, const float *K_raw_opt, const float *V_raw_opt, int v_col,
+    double *out_ev_col, double *out_grad_q, int *out_chunks_opened)
+{
+    if (!idx || !Q || (!idx->has_v && !V_raw_opt) || v_col < 0 || v_col >= idx->dim) return -1;
+    if (beta <= 0.0f) beta = 1.0f;
+
+    xpv4_qquant_t qq;
+    quantize_query(Q, idx->dim, idx->d_pad, scale_inv_sqrt_d, &qq);
+
+    int arg_best = 0, dummy_ck = 0;
+    float best_raw = -FLT_MAX;
+    xpv4_argmax_exact(idx, Q, scale_inv_sqrt_d, -FLT_MAX, K_raw_opt, &arg_best, &best_raw, &dummy_ck);
+    double m_best = (double)beta * (double)best_raw;
+
+    double w_sum = 0.0, wv_sum = 0.0;
+    double wk_sum[XPV4_MAX_DIM];
+    double wkv_sum[XPV4_MAX_DIM];
+    for (int d = 0; d < idx->dim; d++) { wk_sum[d] = 0.0; wkv_sum[d] = 0.0; }
+
+    int chunks_opened = 0;
+    for (int p = 0; p < idx->n_sp; p++) {
+        size_t sp_off = (size_t)p * (size_t)idx->d_pad;
+        float ubox, uball, ms;
+        eval_dual_ub_block(&qq, idx->sp_L + sp_off, idx->sp_U + sp_off, idx->sp_mu + sp_off,
+            idx->sp_sB[p], idx->sp_smu[p], idx->sp_RB[p], &ubox, &uball, &ms);
+        float ub_p = beta * (ubox < uball ? ubox : uball);
+        if ((double)ub_p < m_best - (double)delta_cut) continue;
+
+        int c0 = p * XPV4_CHUNKS_PER_SP;
+        int c1 = c0 + XPV4_CHUNKS_PER_SP;
+        if (c1 > idx->n_chunks) c1 = idx->n_chunks;
+        for (int c = c0; c < c1; c++) {
+            size_t off = (size_t)c * (size_t)idx->d_pad;
+            eval_dual_ub_block(&qq, idx->ck_L + off, idx->ck_U + off, idx->ck_mu + off,
+                idx->ck_sB[c], idx->ck_smu[c], idx->ck_RB[c], &ubox, &uball, &ms);
+            float ub_c = beta * (ubox < uball ? ubox : uball);
+            if ((double)ub_c < m_best - (double)delta_cut) continue;
+
+            chunks_opened++;
+            int t0 = c * XPV4_CHUNK_SIZE;
+            int t1 = t0 + XPV4_CHUNK_SIZE;
+            if (t1 > idx->n_tokens) t1 = idx->n_tokens;
+            for (int t = t0; t < t1; t++) {
+                double sc = (double)beta * (double)eval_token_score(idx, &qq, Q, K_raw_opt, t);
+                double w  = exp(sc - m_best);
+                double vt = V_raw_opt
+                    ? (double)V_raw_opt[(size_t)t * (size_t)idx->dim + (size_t)v_col]
+                    : (double)idx->V_sc[t] * (double)idx->V_q[(size_t)t * (size_t)idx->d_pad + (size_t)v_col];
+
+                w_sum  += w;
+                wv_sum += w * vt;
+                for (int d = 0; d < idx->dim; d++) {
+                    double kd = K_raw_opt
+                        ? (double)K_raw_opt[(size_t)t * (size_t)idx->dim + (size_t)d]
+                        : (double)idx->K_sc[t] * (double)idx->K_q[(size_t)t * (size_t)idx->d_pad + (size_t)d];
+                    wk_sum[d]  += w * kd;
+                    wkv_sum[d] += w * kd * vt;
+                }
+            }
+        }
+    }
+
+    if (w_sum <= 0.0) return -2;
+    double ev = wv_sum / w_sum;
+    if (out_ev_col) *out_ev_col = ev;
+    if (out_grad_q) {
+        double coeff = (double)beta * (double)qq.inv_sqrt_d;
+        for (int d = 0; d < idx->dim; d++) {
+            double ek  = wk_sum[d]  / w_sum;
+            double ekv = wkv_sum[d] / w_sum;
+            out_grad_q[d] = coeff * (ekv - ek * ev);
+        }
+    }
+    if (out_chunks_opened) *out_chunks_opened = chunks_opened;
+    return 0;
+}
+
+XPV4_API int xpv4_ricci_lid_f64(
+    const xpv4_index_t *idx, const float *K_lift_raw, const float *x, int d_in,
+    double sigma1, double sigma2, double *out_lid, double *out_log_z1, double *out_log_z2)
+{
+    if (!idx || !x || d_in <= 0 || sigma1 <= 0.0 || sigma2 <= sigma1 || idx->dim != d_in + 1)
+        return -1;
+    double beta1 = 1.0 / (sigma1 * sigma1);
+    double beta2 = 1.0 / (sigma2 * sigma2);
+    int ck1 = 0, ck2 = 0;
+    double lz1 = xpv4_fgt_query_logkde(idx, K_lift_raw, x, d_in, (float)beta1, 20.0f, &ck1);
+    double lz2 = xpv4_fgt_query_logkde(idx, K_lift_raw, x, d_in, (float)beta2, 20.0f, &ck2);
+    if (out_log_z1) *out_log_z1 = lz1;
+    if (out_log_z2) *out_log_z2 = lz2;
+    if (out_lid)    *out_lid    = (lz2 - lz1) / log(sigma2 / sigma1);
+    return 0;
+}
+
+XPV4_API int xpv4_dp_sample(
+    const xpv4_index_t *idx, const float *Q, int scale_inv_sqrt_d,
+    double eps, double delta, double delta_u, uint64_t rng_seed,
+    const float *K_raw_opt, int *out_sampled_idx, double *out_delta_cut_used, int *out_chunks_opened)
+{
+    if (!idx || !Q || eps <= 0.0 || delta <= 0.0 || delta >= 1.0 || delta_u <= 0.0) return -1;
+
+    double beta = eps / (2.0 * delta_u);
+    /* Calibrated DP adaptive cutoff (XENO-DP-ORACLE §1): avoids Ne^{-delta_cut} tail breach */
+    double dcut = eps + log((double)idx->n_tokens / delta);
+    if (out_delta_cut_used) *out_delta_cut_used = dcut;
+
+    xpv4_qquant_t qq;
+    quantize_query(Q, idx->dim, idx->d_pad, scale_inv_sqrt_d, &qq);
+
+    int arg_best = 0, dummy_ck = 0;
+    float best_raw = -FLT_MAX;
+    xpv4_argmax_exact(idx, Q, scale_inv_sqrt_d, -FLT_MAX, K_raw_opt, &arg_best, &best_raw, &dummy_ck);
+    double m_best = beta * (double)best_raw;
+
+    /* Level 1 prefix weights over active chunks + Level 2 exact token draw */
+    double *ck_wsum = (double *)calloc((size_t)idx->n_chunks, sizeof(double));
+    if (!ck_wsum) return -2;
+
+    double total_w = 0.0;
+    int chunks_opened = 0;
+    for (int p = 0; p < idx->n_sp; p++) {
+        size_t sp_off = (size_t)p * (size_t)idx->d_pad;
+        float ubox, uball, ms;
+        eval_dual_ub_block(&qq, idx->sp_L + sp_off, idx->sp_U + sp_off, idx->sp_mu + sp_off,
+            idx->sp_sB[p], idx->sp_smu[p], idx->sp_RB[p], &ubox, &uball, &ms);
+        double ub_p = beta * (double)(ubox < uball ? ubox : uball);
+        if (ub_p < m_best - dcut) continue;
+
+        int c0 = p * XPV4_CHUNKS_PER_SP;
+        int c1 = c0 + XPV4_CHUNKS_PER_SP;
+        if (c1 > idx->n_chunks) c1 = idx->n_chunks;
+        for (int c = c0; c < c1; c++) {
+            size_t off = (size_t)c * (size_t)idx->d_pad;
+            eval_dual_ub_block(&qq, idx->ck_L + off, idx->ck_U + off, idx->ck_mu + off,
+                idx->ck_sB[c], idx->ck_smu[c], idx->ck_RB[c], &ubox, &uball, &ms);
+            double ub_c = beta * (double)(ubox < uball ? ubox : uball);
+            if (ub_c < m_best - dcut) continue;
+
+            chunks_opened++;
+            int t0 = c * XPV4_CHUNK_SIZE;
+            int t1 = t0 + XPV4_CHUNK_SIZE;
+            if (t1 > idx->n_tokens) t1 = idx->n_tokens;
+            double cw = 0.0;
+            for (int t = t0; t < t1; t++) {
+                double sc = beta * (double)eval_token_score(idx, &qq, Q, K_raw_opt, t);
+                if (sc >= m_best - dcut) cw += exp(sc - m_best);
+            }
+            ck_wsum[c] = cw;
+            total_w += cw;
+        }
+    }
+
+    if (total_w <= 0.0) {
+        free(ck_wsum);
+        return -3;
+    }
+
+    /* SplitMix64 uniform u in [0, 1) */
+    uint64_t z = rng_seed + 0x9E3779B97F4A7C15ULL;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    z = z ^ (z >> 31);
+    double u = (double)(z >> 11) * (1.0 / 9007199254740992.0);
+    double target = u * total_w;
+
+    double run = 0.0;
+    int chosen_chunk = idx->n_chunks - 1;
+    for (int c = 0; c < idx->n_chunks; c++) {
+        if (ck_wsum[c] <= 0.0) continue;
+        run += ck_wsum[c];
+        if (run >= target) { chosen_chunk = c; target -= (run - ck_wsum[c]); break; }
+    }
+
+    int t0 = chosen_chunk * XPV4_CHUNK_SIZE;
+    int t1 = t0 + XPV4_CHUNK_SIZE;
+    if (t1 > idx->n_tokens) t1 = idx->n_tokens;
+    int sampled = t0;
+    double trun = 0.0;
+    for (int t = t0; t < t1; t++) {
+        double sc = beta * (double)eval_token_score(idx, &qq, Q, K_raw_opt, t);
+        if (sc >= m_best - dcut) {
+            trun += exp(sc - m_best);
+            if (trun >= target) { sampled = t; break; }
+        }
+    }
+
+    free(ck_wsum);
+    if (out_sampled_idx)   *out_sampled_idx   = sampled;
+    if (out_chunks_opened) *out_chunks_opened = chunks_opened;
+    return 0;
+}

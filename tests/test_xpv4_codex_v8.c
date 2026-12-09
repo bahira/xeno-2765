@@ -941,13 +941,238 @@ static void test_13_loop_cg_and_fmm(void) {
     CHECK(max_rel_err < 1e-3, "FMM M=15 constants exceeded 1e-3 relative error!");
 }
 
+/* ============================================================================
+ * Test 14: TOP10-REPORT E1 Blocker Fix — Causal Query (t <= max_tok) + lnZ Merge
+ * ============================================================================ */
+static void test_14_causal_lnz_merge(void) {
+    printf("[14/17] TOP10 E1 Fix: Causal XPv4 prefix/window online lnZ merge vs FP64 oracle...\n");
+    const int N = 4096, D = 64;
+    float *K = (float *)malloc((size_t)N * (size_t)D * sizeof(float));
+    float *V = (float *)malloc((size_t)N * (size_t)D * sizeof(float));
+    uint32_t s = 0xCA05A164u;
+    for (int t = 0; t < N * D; t++) {
+        K[t] = randn_codex(&s) * 0.4f;
+        V[t] = randn_codex(&s);
+    }
+    /* Plant a decoy future needle AFTER causal horizon (must NOT leak!) */
+    float Q[64];
+    for (int d = 0; d < D; d++) Q[d] = randn_codex(&s);
+    for (int d = 0; d < D; d++) {
+        K[(size_t)1500 * D + d] = Q[d] * 1.8f;  /* valid causal hit */
+        K[(size_t)3000 * D + d] = Q[d] * 8.0f;  /* future decoy (must be masked!) */
+    }
+
+    xpv4_index_t *idx = xpv4_create(K, V, N, D, 0);
+    const float beta = 3.0f;
+    const int split_pos = 1800; /* prefix [0..1800] */
+    const int query_pos = 2000; /* local window (1800..2000] */
+
+    /* FP64 exact causal oracle over t in [0..2000] */
+    double inv_sd = 1.0 / sqrt((double)D);
+    double scores[2001];
+    double mx = -1e300;
+    int bf_arg = 0;
+    for (int t = 0; t <= query_pos; t++) {
+        double dot = 0.0;
+        for (int d = 0; d < D; d++) dot += (double)Q[d] * (double)K[(size_t)t * D + d];
+        scores[t] = (double)beta * dot * inv_sd;
+        if (scores[t] > mx) { mx = scores[t]; bf_arg = t; }
+    }
+    double z_ref = 0.0, v_ref[64] = {0};
+    for (int t = 0; t <= query_pos; t++) {
+        double w = exp(scores[t] - mx);
+        z_ref += w;
+        for (int d = 0; d < D; d++) v_ref[d] += w * (double)V[(size_t)t * D + d];
+    }
+    float v_reff[64];
+    for (int d = 0; d < D; d++) v_reff[d] = (float)(v_ref[d] / z_ref);
+    double logz_ref = mx + log(z_ref);
+
+    /* XPv4 prefix [0..1800] (uses delta_cut=14, passes K_raw/V_raw for exact L0) */
+    float v_pref[64];
+    xpv4_thermo_t th_pref;
+    xpv4_query_causal(idx, Q, split_pos, beta, 1, 14.0f, K, V, v_pref, &th_pref);
+
+    /* Local causal window (1800..2000] */
+    double mx_loc = -1e300;
+    for (int t = split_pos + 1; t <= query_pos; t++) if (scores[t] > mx_loc) mx_loc = scores[t];
+    double z_loc = 0.0, v_locd[64] = {0};
+    for (int t = split_pos + 1; t <= query_pos; t++) {
+        double w = exp(scores[t] - mx_loc);
+        z_loc += w;
+        for (int d = 0; d < D; d++) v_locd[d] += w * (double)V[(size_t)t * D + d];
+    }
+    float v_loc[64];
+    for (int d = 0; d < D; d++) v_loc[d] = (float)(v_locd[d] / z_loc);
+    double logz_loc = mx_loc + log(z_loc);
+
+    float v_merged[64];
+    double logz_merged = 0.0;
+    xpv4_softmax_merge(D, v_pref, th_pref.log_z, v_loc, logz_loc, v_merged, &logz_merged);
+
+    double cos_c = vec_cosine(v_merged, v_reff, D);
+    double dlz   = fabs(logz_merged - logz_ref);
+    printf("        causal arg=%d (ref %d, future decoy 3000 ignored) | |dlnZ|=%.2e | cos=%.6f\n",
+           th_pref.argmax, bf_arg, dlz, cos_c);
+    CHECK(th_pref.argmax == 1500 && cos_c > 0.9999 && dlz < 1e-3, "Causal lnZ merge failed");
+
+    xpv4_destroy(idx);
+    free(K); free(V);
+}
+
+/* ============================================================================
+ * Test 15: XENO-HESTON-COV — Single-Pass Covariance Sensitivity (Greeks)
+ * ============================================================================ */
+static void test_15_heston_cov_grad(void) {
+    printf("[15/17] XENO-HESTON-COV: Single-pass exact grad_Q E_beta[V] = beta*Cov(K,V)...\n");
+    const int N = 4096, D = 64;
+    float *K = (float *)malloc((size_t)N * (size_t)D * sizeof(float));
+    float *V = (float *)malloc((size_t)N * (size_t)D * sizeof(float));
+    uint32_t s = 0x4E5709C0u;
+    for (int t = 0; t < N; t++) {
+        for (int d = 0; d < D; d++) K[(size_t)t * D + d] = randn_codex(&s) * 0.35f;
+        /* Nonlinear barrier-like payoff correlated with K[0], K[1] */
+        float k0 = K[(size_t)t * D], k1 = K[(size_t)t * D + 1];
+        V[(size_t)t * D] = sinf(k0 * 2.0f) + 0.5f * k1 * k1;
+        for (int d = 1; d < D; d++) V[(size_t)t * D + d] = 0.0f;
+    }
+    xpv4_index_t *idx = xpv4_create(K, V, N, D, 0);
+    float Q[64];
+    for (int d = 0; d < D; d++) Q[d] = randn_codex(&s) * 0.5f;
+
+    const float beta = 2.0f;
+    double ev = 0.0, grad[64];
+    int ck = 0;
+    int rc = xpv4_cov_grad_f64(idx, Q, beta, 0, 20.0f, K, V, 0, &ev, grad, &ck);
+
+    /* Centered finite difference oracle on Q[0] and Q[1] */
+    double eps_fd = 1e-4;
+    double fd[2];
+    for (int axis = 0; axis < 2; axis++) {
+        double vals[2];
+        for (int dir = -1; dir <= 1; dir += 2) {
+            float Qp[64];
+            memcpy(Qp, Q, sizeof(Qp));
+            Qp[axis] += (float)(dir * eps_fd);
+            double mx = -1e300;
+            double *sc = (double *)malloc((size_t)N * sizeof(double));
+            for (int t = 0; t < N; t++) {
+                double dot = 0.0;
+                for (int d = 0; d < D; d++) dot += (double)Qp[d] * (double)K[(size_t)t * D + d];
+                sc[t] = (double)beta * dot;
+                if (sc[t] > mx) mx = sc[t];
+            }
+            double ws = 0.0, wvs = 0.0;
+            for (int t = 0; t < N; t++) {
+                double w = exp(sc[t] - mx);
+                ws  += w;
+                wvs += w * (double)V[(size_t)t * D];
+            }
+            free(sc);
+            vals[(dir + 1) >> 1] = wvs / ws;
+        }
+        fd[axis] = (vals[1] - vals[0]) / (2.0 * eps_fd);
+    }
+
+    double err0 = fabs(grad[0] - fd[0]);
+    double err1 = fabs(grad[1] - fd[1]);
+    printf("        ev=%.5f | grad[0]=%.6f (FD %.6f, err=%.2e) | grad[1]=%.6f (FD %.6f, err=%.2e) | ck=%d/%d\n",
+           ev, grad[0], fd[0], err0, grad[1], fd[1], err1, ck, N / 16);
+    CHECK(rc == 0 && err0 < 1e-4 && err1 < 1e-4, "Heston single-pass Cov grad mismatch");
+
+    xpv4_destroy(idx);
+    free(K); free(V);
+}
+
+/* ============================================================================
+ * Test 16: XENO-RICCI-DIMENSION — Dual-Scale LID & OOD Void Detector
+ * ============================================================================ */
+static void test_16_ricci_lid(void) {
+    printf("[16/17] XENO-RICCI-DIMENSION: Dual-scale LID (d=2 & d=4) + OOD Void Probe...\n");
+    const int N = 16384, D_IN = 63;
+    float *X = (float *)calloc((size_t)N * (size_t)D_IN, sizeof(float));
+    float *K64 = (float *)malloc((size_t)N * 64u * sizeof(float));
+    uint32_t s = 0x41CC12D0u;
+
+    /* Half 0 (0..8191): uniform box on 2D submanifold centered at c0 = +3.0 along coord 10 */
+    /* Half 1 (8192..16383): uniform box on 4D submanifold centered at c1 = -3.0 along coord 10 */
+    for (int t = 0; t < N; t++) {
+        float *row = X + (size_t)t * (size_t)D_IN;
+        if (t < N / 2) {
+            row[0]  = (lcg_u01(&s) - 0.5f) * 2.0f;
+            row[1]  = (lcg_u01(&s) - 0.5f) * 2.0f;
+            row[10] = 3.0f;
+        } else {
+            for (int d = 0; d < 4; d++) row[d] = (lcg_u01(&s) - 0.5f) * 2.0f;
+            row[10] = -3.0f;
+        }
+    }
+    xpv4_fgt_lift_keys(X, N, D_IN, K64);
+    xpv4_index_t *idx = xpv4_create(K64, NULL, N, 64, 0);
+
+    float x_d2[63]  = {0}; x_d2[10]  = 3.0f;
+    float x_d4[63]  = {0}; x_d4[10]  = -3.0f;
+    float x_ood[63] = {0}; x_ood[10] = 0.0f; x_ood[20] = 6.0f;
+
+    double lid2 = 0.0, lid4 = 0.0, lz_d2_1 = 0.0, lz_d2_2 = 0.0, lz_d4_1 = 0.0, lz_d4_2 = 0.0;
+    double lid_ood = 0.0, lz_ood1 = 0.0, lz_ood2 = 0.0;
+    xpv4_ricci_lid_f64(idx, K64, x_d2,  D_IN, 0.14, 0.24, &lid2,    &lz_d2_1, &lz_d2_2);
+    xpv4_ricci_lid_f64(idx, K64, x_d4,  D_IN, 0.24, 0.34, &lid4,    &lz_d4_1, &lz_d4_2);
+    xpv4_ricci_lid_f64(idx, K64, x_ood, D_IN, 0.14, 0.24, &lid_ood, &lz_ood1, &lz_ood2);
+
+    printf("        Manifold d=2 -> d_hat=%.3f (lnZ1=%.2f) | Manifold d=4 -> d_hat=%.3f (lnZ1=%.2f) | OOD void lnZ1=%.2f\n",
+           lid2, lz_d2_1, lid4, lz_d4_1, lz_ood1);
+    CHECK(fabs(lid2 - 2.0) < 0.25 && fabs(lid4 - 4.0) < 0.35 && lz_ood1 < lz_d2_1 - 50.0,
+          "Ricci LID or OOD void detection failed");
+
+    xpv4_destroy(idx);
+    free(K64); free(X);
+}
+
+/* ============================================================================
+ * Test 17: XENO-DP-ORACLE — Adaptive-Cutoff Differential Privacy Sampler
+ * ============================================================================ */
+static void test_17_dp_oracle(void) {
+    printf("[17/17] XENO-DP-ORACLE: Calibrated delta_cut = eps + ln(N/delta) Exponential Mechanism...\n");
+    const int N = 256, D = 64;
+    float *K = (float *)calloc((size_t)N * (size_t)D, sizeof(float));
+    float Q[64] = {0};
+    Q[0] = 1.0f;
+    /* Two clusters of utilities: 128 items at u=4.0, 128 items at u=2.0 */
+    for (int t = 0; t < N; t++) {
+        K[(size_t)t * D] = (t < 128) ? 4.0f : 2.0f;
+    }
+    xpv4_index_t *idx = xpv4_create(K, NULL, N, D, 0);
+
+    const double eps = 2.0, delta = 1e-6, delta_u = 1.0;
+    /* beta = eps/(2*delta_u) = 1.0; utility gap = 4.0 - 2.0 = 2.0 -> P(top) = 1/(1 + exp(-2.0)) = 0.880797 */
+    double p_expected = 1.0 / (1.0 + exp(-2.0));
+    int top_hits = 0, ck_last = 0;
+    double dcut_used = 0.0;
+    const int DRAWS = 2000;
+    for (int i = 0; i < DRAWS; i++) {
+        int picked = -1;
+        int rc = xpv4_dp_sample(idx, Q, 0, eps, delta, delta_u, (uint64_t)(i + 1), K, &picked, &dcut_used, &ck_last);
+        if (rc == 0 && picked >= 0 && picked < 128) top_hits++;
+    }
+    double emp_p = (double)top_hits / (double)DRAWS;
+    double dcut_ref = eps + log((double)N / delta);
+    printf("        delta_cut=%.3f (ref %.3f) | empirical P(top)=%.4f vs exact DP=%.4f (diff=%.4f)\n",
+           dcut_used, dcut_ref, emp_p, p_expected, fabs(emp_p - p_expected));
+    CHECK(fabs(dcut_used - dcut_ref) < 1e-6 && fabs(emp_p - p_expected) < 0.035,
+          "DP Exponential Mechanism distribution mismatch");
+
+    xpv4_destroy(idx);
+    free(K);
+}
+
 int main(int argc, char **argv) {
     int full_1m = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--full-1m") == 0) full_1m = 1;
     }
 
-    printf("=== XENO-PHOTON MASTER CODEX v8.0 — EMPIRICAL VERIFICATION (%s) ===\n",
+    printf("=== XENO-PHOTON MASTER CODEX v8.0 + PDF JEWELS — VERIFICATION (%s) ===\n",
            full_1m ? "FULL 1M + 24Q BENCH" : "FAST CI SUITE");
     double t_all = xeno_now_sec();
 
@@ -962,6 +1187,10 @@ int main(int argc, char **argv) {
     test_11_omp();
     test_12_plato_svd();
     test_13_loop_cg_and_fmm();
+    test_14_causal_lnz_merge();
+    test_15_heston_cov_grad();
+    test_16_ricci_lid();
+    test_17_dp_oracle();
 
     printf("=== DONE in %.2f s | failures=%d ===\n", xeno_now_sec() - t_all, g_failures);
     return g_failures == 0 ? 0 : 1;

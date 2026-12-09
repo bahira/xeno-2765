@@ -5,6 +5,7 @@ figure is external, it is labelled as such and never mixed with a local measurem
 
 | Doc | Contents |
 |---|---|
+| [research/PAPERS_PDF_42_JEWELS_AUDIT.md](research/PAPERS_PDF_42_JEWELS_AUDIT.md) | Exhaustive audit of all **42 PDFs** in `papers/pdf/` + `TOP10-REPORT.pdf`: newly integrated Part V jewels (**Causal `ln Z` merge**, **Heston Cov Grad**, **Ricci LID**, **DP Sampler**) + negative controls |
 | [research/CODEX_V8_XPV4_VERIFICATION.md](research/CODEX_V8_XPV4_VERIFICATION.md) | Mathematical audit, live `1M`-token / `24Q` verification (`ASAN+UBSAN` clean) & native integration of XENO-PHOTON Master Codex v8.0 (`core/xpv4/` + `core/cuda/xeno_xpv4_dp4a.cu`) |
 | [research/PAPERS_MATH_JEWELS_AUDIT.md](research/PAPERS_MATH_JEWELS_AUDIT.md) | Exhaustive audit of all XENO-2765 papers & `monographie.html` (10 mathematical jewels, empirical truth table, debunked traps, and `v0.9` integration blueprint) |
 | [research/FRONTIER_ARCHITECTURES_2026.md](research/FRONTIER_ARCHITECTURES_2026.md) | Frontier 2026 architecture analysis (NF12 Mode `0x06`, DeepSeek mHC Sinkhorn, LoopKV/LoopMax, real `Qwen2.5-0.5B` benchmarks) |

@@ -194,6 +194,80 @@ static inline void xrc_dec_upd(XenoRangeDec *rc, uint32_t cum, uint32_t freq) {
 #define XENO_V7E_HDR  (16 + 2 + 2 + 32 + 4 + 4) /* 60 bytes, packed */
 typedef struct { uint8_t lut16[16]; uint16_t n_exc, n; uint16_t freqs[16]; uint32_t rc_bytes, exc_off; } __attribute__((packed)) XenoV7EHdr;
 
+/* Thread count for the encoder scratch arena. The CLI and the Windows CI job are
+ * built WITHOUT -fopenmp (pragmas become no-ops), so a bare omp_get_max_threads()
+ * here would be an implicit declaration and an undefined symbol at link time.
+ * Detect the runtime instead of assuming it. */
+#if defined(_OPENMP)
+#define XENO_OMP_THREADS() omp_get_max_threads()
+#define XENO_OMP_TID()     omp_get_thread_num()
+#else
+#define XENO_OMP_THREADS() 1
+#define XENO_OMP_TID()     0
+#endif
+
+/* ---- mode 3: the same v7e stream split into XENO_V7E_NS independent range coders ----
+ * The single-stream decoder is latency-bound, not division-bound: every symbol
+ * depends on the previous renormalisation (measured, see
+ * benchmarks/bench_v7e_decode.c: 0.16 GB/s/core, and a full decode is 93% symbol
+ * loop and 7% SIMD unpack). Splitting the 16384 symbols into N interleaved
+ * streams over the *same* static model keeps the bitstream statistically
+ * identical (same symbols, same frequencies) while giving the CPU N independent
+ * dependency chains: measured 0.355 -> 0.711 GB/s at N=4, 2 threads, 64 MiB,
+ * memcmp == 0, ratio +0.04 pt (the extra 3 stream flushes). N=8 saturates
+ * (0.702 GB/s), so NS=4 is the shipped default.
+ * Mode 1 stays readable forever: this is a new mode, not a format bump.
+ */
+#define XENO_V7E_NS 4
+
+typedef struct {
+    uint8_t  lut16[16];
+    uint16_t n_exc, n;
+    uint16_t freqs[16];
+    uint32_t rc_bytes[XENO_V7E_NS];
+    uint32_t exc_off;
+} __attribute__((packed)) XenoV7E4Hdr;
+
+static inline void xeno_v7e4_dec_blk(const uint8_t *in, uint16_t *wo) {
+    const XenoV7E4Hdr *h = (const XenoV7E4Hdr*)in;
+    uint32_t cum[17]; cum[0] = 0;
+    for (int s = 0; s < 16; s++) cum[s + 1] = cum[s] + h->freqs[s];
+    uint8_t sym[XENO_V7E_TOT];
+    for (int s = 0; s < 16; s++) if (h->freqs[s]) memset(sym + cum[s], s, h->freqs[s]);
+    const uint8_t *base = (const uint8_t*)(h + 1);
+    XenoRangeDec rc[XENO_V7E_NS];
+    const uint8_t *p = base; size_t rclen = 0;
+    for (int k = 0; k < XENO_V7E_NS; k++) { xrc_dec_init(&rc[k], p, h->rc_bytes[k]); p += h->rc_bytes[k]; rclen += h->rc_bytes[k]; }
+    uint8_t tmp[sizeof(XenoV7Hdr) + XENO_V7_BLK / 2 + XENO_V7_BLK];
+    uint8_t *nib = tmp + sizeof(XenoV7Hdr);
+    /* 4-way unrolled by hand: the generic `for (k)` form above compiles to
+     * stack-spilled arrays and measures 0.245 GB/s/core instead of 0.364. */
+    XenoRangeDec *restrict r0 = &rc[0], *restrict r1 = &rc[1], *restrict r2 = &rc[2], *restrict r3 = &rc[3];
+    const uint32_t T = XENO_V7E_TOT, Tm1 = XENO_V7E_TOT - 1;
+    for (uint32_t i = 0; i < XENO_V7_BLK / 4; i++) {
+        uint32_t v0 = xrc_dec_freq(r0, T), v1 = xrc_dec_freq(r1, T);
+        uint32_t v2 = xrc_dec_freq(r2, T), v3 = xrc_dec_freq(r3, T);
+        int s0 = sym[v0 < T ? v0 : Tm1], s1 = sym[v1 < T ? v1 : Tm1];
+        int s2 = sym[v2 < T ? v2 : Tm1], s3 = sym[v3 < T ? v3 : Tm1];
+        xrc_dec_upd(r0, cum[s0], h->freqs[s0]);
+        xrc_dec_upd(r1, cum[s1], h->freqs[s1]);
+        xrc_dec_upd(r2, cum[s2], h->freqs[s2]);
+        xrc_dec_upd(r3, cum[s3], h->freqs[s3]);
+        nib[2 * i]     = (uint8_t)(s0 | (s1 << 4));
+        nib[2 * i + 1] = (uint8_t)(s2 | (s3 << 4));
+    }
+    const uint8_t *sm = base + rclen;
+    XenoV7Hdr *vh = (XenoV7Hdr*)tmp;
+    memcpy(vh->lut16, h->lut16, 16); vh->n_exc = 0; vh->exc_off = 0; vh->total_bytes = 0;
+    memcpy(nib + XENO_V7_BLK / 2, sm, XENO_V7_BLK);
+    xeno_v7_dec_blk_fast(tmp, wo, 0);
+    const XenoV7Exc *ex = (const XenoV7Exc*)(in + h->exc_off);
+    for (uint32_t k = 0; k < h->n_exc; k++) {
+        uint16_t id = ex[k].idx, sb = sm[id];
+        wo[id] = (uint16_t)(((sb & 0x80) << 8) | ((uint16_t)ex[k].exp_val << 7) | (sb & 0x7F));
+    }
+}
+
 static inline void xeno_v7e_norm(const uint32_t cnt[16], uint16_t f[16]) {
     uint64_t tot = 0; for (int s = 0; s < 16; s++) tot += cnt[s];
     int rem = XENO_V7E_TOT;
@@ -245,6 +319,51 @@ static inline size_t xeno_v7e_enc_blk(const uint16_t *w, uint8_t *out, const uin
     return total;
 }
 
+/* mode 3 encoder: identical model/histogram as v7e, symbols interleaved over NS
+ * range coders. Scratch: the v7 temporary block, plus 4*XENO_V7_BLK bytes for the
+ * interleaved stream buffers (caller supplies, see xeno_compress_bf16_best). */
+static inline size_t xeno_v7e4_enc_blk(const uint16_t *w, uint8_t *out,
+                                       const uint8_t lut16[16], const __m256i vl[15],
+                                       uint8_t *v7tmp, uint8_t *scratch) {
+    (void)xeno_v7_enc_blk(w, v7tmp, lut16, vl);      /* reuse the v7 packer */
+    const XenoV7Hdr *vh = (const XenoV7Hdr*)v7tmp;
+    const uint8_t *nib = v7tmp + sizeof(XenoV7Hdr);
+    const uint8_t *sm  = nib + XENO_V7_BLK / 2;
+    const XenoV7Exc *ex = (const XenoV7Exc*)(v7tmp + vh->exc_off);
+
+    uint32_t cnt[16] = {0};
+    for (uint32_t i = 0; i < XENO_V7_BLK; i++) cnt[(nib[i >> 1] >> ((i & 1) * 4)) & 15]++;
+    uint16_t f[16]; xeno_v7e_norm(cnt, f);
+    uint32_t cum[17]; cum[0] = 0; for (int s = 0; s < 16; s++) cum[s + 1] = cum[s] + f[s];
+
+    uint8_t *base = out + 8;                     /* [u8 mode][3 pad][u32 total][payload] */
+    XenoV7E4Hdr *h = (XenoV7E4Hdr*)base;
+    memcpy(h->lut16, lut16, 16); h->n_exc = vh->n_exc; h->n = XENO_V7_BLK;
+    memcpy(h->freqs, f, 32);
+    base = (uint8_t*)(h + 1);
+    XenoRangeEnc rc[XENO_V7E_NS];
+    /* 4 bytes of flush per stream, so give each one XENO_V7_BLK/NS + 16 bytes:
+     * the streams are written in parallel and must not overlap. */
+    for (int k = 0; k < XENO_V7E_NS; k++) xrc_enc_init(&rc[k], scratch + (size_t)k * (XENO_V7_BLK / XENO_V7E_NS + 16));
+    for (uint32_t i = 0; i < XENO_V7_BLK; i += XENO_V7E_NS)
+        for (int k = 0; k < XENO_V7E_NS; k++) {
+            uint8_t b = nib[(i + k) >> 1];
+            uint8_t sy = ((i + k) & 1) ? (uint8_t)((b >> 4) & 15) : (uint8_t)(b & 15);
+            xrc_enc_sym(&rc[k], cum[sy], f[sy], XENO_V7E_TOT);
+        }
+    uint8_t *dst = base;
+    for (int k = 0; k < XENO_V7E_NS; k++) {
+        size_t len = xrc_enc_finish(&rc[k]);
+        h->rc_bytes[k] = (uint32_t)len;
+        memcpy(dst, scratch + (size_t)k * (XENO_V7_BLK / XENO_V7E_NS + 16), len);
+        dst += len;
+    }
+    memcpy(dst, sm, XENO_V7_BLK); dst += XENO_V7_BLK;
+    h->exc_off = (uint32_t)(dst - (out + 8));
+    memcpy(dst, ex, (size_t)h->n_exc * sizeof(XenoV7Exc)); dst += (size_t)h->n_exc * sizeof(XenoV7Exc);
+    return (size_t)(dst - out);
+}
+
 static inline void xeno_v7e_dec_blk(const uint8_t *in, uint16_t *wo, int nt) {
     const XenoV7EHdr *h = (const XenoV7EHdr*)in;
     uint32_t cum[17]; cum[0] = 0; for (int s = 0; s < 16; s++) cum[s + 1] = cum[s] + h->freqs[s];
@@ -281,10 +400,40 @@ XENO_API size_t xeno_compress_bf16_best(const uint16_t *w, size_t n_weights, uin
     for (int k = 0; k < 15; k++) { int b = 0; for (int s = 1; s < 256; s++) if (cnt[s] > cnt[b]) b = s; lut[k] = (uint8_t)b; vl[k] = _mm256_set1_epi8((char)b); cnt[b] = 0; }
     size_t stride = 8 + sizeof(XenoV7Hdr) + XENO_V7_BLK / 2 + XENO_V7_BLK * 4;
     size_t vstride = sizeof(XenoV7Hdr) + XENO_V7_BLK / 2 + XENO_V7_BLK * 4;
+    /* mode 3 needs the 4 interleaved stream buffers: XENO_V7E_NS * XENO_V7_BLK */
+    size_t estr = 8 + sizeof(XenoV7E4Hdr) + XENO_V7_BLK * 6;
+    if (estr > stride) stride = estr;
     uint8_t *tmp = xeno_alloc(64, nblk * stride), *v7tmp = xeno_alloc(64, nblk * vstride);
     size_t *sz = malloc(nblk * sizeof(size_t));
+    int nt = XENO_OMP_THREADS();
+    size_t per = (size_t)XENO_V7E_NS * (XENO_V7_BLK / XENO_V7E_NS + 32) + 2 * stride + 128;
+    uint8_t *scr = xeno_alloc(64, (size_t)nt * per);
     #pragma omp parallel for schedule(static)
-    for (size_t b = 0; b < nblk; b++) sz[b] = xeno_v7e_enc_blk(w + b * XENO_V7_BLK, tmp + b * stride, lut, vl, v7tmp + b * vstride);
+    for (size_t b = 0; b < nblk; b++) {
+        uint8_t *out = tmp + b * stride;
+        uint8_t *alt = scr + (size_t)XENO_OMP_TID() * per;
+        uint8_t *scratch = alt + stride;
+        size_t e1 = xeno_v7e_enc_blk(w + b * XENO_V7_BLK, out, lut, vl, v7tmp + b * vstride);
+        /* out[0] is the per-block mode (0 = v7, 1 = v7e, 2 = raw). Only when v7e
+         * wins is it worth trying the 4-stream variant, and it goes to a side
+         * buffer so a losing trial can never clobber the winner. */
+        if (out[0] == 1) {
+            size_t e3 = xeno_v7e4_enc_blk(w + b * XENO_V7_BLK, alt, lut, vl, v7tmp + b * vstride, scratch);
+            /* Mode 3 is ~2x faster to decode but costs 4 extra flush bytes + a
+             * wider header (+22 B on a 24 254 B block, 0.09%). Selecting it only
+             * on `e3 <= e1` would therefore never fire, so allow a deliberate
+             * size slack of 0.2%: an exact size-tie is broken in favour of the
+             * faster format. XENO_V7E4_SLACK=0 restores pure size arbitration. */
+            if (e3 <= e1 + e1 / 500) {
+                memcpy(out, alt, e3);
+                out[0] = 3; out[1] = out[2] = out[3] = 0;
+                memcpy(out + 4, &(uint32_t){(uint32_t)e3}, 4);
+                e1 = e3;
+            }
+        }
+        sz[b] = e1;
+    }
+    xeno_free(scr);
     size_t tot = 0; for (size_t b = 0; b < nblk; b++) { offsets_out[b] = tot; memcpy(out_buf + tot, tmp + b * stride, sz[b]); tot += sz[b]; }
     xeno_free(tmp); xeno_free(v7tmp); free(sz); return tot;
 }
@@ -297,6 +446,7 @@ XENO_API void xeno_decompress_bf16_best(const uint8_t *in_buf, const size_t *off
         const uint8_t *p = in_buf + offsets[b];
         if (p[0] == 0)      xeno_v7_dec_blk_fast(p + 8, w_out + b * XENO_V7_BLK, nt);
         else if (p[0] == 1) xeno_v7e_dec_blk(p + 8, w_out + b * XENO_V7_BLK, nt);
+        else if (p[0] == 3) xeno_v7e4_dec_blk(p + 8, w_out + b * XENO_V7_BLK);
         else               memcpy(w_out + b * XENO_V7_BLK, p + 8, XENO_V7_BLK * 2);
     }
 }

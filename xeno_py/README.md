@@ -26,9 +26,15 @@ What it is, honestly:
   79.46% / lzma 71.76%, close to the 65.38% BF16 Shannon bound (Codex v2.0,
   section 4.1). v7 alone is 75.13%. Uniform random BF16: 100.05% (v7 alone:
   216.21%). `proof.png` bytes: 100.05% (v7: 186.09%).
-- Trade-off, measured: the entropy-coded block decodes at ~0.47 GB/s here versus
-  ~3.8 GB/s for v7, because v7e uses a scalar range coder. `compress_bf16_v7` /
-  `decompress_bf16_v7` keep the fast fixed format when speed matters more.
+- Trade-off, measured: the single-stream entropy-coded block decodes at
+  ~0.35 GB/s here (2 threads) versus ~3.8 GB/s for v7, because v7e uses a scalar
+  range coder. **Mode 3** (`XENO_V7E_NS = 4` independent range coders over the same
+  model, `core/xeno_cross.h`) decodes at **~0.70 GB/s (2 threads), i.e. 2.0–2.2×
+  faster**, for **+0.06 pt of ratio** (74.08 % vs 74.02 %): the symbols and
+  frequencies are identical, only 3 extra 4-byte flushes plus a wider header are
+  paid. Old mode-1 files stay readable — it is a new mode, not a new format.
+  `compress_bf16_v7` / `decompress_bf16_v7` keep the fixed format when size
+  matters less than speed.
 - `VectorDB` keeps normalized vectors compressed on disk and materializes them
   for the search pass. The GEMV-on-compressed path is not wired here yet.
 

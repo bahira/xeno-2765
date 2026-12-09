@@ -42,9 +42,13 @@ oversubscribing them from Python:
 | current + 2 Python threads (codec without OpenMP) | 0.86 | 0.263 | **2.21×** |
 
 **0 SHA-256 mismatch** on every run (a mismatch aborts before printing). The
-decode itself is the bottleneck (`v7e` range decoder, `0.152 GB/s` here), so the
-gain is mostly thread-level parallelism. Full method, reproduction commands and
-component timings: [`benchmarks/RESULTS_XNT_STREAM_LOAD.md`](benchmarks/RESULTS_XNT_STREAM_LOAD.md).
+decode itself is the bottleneck (`v7e` range decoder), so the gain is mostly
+thread-level parallelism. That decoder is now **~2.0–2.2× faster**: block mode 3
+interleaves the same symbols over 4 independent range coders (identical model,
+`memcmp == 0`, +0.06 pt of ratio) — **0.70 GB/s vs 0.35 GB/s at 2 threads**,
+**0.35 vs 0.16 GB/s per core** ([method, negative results and reproduction](benchmarks/RESULTS_V7E_MULTISTREAM.md)).
+Full method, reproduction commands and component timings:
+[`benchmarks/RESULTS_XNT_STREAM_LOAD.md`](benchmarks/RESULTS_XNT_STREAM_LOAD.md).
 `pack` is also streaming now (`XntShardWriter`: peak RAM = one tensor, not 2× shard).
 
 ## Re-measured claims (2026-12-09) — including what does *not* go faster

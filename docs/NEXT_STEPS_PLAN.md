@@ -52,30 +52,33 @@ Les milestones M1/M2/M3 ne portent plus d'issue ouverte : #20, #21, #22, #23, #2
 
 ## 3. Ce qui reste, par ordre de valeur
 
-### 3.1. Décodeur `v7e` — le seul vrai goulot (priorité haute, non résolu)
+### 3.1. Décodeur `v7e` — **résolu le 2026-12-09** (mode 3, 2.0–2.2×)
 
-Mesures faites (`benchmarks/bench_v7e_decode.c`, 64 MiB, 2 threads, `memcmp == 0`) :
+Mesure de décomposition (32 MiB, 2 threads) : sur un décodage complet de bloc,
+**93 % du temps est la boucle de symboles** (range decoder scalaire) et 7 % le
+désassemblage SIMD. La chaîne `range /= total` → `(code-low)/range` →
+`low += cum*range` → renormalisation est **latence-bornée**, pas division-bornée.
 
-| donnée | ratio | mode | décodage GB/s |
-|---|---|---|---|
-| gaussienne (14 exposants) | 74.02 % | v7e | **0.32–0.35** |
-| asymétrique (3 exposants) | 60.13 % | v7e | 0.33 |
-| bruit (échappement raw) | 100.02 % | raw | **18–28** |
-| gaussienne, 1 thread | 74.02 % | v7e | **0.16–0.17** |
+Ce qui a échoué (mesuré, ne pas réessayer) : une division par symbole + une passe
+de normalisation (378–414 ms vs 195–199 ms, non bit-exact), suppression de la
+copie intermédiaire (toujours plus lent), `code` décrémenté à la place de
+`(code-low)` (exact mais plus lent).
 
-Le rapport 0.33 GB/s vs 27 GB/s **sur le même buffer** dit où est le coût : le
-range-decoder scalaire, pas la bande passante mémoire. Trois réécritures ont été
-essayées (une division par symbole, normalisation en une passe, 2 symboles par
-itération, suppression de la copie intermédiaire nib+mantisse) : **toutes plus
-lentes** (378–414 ms contre 195–199 ms) et **non bit-exactes**. Conclusion
-honnête : la suppression de la copie n'est pas un levier, et le gain suivant
-demande une autre attaque (décodage interleaved 2 flux indépendants, ou table
-`(code, range) -> symbole` précalculée par bloc). À reprendre avec un profileur
-(`perf stat` : IPC et dépendances de branche), pas à l'aveugle.
+Ce qui marche : **mode 3** (`XENO_V7E_NS = 4`), les mêmes symboles interleavés sur
+4 range coders indépendants, modèle identique. Bit-exact, +0.06 pt de ratio,
+**0.70 GB/s (2 threads) et 0.35 GB/s/cœur contre 0.35 / 0.16 avant**, soit
+**2.0–2.2×**. NS=8 sature. Détails et reproduction :
+[`benchmarks/RESULTS_V7E_MULTISTREAM.md`](../benchmarks/RESULTS_V7E_MULTISTREAM.md).
 
-Le décodeur est maintenant sous surveillance de régression en CI
-(`--assert-exact`) : aucun gain de vitesse ne peut être mergé si l'exactitude
-casse.
+Deux pièges documentés dans le code : dérouler les 4 voies à la main (une boucle
+`for k` perd 1.5×), et l'arbitrage de taille pure ne choisissait jamais le format
+le plus rapide (+22 octets sur 24 254) — la règle est maintenant explicite
+(0.2 % de tolérance, égalité en faveur du mode 3).
+
+Ce qui reste ouvert : le décodeur est toujours à ~0.70 GB/s contre 25–28 GB/s pour
+les blocs raw ; le facteur suivant demanderait un profileur matériel (`perf` absent
+du sandbox) et probablement une autre famille d'entropie (tANS vectorisable), pas
+un nouveau micro-réglage du range coder.
 
 ### 3.2. `docs/NEXT_STEPS_PLAN.md` (fait ici)
 

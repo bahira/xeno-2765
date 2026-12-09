@@ -1,0 +1,155 @@
+name: XENO-SPEAR v3–v6 CI (Bit-Exact & Parity)
+
+on:
+  push:
+    branches: [ main, dev ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  c99-avx2-matrix:
+    name: C99/AVX2 Build & CTest (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ubuntu-gcc
+            os: ubuntu-latest
+            cc: gcc
+            shell: bash
+          - name: ubuntu-clang
+            os: ubuntu-latest
+            cc: clang
+            shell: bash
+          - name: windows-mingw64
+            os: windows-latest
+            cc: gcc
+            shell: msys2 {0}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-python
+
+      - name: Setup Python (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install OpenMP & Ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libomp-dev ninja-build
+
+      - name: Configure CMake
+        shell: ${{ matrix.shell }}
+        env:
+          CC: ${{ matrix.cc }}
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DXENO_WARNINGS_AS_ERRORS=ON \
+            -DXENO_BUILD_BENCHMARKS=ON
+
+      - name: Build
+        shell: ${{ matrix.shell }}
+        run: cmake --build build --parallel
+
+      - name: Run CTest (All 14 v3–v6 Parity, Fuzzing & Bit-Exact Suites)
+        shell: ${{ matrix.shell }}
+        env:
+          OMP_NUM_THREADS: 4
+        run: ctest --test-dir build --output-on-failure --verbose
+
+  pytorch-training-parity:
+    name: PyTorch CPU Bindings, CLI & Mini-LLaMA Parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install PyTorch CPU
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+
+      - name: Build shared library (libxeno_spear_v3.so)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON
+          cmake --build build --target xeno_spear_v3 --parallel
+
+      - name: Verify bit-exact audit, promoted norms/ISA, CLI pack/verify & Mini-LLaMA parity
+        env:
+          OMP_NUM_THREADS: 4
+          XENO_NO_JIT_BUILD: "1"
+          PYTHONPATH: bindings/python
+        run: |
+          python - << 'EOF'
+          import tempfile
+          from pathlib import Path
+          import torch
+          from xenocodec import XenoV3Linear, detect_isa, spear_rmsnorm, spear_softmax
+          from xenocodec.cli import cmd_info, cmd_pack, cmd_verify
+
+          print("[ISA]", detect_isa())
+          torch.manual_seed(42)
+          for name, tensor in [
+              ("gauss", torch.randn(256, 512) * 0.02),
+              ("outliers", torch.randn(256, 512) * 0.02 * torch.where(torch.rand(256, 512) < 0.01, 10.0, 1.0)),
+              ("sparse70", torch.where(torch.rand(256, 512) < 0.70, 0.0, torch.randn(256, 512) * 0.01)),
+          ]:
+              lin = XenoV3Linear(512, 256)
+              with torch.no_grad():
+                  lin.weight.copy_(tensor)
+              cb = lin.repack()
+              assert lin.verify_bit_exact(), f"Bit-exact FAIL on {name}"
+              print(f"[PASS] {name}: {100.0 * cb / lin.raw_bf16_bytes:.2f}%")
+
+          x = torch.randn(16, 256)
+          g = torch.ones(256)
+          y_rms = spear_rmsnorm(x, g)
+          ref_rms = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 1e-6) * g
+          assert (y_rms - ref_rms).abs().max().item() < 1e-5, "RMSNorm parity FAIL"
+
+          y_sm = spear_softmax(x)
+          ref_sm = torch.softmax(x, dim=-1)
+          assert (y_sm - ref_sm).abs().max().item() < 1e-5, "Softmax parity FAIL"
+          print("[PASS] Promoted SPEAR RMSNorm & Softmax Python parity")
+
+          with tempfile.TemporaryDirectory() as td:
+              pt_path = Path(td) / "sample_weight.pt"
+              xeno_path = Path(td) / "sample_weight.xeno"
+              torch.save(torch.randn(512, 1024) * 0.02, pt_path)
+              cmd_pack(pt_path, xeno_path)
+              cmd_info(xeno_path)
+              cmd_verify(xeno_path, pt_path)
+          EOF
+          python bindings/python/benchmarks/train_minillama_v3.py --steps 5 --out-json minillama_ci.json
+          python - << 'EOF'
+          import json
+          data = json.load(open("minillama_ci.json"))
+          assert data["xeno_v3"]["bit_exact"] is True, "Post-training bit-exact FAILED"
+          assert data["max_loss_diff"] < 1e-4, f"Loss drift too high: {data['max_loss_diff']}"
+          assert data["xeno_v3"]["ratio_pct"] < 76.0, f"Unexpected compression regression: {data['xeno_v3']['ratio_pct']}%"
+          print(f"[CI PASS] ratio={data['xeno_v3']['ratio_pct']}% | max_loss_diff={data['max_loss_diff']:.2e}")
+          EOF

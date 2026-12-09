@@ -1,0 +1,204 @@
+cmake_minimum_required(VERSION 3.18)
+project(xeno_spear_v3 VERSION 3.0.0 LANGUAGES C)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+# Place all shared libraries (DLLs) and executables together so Windows CTest finds libxeno_spear_v3.dll automatically
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+
+option(XENO_BUILD_BENCHMARKS   "Build v3–v6 combos and benchmarks" ON)
+option(XENO_ENABLE_OPENMP      "Enable OpenMP parallel kernels"    ON)
+option(XENO_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+if(XENO_ENABLE_OPENMP)
+    find_package(OpenMP REQUIRED COMPONENTS C)
+endif()
+
+add_library(xeno_compile_opts INTERFACE)
+if(MSVC)
+    target_compile_options(xeno_compile_opts INTERFACE /O2 /arch:AVX2 /W4)
+    if(XENO_WARNINGS_AS_ERRORS)
+        target_compile_options(xeno_compile_opts INTERFACE /WX)
+    endif()
+else()
+    target_compile_options(xeno_compile_opts INTERFACE -O3 -mavx2 -mfma -Wall -Wextra)
+    if(NOT WIN32)
+        target_compile_definitions(xeno_compile_opts INTERFACE _POSIX_C_SOURCE=200809L)
+    endif()
+    if(XENO_WARNINGS_AS_ERRORS)
+        target_compile_options(xeno_compile_opts INTERFACE -Werror)
+    endif()
+    target_link_libraries(xeno_compile_opts INTERFACE m)
+endif()
+
+# =============================================================================
+# 1. XENO-CC <-> SuperSpear Codegen (deterministic AVX2 epilogue emission)
+# =============================================================================
+set(SPEAR_LEDGER_JSON    "${CMAKE_CURRENT_SOURCE_DIR}/xenocc/ledger/spear_ledger.json")
+set(SPEAR_CODEGEN_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/xenocc/codegen/xenocc_spear_codegen.py")
+set(SPEAR_GEN_DIR        "${CMAKE_CURRENT_BINARY_DIR}/generated/include")
+set(SPEAR_GEN_HEADER     "${SPEAR_GEN_DIR}/generated_spear_epilogues.h")
+
+file(MAKE_DIRECTORY "${SPEAR_GEN_DIR}")
+
+add_custom_command(
+    OUTPUT "${SPEAR_GEN_HEADER}"
+    COMMAND "${Python3_EXECUTABLE}" "${SPEAR_CODEGEN_SCRIPT}"
+            --ledger "${SPEAR_LEDGER_JSON}"
+            --out    "${SPEAR_GEN_HEADER}"
+    DEPENDS "${SPEAR_LEDGER_JSON}" "${SPEAR_CODEGEN_SCRIPT}"
+    COMMENT "[XENO-CC] Emitting AVX2 SPEAR epilogues from spear_ledger.json"
+    VERBATIM
+)
+add_custom_target(spear_codegen ALL DEPENDS "${SPEAR_GEN_HEADER}")
+
+# =============================================================================
+# 2. Core Unified Shared Library: xeno_spear_v3 (v3 codec + v4/v5 promoted APIs)
+# =============================================================================
+add_library(xeno_spear_v3 SHARED
+    core/bf16/xeno_bf16_v3.c
+)
+add_dependencies(xeno_spear_v3 spear_codegen)
+target_include_directories(xeno_spear_v3 PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/bf16"
+    "${CMAKE_CURRENT_SOURCE_DIR}/xenocc/include"
+    "${SPEAR_GEN_DIR}"
+)
+target_link_libraries(xeno_spear_v3 PRIVATE xeno_compile_opts)
+if(XENO_ENABLE_OPENMP)
+    target_link_libraries(xeno_spear_v3 PRIVATE OpenMP::OpenMP_C)
+endif()
+
+set(XENO_PY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/bindings/python/xenocodec")
+add_custom_command(TARGET xeno_spear_v3 POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${XENO_PY_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:xeno_spear_v3>"
+            "${XENO_PY_DIR}/$<TARGET_FILE_NAME:xeno_spear_v3>"
+)
+
+install(TARGETS xeno_spear_v3
+    LIBRARY DESTINATION xenocodec
+    RUNTIME DESTINATION xenocodec
+)
+
+# =============================================================================
+# 3. CTest Parity, Container, Fuzzing, ISA Dispatch & MCP Bridge Suites
+# =============================================================================
+include(CTest)
+
+add_executable(test_codegen_parity
+    xenocc/tests/test_codegen_parity.c
+)
+add_dependencies(test_codegen_parity spear_codegen)
+target_include_directories(test_codegen_parity PRIVATE "${SPEAR_GEN_DIR}")
+target_link_libraries(test_codegen_parity PRIVATE xeno_compile_opts)
+add_test(NAME spear_codegen_parity COMMAND test_codegen_parity)
+
+add_executable(test_xeno_mmap_fuzz
+    tests/test_xeno_mmap_fuzz.c
+)
+target_link_libraries(test_xeno_mmap_fuzz PRIVATE xeno_spear_v3 xeno_compile_opts)
+add_test(NAME xeno_mmap_fuzz_5054 COMMAND test_xeno_mmap_fuzz)
+
+add_executable(test_isa_dispatch
+    tests/test_isa_dispatch.c
+)
+target_link_libraries(test_isa_dispatch PRIVATE xeno_spear_v3 xeno_compile_opts)
+add_test(NAME xeno_isa_dispatch_parity COMMAND test_isa_dispatch --ci)
+
+add_test(
+    NAME v6_mcp_xenocc_bridge
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/xenocc/codegen/mcp_xenocc_bridge.py"
+)
+set_tests_properties(v6_mcp_xenocc_bridge PROPERTIES
+    ENVIRONMENT "CC=${CMAKE_C_COMPILER}"
+)
+
+# =============================================================================
+# 4. v3 Combos & v4–v6 Breakthrough Benchmarks
+# =============================================================================
+if(XENO_BUILD_BENCHMARKS)
+    # --- v3 Combos ---
+    add_executable(combo1_ffn_full
+        usecases/part3/llm_edge/combo1_ffn_full.c
+    )
+    target_link_libraries(combo1_ffn_full PRIVATE xeno_compile_opts)
+    if(XENO_ENABLE_OPENMP)
+        target_link_libraries(combo1_ffn_full PRIVATE OpenMP::OpenMP_C)
+    endif()
+    add_test(NAME combo1_ffn_bitexact COMMAND combo1_ffn_full --ci)
+
+    add_executable(combo2_fintech_v3
+        usecases/part3/fintech_hft/combo2_fintech_v3.c
+    )
+    target_link_libraries(combo2_fintech_v3 PRIVATE xeno_compile_opts)
+    add_test(NAME combo2_fintech_bitexact COMMAND combo2_fintech_v3 --ci)
+
+    add_executable(combo3_symbolic_residual
+        usecases/part3/symbolic_physics/combo3_symbolic_residual.c
+    )
+    target_link_libraries(combo3_symbolic_residual PRIVATE xeno_compile_opts)
+    add_test(NAME combo3_physics_bitexact COMMAND combo3_symbolic_residual)
+
+    # --- v4 Breakthroughs ---
+    add_executable(bench_fused_adamw_repack
+        benchmarks/spear/bench_fused_adamw_repack.c
+    )
+    target_link_libraries(bench_fused_adamw_repack PRIVATE xeno_spear_v3 xeno_compile_opts)
+    if(XENO_ENABLE_OPENMP)
+        target_link_libraries(bench_fused_adamw_repack PRIVATE OpenMP::OpenMP_C)
+    endif()
+    add_test(NAME v4_fused_adamw_repack COMMAND bench_fused_adamw_repack --ci)
+
+    add_executable(bench_kv_cache_xeno
+        benchmarks/spear/bench_kv_cache_xeno.c
+    )
+    target_include_directories(bench_kv_cache_xeno PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/bf16")
+    target_link_libraries(bench_kv_cache_xeno PRIVATE xeno_compile_opts)
+    if(XENO_ENABLE_OPENMP)
+        target_link_libraries(bench_kv_cache_xeno PRIVATE OpenMP::OpenMP_C)
+    endif()
+    add_test(NAME v4_kv_cache_attention COMMAND bench_kv_cache_xeno --ci)
+
+    add_executable(bench_hft_fused_tail
+        benchmarks/spear/bench_hft_fused_tail.c
+    )
+    target_include_directories(bench_hft_fused_tail PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/bf16")
+    target_link_libraries(bench_hft_fused_tail PRIVATE xeno_compile_opts)
+    add_test(NAME v4_hft_fused_tail COMMAND bench_hft_fused_tail)
+
+    # --- v5 Next Steps ---
+    add_executable(bench_progressive_tiers
+        benchmarks/spear/bench_progressive_tiers.c
+    )
+    target_include_directories(bench_progressive_tiers PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/bf16")
+    target_link_libraries(bench_progressive_tiers PRIVATE xeno_compile_opts)
+    add_test(NAME v5_progressive_tiers COMMAND bench_progressive_tiers)
+
+    add_executable(bench_spear_norms
+        benchmarks/spear/bench_spear_norms.c
+    )
+    target_link_libraries(bench_spear_norms PRIVATE xeno_spear_v3 xeno_compile_opts)
+    add_test(NAME v5_spear_norms_parity COMMAND bench_spear_norms --ci)
+
+    # --- v6 Complete ---
+    add_executable(bench_neural_git_3dgs
+        benchmarks/spear/bench_neural_git_3dgs.c
+    )
+    target_include_directories(bench_neural_git_3dgs PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/bf16")
+    target_link_libraries(bench_neural_git_3dgs PRIVATE xeno_compile_opts)
+    add_test(NAME v6_neural_git_3dgs COMMAND bench_neural_git_3dgs)
+
+    add_executable(bench_autotune_cache
+        benchmarks/spear/bench_autotune_cache.c
+    )
+    target_include_directories(bench_autotune_cache PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/bf16")
+    target_link_libraries(bench_autotune_cache PRIVATE xeno_compile_opts)
+    add_test(NAME v6_autotune_cache COMMAND bench_autotune_cache --ci)
+endif()

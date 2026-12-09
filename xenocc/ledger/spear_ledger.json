@@ -1,0 +1,55 @@
+{
+  "ledger_version": "2.4.0",
+  "generated_by": "SuperSpear Pareto NSGA-II Exporter",
+  "target_isa": "x86_64_avx2_fma",
+  "kernels": [
+    {
+      "name": "spear_silu_f32_v3",
+      "op": "silu",
+      "dtype": "f32",
+      "ymm_regs_used": 6,
+      "domain": [
+        -20.0,
+        20.0
+      ],
+      "max_abs_err_bound": 2e-06,
+      "formula": "x / (1 + 2^n * poly5(f)), z = -x*log2(e)"
+    },
+    {
+      "name": "spear_gelu_f32_v3",
+      "op": "gelu",
+      "dtype": "f32",
+      "ymm_regs_used": 7,
+      "domain": [
+        -10.0,
+        10.0
+      ],
+      "max_abs_err_bound": 0.0005,
+      "formula": "x * sigmoid(1.702 * x) via spear_sigmoid_f32"
+    },
+    {
+      "name": "spear_rope_cos_f32_v3",
+      "op": "cos",
+      "dtype": "f32",
+      "ymm_regs_used": 5,
+      "domain": [
+        -100.0,
+        100.0
+      ],
+      "max_abs_err_bound": 2e-06,
+      "formula": "range_reduce_2pi(x) -> minimax deg-8"
+    },
+    {
+      "name": "spear_rope_sin_f32_v3",
+      "op": "sin",
+      "dtype": "f32",
+      "ymm_regs_used": 5,
+      "domain": [
+        -100.0,
+        100.0
+      ],
+      "max_abs_err_bound": 2e-06,
+      "formula": "range_reduce_2pi(x) -> minimax deg-9"
+    }
+  ]
+}

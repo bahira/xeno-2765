@@ -55,3 +55,13 @@ benchmarks/*.dll
 
 # vendored llama.cpp clone + build (recreate via docs/vendor-llama-cpp.md)
 vendor/llama.cpp/
+
+# CMake & XENO-SPEAR v3-v6 local build outputs
+build/
+build-*/
+bindings/python/xenocodec/*.so
+bindings/python/xenocodec/*.dll
+bindings/python/xenocodec/*.dylib
+minillama_ci.json
+*.xeno
+

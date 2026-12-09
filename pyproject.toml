@@ -1,0 +1,21 @@
+[build-system]
+requires = ["scikit-build-core>=0.9", "cmake>=3.18", "ninja"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "xenocodec"
+version = "3.0.0"
+description = "XENO-BF16 v3 bit-exact lossless neural codec + SuperSpear AVX2 algebraic kernels"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Romain Abdel-Aal" }]
+dependencies = ["torch>=2.1"]
+
+[project.scripts]
+xeno = "xenocodec.cli:main"
+
+[tool.scikit-build]
+cmake.version = ">=3.18"
+cmake.build-type = "Release"
+wheel.packages = ["bindings/python/xenocodec"]

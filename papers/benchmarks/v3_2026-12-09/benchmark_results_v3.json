@@ -1,0 +1,109 @@
+{
+  "version": "v3.0",
+  "date": "2026-12-09",
+  "environment": "Linux-4.19.0-gvisor-x86_64 | 8 threads CPU | AVX2 + FMA | GCC 12.2.0 | PyTorch 2.2.2 CPU",
+  "combo1_llm_edge_ffn": {
+    "dims": "4096 -> 11264 -> 4096 (264 MiB BF16)",
+    "ratio_pct": 76.66,
+    "bit_exact": true,
+    "baseline_ms": 46.051,
+    "xeno_spear_ms": 27.813,
+    "speedup": 1.66,
+    "max_abs_err_y": 6.437e-06
+  },
+  "combo2_fintech_v3": {
+    "quotes": 262144,
+    "raw_mib": 8.0,
+    "compressed_mib": 0.74,
+    "ratio_pct": 9.29,
+    "bytes_per_quote": 2.97,
+    "bit_exact": true,
+    "baseline_ns": 23.96,
+    "spear_v3_ns": 4.31,
+    "speedup": 5.56,
+    "max_rel_err": 3.405e-11
+  },
+  "combo3_symbolic_physics": {
+    "samples_fp32": 1048576,
+    "delta_ulp_pct": 90.24,
+    "spear_xeno_pct": 48.31,
+    "compactness_gain": 1.87,
+    "bit_exact": true
+  },
+  "xeno_bf16_v3_6modes_audit": [
+    {
+      "dist": "Poids LLM Gaussiens N(0,0.02)",
+      "ratio_pct": 77.15,
+      "bit_exact": true
+    },
+    {
+      "dist": "Poids LLM Outliers (1% x10)",
+      "ratio_pct": 77.35,
+      "bit_exact": true
+    },
+    {
+      "dist": "Pre-activations SwiGLU N(0,0.50)",
+      "ratio_pct": 75.83,
+      "bit_exact": true
+    },
+    {
+      "dist": "Poids Prunes 2:4 (50% zeros)",
+      "ratio_pct": 56.85,
+      "bit_exact": true
+    },
+    {
+      "dist": "Activations Sparse (70% zeros)",
+      "ratio_pct": 36.83,
+      "bit_exact": true
+    }
+  ],
+  "xenocc_spear_codegen_ci": {
+    "silu_f32_v3_err": 1.663e-06,
+    "gelu_f32_v3_err": 0.0004734,
+    "rope_cos_f32_v3_err": 5.508e-07,
+    "rope_sin_f32_v3_err": 1.547e-07,
+    "all_pass": true
+  },
+  "pytorch_minillama_v3": {
+    "baseline": {
+      "tok_s": 1070.0,
+      "fwd_bwd_ms": 1852.53,
+      "opt_pack_ms": 61.51,
+      "losses": [
+        5.694411,
+        5.025423,
+        4.477968,
+        3.925162,
+        3.620258,
+        3.268753,
+        3.040662,
+        2.941287,
+        2.760602,
+        2.655124
+      ],
+      "ratio_pct": 100.0,
+      "bit_exact": true
+    },
+    "xeno_v3": {
+      "tok_s": 682.7,
+      "fwd_bwd_ms": 2773.77,
+      "opt_pack_ms": 225.99,
+      "losses": [
+        5.694353,
+        5.025473,
+        4.477975,
+        3.925189,
+        3.620269,
+        3.268754,
+        3.040645,
+        2.941297,
+        2.760611,
+        2.655143
+      ],
+      "ratio_pct": 72.09,
+      "bit_exact": true
+    },
+    "speed_ratio": 0.638,
+    "max_loss_diff": 5.799999999922534e-05
+  }
+}

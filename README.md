@@ -64,6 +64,22 @@ there) though it stays bit-exact. Draco/Meshopt rows are **lossy** (quantized ge
 while XENO and deflate are lossless byte-stream codecs, so the .glb rows are context,
 not a fair fight. Oodle is proprietary with no public CLI, so it is not benchmarked here.
 
+## XENO-SPEAR Unified Suite (v3–v6, CMake + CTest + PyTorch)
+
+Unified C99/AVX2/FMA/OpenMP build (`CMakeLists.txt`, `pyproject.toml`, `.github/workflows/ci-xeno-spear.yml`) combining **XENO-BF16 v3** (6 adaptive bit-exact modes + L1-tiled `6×16` GEMM) with **SuperSpear** zero-`libm` algebraic kernels (`SiLU`, `GELU`, `RoPE cos/sin`, `RMSNorm`, `Softmax`, FP64 `Exp2` PMT) and the `.xeno` 64-byte `mmap` container + CRC32. Verified **14/14 CTest suites PASS** under both **GCC 13** and **Clang 18** with `-Wall -Wextra -Werror` (`memcmp == 0` everywhere):
+
+| Module / Suite | Artifact | Ratio (`memcmp == 0`) | Measured Result |
+|---|---|---|---|
+| Core library + promoted v4/v5 APIs | `core/bf16/xeno_bf16_v3.{h,c}`, `xeno_container.h` | 36.9–77.4% (gauss/outliers/sparse) | Runtime CPUID dispatch (`AVX2+FMA`), fused AdamW+repack (**1.41×**), RMSNorm (**2.78×**), Softmax (**7.02×**) |
+| XENO-CC ↔ SuperSpear Codegen + MCP | `xenocc/codegen/{xenocc_spear_codegen,mcp_xenocc_bridge}.py` | — | 4/4 epilogues PASS (`≤ 8 YMM`, `1.55e-7`–`4.73e-4`) + live MCP `-Werror` audit |
+| Combo #1: LLM Edge FFN (`264 MiB`) | `usecases/part3/llm_edge/combo1_ffn_full.c` | **76.66%** (`202.38 MiB`) | **1.66×** on 8T lab (`0.94×` on 2T VM), `max_err = 6.32e-6` |
+| Combo #2 v3 & v4 HFT Tail (`262k–524k`) | `usecases/part3/fintech_hft/combo2_fintech_v3.c`, `benchmarks/spear/bench_hft_fused_tail.c` | **9.29%** (`2.97 B/quote`) | **5.56–6.08×** throughput, p50–p99 **1.15–1.53×**, `max_rel_err = 3.41e-11` |
+| Combo #3 & v6 Neural-Git / Surface | `usecases/part3/symbolic_physics/combo3_symbolic_residual.c`, `benchmarks/spear/bench_neural_git_3dgs.c` | **48.31%** physics · **21.54%** delta · **25.00%** surface | **1.87×** & **2.99×** smaller vs plain Δ-ULP |
+| `.xeno` `mmap` Container + Fuzzing | `tests/test_xeno_mmap_fuzz.c` | **78.71%** + CRC32 | **54/54** edge cases + **5000/5000** random fuzzing PASS (POSIX + Win32) |
+| PyTorch CPU + `xeno` CLI | `bindings/python/xenocodec/{torch_v3,cli}.py` | **72.10%** post-train FFN | Mini-LLaMA 5-step `max_loss_diff = 5.70e-5`, pure-PyTorch `xeno pack/info/verify` PASS |
+
+Build & run all 14 suites: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON && cmake --build build --parallel && ctest --test-dir build --output-on-failure`. Full synthesis & roofline caveats: [`papers/XENO_SPEAR_v6.md`](papers/XENO_SPEAR_v6.md) and [`papers/benchmarks/v3_2026-12-09/`](papers/benchmarks/v3_2026-12-09/).
+
 ## Part III frontier modules (`usecases/part3`)
 
 Twenty-five standalone demos sharing `usecases/part3/xeno_common.h` (its own tANS-11 engine,

@@ -1,6 +1,10 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
+
+import pytest
+
+pytest.importorskip("torch")
 import xeno_py
 from xeno_py import compress_bf16, decompress_bf16, save, load, VectorDB
 from xeno_py.bf16 import f32_to_bf16, bf16_to_f32

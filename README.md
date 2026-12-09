@@ -469,7 +469,7 @@ usecases/        Reproducible domain suites (all memcmp == 0)
   xeno_py/         Python `VectorDB` + native `xpv4.py` (`898.53×` speedup on 256K)
   spear/           v4–v6 breakthroughs (fused AdamW, KV-cache, HFT tail, progressive tiers, norms, Neural-Git, autotune)
   frontier/        2026 frontier architecture benchmarks (NF12, DeepSeek mHC, LoopLM, SubQ/SSA, Plato's Key)
-tests/           21 CTest suites + `test_xeno_py_xpv4.py` + `test_xpv4_codex_v8.c` + `test_xpv4_unprecedented.c` (ASAN+UBSAN verified) + OSFS
+tests/           21 CTest suites + `pytest tests/` (19 tests: `test_xeno_inf.py`, `test_qwen4_xnt_stream.py`, `test_xeno_py_xpv4.py`, `test_fused_adamw_binding.py`) + `test_xpv4_codex_v8.c` + `test_xpv4_unprecedented.c` (ASAN+UBSAN verified) + OSFS
 
 cli/ & bin/      Standalone C CLIs (`xeno`, `xeno_cli`), `bench_repro.{sh,ps1}` & vendored miniz
 osfs/            XENO-OS v2/v3 transparent VFS (Linux LD_PRELOAD + Windows IAT hook + asm)

@@ -60,3 +60,10 @@ sdist.include = [
     "bindings/python/xenocodec/*.py",
 ]
 sdist.exclude = ["*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "xeno_py/tests"]
+# `tests/` contient aussi un générateur de corpus (script, pas des tests) : sans
+# ce filtre il casse la collecte (`python -m pytest tests/` -> 1 ERROR).
+python_files = ["test_*.py"]
+addopts = "-ra"

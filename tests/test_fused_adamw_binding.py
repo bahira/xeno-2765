@@ -11,6 +11,10 @@ import sys
 import time
 from pathlib import Path
 
+
+import pytest  # noqa: E402
+pytest.importorskip("numpy")
+pytest.importorskip("torch")
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

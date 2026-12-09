@@ -113,6 +113,24 @@ jobs:
           cmake --build build --target xeno_spear_v3 xeno_xpv4_codex --parallel
           gcc -O3 -march=native -ffp-contract=off -fopenmp -Wall -Wextra -Werror -std=c99 -shared -fPIC -Icore core/xeno_xpv4_dll.c -o core/libxeno_xpv4.so -lm
 
+      - name: Pytest full suite (includes .xnt stream + XenoInfLinear tests)
+        env:
+          OMP_NUM_THREADS: 1
+          PYTHONPATH: bindings/python
+        run: |
+          # 13 tests (test_qwen4_xnt_stream.py, test_xeno_inf.py) were launched by
+          # no job before this step. Tests needing an optional dependency now skip
+          # cleanly via pytest.importorskip instead of erroring at collection.
+          python -m pytest tests/ -q --maxfail=1
+          # xeno_py/tests was also never run by CI (9 more tests, no torch needed
+          # for most of them once the package imports without PyTorch).
+          python -m pytest xeno_py/tests -q --maxfail=1
+
+      - name: XENO v7e decoder regression (bit-exact + GB/s)
+        run: |
+          gcc -O3 -mavx2 -mfma -fopenmp -I core benchmarks/bench_v7e_decode.c -o /tmp/bench_v7e -lm
+          /tmp/bench_v7e --assert-exact
+
       - name: Verify bit-exact audit, v0.9 APIs, CLI, xeno_py XPv4 & Mini-LLaMA parity
         env:
           OMP_NUM_THREADS: 4
@@ -203,3 +221,46 @@ jobs:
           assert data["xeno_v3"]["ratio_pct"] < 76.0, f"Unexpected compression regression: {data['xeno_v3']['ratio_pct']}%"
           print(f"[CI PASS] ratio={data['xeno_v3']['ratio_pct']}% | max_loss_diff={data['max_loss_diff']:.2e}")
           EOF
+
+  xeno-py-wheel:
+    name: xeno_py wheel (self-contained, no PyTorch)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build wheel (compiles libxeno_core.so from xeno_cross.h)
+        run: |
+          python -m pip install --upgrade pip build "setuptools>=68"
+          cd xeno_py && python -m build --wheel --no-isolation
+
+      - name: Assert the Linux wheel ships a shared library
+        run: |
+          python -m zipfile -l xeno_py/dist/*.whl | grep -q 'libxeno_core.so' \
+            || { echo "libxeno_core.so missing from the wheel"; exit 1; }
+          python -m zipfile -l xeno_py/dist/*.whl | grep -q 'xeno_cross.h' \
+            || { echo "xeno_cross.h missing from the wheel"; exit 1; }
+
+      - name: Install in a clean venv and round-trip without torch/compiler
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install --quiet numpy xeno_py/dist/*.whl
+          # no torch, and no gcc on PATH: the wheel must work on its own
+          env -i PATH=/tmp/venv/bin /tmp/venv/bin/python - << 'PY'
+          import numpy as np
+          import xeno_py
+          from xeno_py.bf16 import f32_to_bf16
+
+          x = np.random.default_rng(1).standard_normal(40000).astype(np.float32) * 0.02
+          bf = f32_to_bf16(x)
+          payload, off = xeno_py.compress_bf16(bf)
+          back = xeno_py.decompress_bf16(payload, off, bf.size)
+          assert np.array_equal(back, bf), "round-trip is not bit-exact"
+          ratio = 100.0 * len(payload) / (bf.size * 2)
+          assert ratio < 100.0, f"no compression: {ratio:.2f}%"
+          print(f"[wheel OK] xeno_py {xeno_py.__version__} ratio={ratio:.2f}% bit-exact")
+          PY

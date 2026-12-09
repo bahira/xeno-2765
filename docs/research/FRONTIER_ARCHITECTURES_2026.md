@@ -122,3 +122,24 @@ All three roadmap items above have been implemented in `core/bf16/xeno_bf16_v3.{
    - `xeno_v3_unpack_pages_bf16`: SubQ/SSA top-4% sparse paged KV over `16,384` tokens jumped from `3.331 ms (0.29×)` scalar to **`0.102 ms` (5.91× speedup vs dense BF16 `0.604 ms`, 32.7× faster than v3 scalar)** @ **75.26%** lossless RAM (`err = 2.235e-08`).
    - `xeno_v3_pack_xor_delta_bf16` / `xeno_v3_unpack_xor_delta_bf16`: FlashLoop inter-loop KV shrinks `75.24% → 21.87%` (**3.44× smaller**, `memcmp == 0`).
 
+---
+
+## 5. Real Trained LLM Weights Validation (`Qwen/Qwen2.5-0.5B` BF16)
+
+Reproducible script: [`benchmarks/frontier/bench_real_safetensors.py`](../../benchmarks/frontier/bench_real_safetensors.py) (`OMP_NUM_THREADS=2`, Linux x86\_64 `AVX2+FMA`, GCC 13 `libxeno_spear_v3.so`, **290/290 tensors `memcmp == 0` PASS** across all **494,032,768** real BF16 parameters):
+
+| Layer Family (`Qwen/Qwen2.5-0.5B`) | Tensors | Raw MiB | XENO v4 (`--flat256`) | Ratio (`--flat256`) | Ratio (row-aligned) | AVX2 Decode |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `embed_tokens` | 1 | 259.66 | 195.85 | **75.43%** | 78.93% | 4.31–5.03 GB/s |
+| `down_proj` (`cols = 4864`, aligned) | 24 | 199.50 | 150.98 | **75.68%** | **75.68%** | 5.67–6.29 GB/s |
+| `gate_proj` (`cols = 896`) | 24 | 199.50 | 150.92 | **75.65%** | 79.12% | 6.42–6.52 GB/s |
+| `up_proj` (`cols = 896`) | 24 | 199.50 | 150.94 | **75.66%** | 79.14% | 6.75–7.05 GB/s |
+| `q_proj` (`cols = 896`) | 48 | 36.79 | 27.85 | **75.70%** | 79.16% | **9.65–9.95 GB/s** |
+| `o_proj` (`cols = 896`) | 24 | 36.75 | 27.82 | **75.69%** | 79.16% | 6.67–7.90 GB/s |
+| `k_proj` / `v_proj` (`cols = 896`) | 96 | 10.52 | 7.96 | **75.74%** | 79.20% | **9.65–10.03 GB/s** |
+| `layernorm` | 49 | 0.08 | 0.06 | **70.69%** | **70.69%** | *(small)* |
+| **Total (Full Model, 290/290 PASS)** | **290** | **942.29** | **712.38** | **75.60%** | **78.35%** | **5.77–6.06 GB/s** |
+
+*Honest note:* In row-aligned GEMM mode, layers with `cols = 896` (`896 = 3×256 + 128`) leave a 128-element raw tail per row (`79.1%`), whereas 256-aligned layers (`down_proj`, `4864`) and `--flat256` storage packing hit **75.60%** across the entire model (`-229.91 MiB` saved, full model decoded in `171 ms` on 2 CPU threads, `memcmp == 0`).
+
+

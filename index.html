@@ -33,12 +33,12 @@
 <body>
 <main>
 <header>
-  <h1>&#9889; XENO</h1>
+  <h1>&#9889; XENO &times; SuperSpear</h1>
   <p class="lead">Lossless compression that beats the lossy ones. Bit-exact everywhere. <code>memcmp == 0</code>. No asterisks.</p>
-  <p class="lead">BF16 weights @ 75% &middot; screen video @ 3.6% &middot; SIMD decode up to 113 GB/s</p>
+  <p class="lead">BF16 v4 Mode <code>0x06</code> @ 75.6% (13.1 GB/s AVX2) &middot; real Qwen2.5-0.5B 290/290 exact &middot; zero-libm DeepSeek mHC 6.65&times; &middot; screen video 3.6%</p>
   <div class="badges">
-    <span>C99</span><span>AVX2</span><span>x86_64 asm</span><span>tANS</span><span>range coding</span>
-    <span>Windows</span><span>Linux</span>
+    <span>v0.7.0</span><span>C99</span><span>AVX2 / FMA</span><span>x86_64 asm</span><span>tANS</span>
+    <span>PyTorch CPU</span><span>16/16 CTest CI</span><span>Windows</span><span>Linux</span>
   </div>
 </header>
 
@@ -46,17 +46,25 @@
 <p>Generic compressors see bytes. XENO sees the physics of the data: float exponent
 distributions, temporal autocorrelation, sensor dynamics, planar image structure. It routes
 each stream to the transform that matches its statistics, then vectorizes the decode path
-(<code>vpshufb</code>, fused loads, non-temporal stores, BMI2 bit extraction, hand-written
-assembly where gcc gave up 1.25&ndash;1.61&times;). Every result is verified bit-exact, not
+(Mode <code>0x06</code> NF12-style shift-nibble AVX2, <code>vpshufb</code>, fused loads, BMI2,
+and SuperSpear zero-<code>libm</code> algebraic kernels). Every result is verified bit-exact, not
 &ldquo;visually identical&rdquo;.</p>
 <div class="grid">
-  <div class="card"><b>75.11%</b><small>BF16 AI weights (v7), 60&ndash;113 GB/s decode</small></div>
-  <div class="card"><b>3.60%</b><small>screen capture video, 4.5&times; smaller than FFV1</small></div>
-  <div class="card"><b>3.71&times;</b><small>progressive inference, 4-bit tier, cos 0.9997 @ 8-bit</small></div>
-  <div class="card"><b>5.08&times;</b><small>16 model variants (SWARM), 0 ms hot-swap</small></div>
+  <div class="card"><b>75.60% &middot; 290/290</b><small>Real Qwen2.5-0.5B BF16 (494M params, 942&rarr;712 MiB, 5.77&ndash;10.0 GB/s, <code>memcmp == 0</code>)</small></div>
+  <div class="card"><b>13.12 GB/s</b><small>XENO-BF16 v4 Mode <code>0x06</code> AVX2 (2.2&times; vs NF12, 36.8&ndash;56.8% on sparse/pruned)</small></div>
+  <div class="card"><b>6.20&ndash;6.65&times;</b><small>DeepSeek mHC 4&times;4 Sinkhorn-Knopp zero-<code>libm</code> AVX2 (<code>err = 7.45e-7</code>, C99 + PyTorch)</small></div>
+  <div class="card"><b>5.91&times; &middot; 21.87%</b><small>SubQ/SSA Top-4% Paged KV (16k tok) &amp; LoopLM/FlashLoop inter-loop XOR-delta</small></div>
+  <div class="card"><b>3.60%</b><small>Screen capture video, 4.5&times; smaller than FFV1 @ 45 fps lossless</small></div>
+  <div class="card"><b>9.29% &middot; 6.08&times;</b><small>HFT L3 quotes (2.97 B/quote) fused zero-buffer into SPEAR FP64 pricing</small></div>
 </div>
-<p style="color:var(--dim);font-size:.9rem">Machine: i7-7660U, 2C/4T. Speedups need bandwidth and cores;
-on 2 cores the ratios and exactness hold, the speedups shrink. Both are published.</p>
+<p style="color:var(--dim);font-size:.9rem">Verified 16/16 CTest PASS under Ubuntu GCC 13, Ubuntu Clang 18, Windows MinGW64 (<code>-Werror</code>) &amp; PyTorch CPU. Honest hardware caveats (2C vs 8C rooflines &amp; where XENO loses) are published in the README.</p>
+
+<h2>v0.7 Frontier &amp; Unified Suite</h2>
+<ul class="links">
+  <li><a href="docs/research/FRONTIER_ARCHITECTURES_2026.md">2026 Frontier Architectures &amp; Empirical Synergies</a><span>NyoomFloat12 Mode <code>0x06</code>, DeepSeek mHC, LoopLM/Ouro/FlashLoop, SubQ/SSA, Plato&rsquo;s Key &amp; real Qwen2.5-0.5B</span></li>
+  <li><a href="papers/XENO_SPEAR_v6.md">XENO &times; SuperSpear v3&ndash;v6 Synthesis</a><span>unified CMake/CTest/PyTorch suite, fused AdamW+repack, HFT tail, progressive tiers, Neural-Git</span></li>
+  <li><a href="https://github.com/bahira/xeno-2765/releases/tag/v0.7.0">Release v0.7.0</a><span>Mode <code>0x06</code> NF12-AVX2, promoted mHC Sinkhorn (C99 + PyTorch), XENO-LoopKV paged &amp; XOR-delta APIs</span></li>
+</ul>
 
 <h2>Papers</h2>
 <ul class="links">
@@ -81,9 +89,10 @@ on 2 cores the ratios and exactness hold, the speedups shrink. Both are publishe
 
 <h2>Code and tracking</h2>
 <ul class="links">
-  <li><a href="https://github.com/bahira/xeno-2765">GitHub repository</a><span>source, tests, benchmarks</span></li>
+  <li><a href="https://github.com/bahira/xeno-2765">GitHub repository</a><span>source, 16 CTest suites, benchmarks</span></li>
+  <li><a href="https://github.com/bahira/xeno-2765/releases">Releases</a><span>v0.7.0 release notes &amp; reproducible one-liners</span></li>
   <li><a href="https://github.com/bahira/xeno-2765/issues">Issues</a><span>open work and evidence per issue</span></li>
-  <li><a href="https://github.com/bahira/xeno-2765/milestones">Milestones</a><span>M1 retrieval &middot; M2 dense inference &middot; M3 compression frontier &middot; M4 integration</span></li>
+  <li><a href="https://github.com/bahira/xeno-2765/milestones">Milestones</a><span>v0.6 &amp; v0.7 closed &middot; open hardware/integration milestones</span></li>
   <li><a href="README.md">README</a><span>the full numbers table and public-corpus shootout</span></li>
 </ul>
 

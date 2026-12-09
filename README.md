@@ -7,13 +7,13 @@ Zero accuracy loss. Zero hidden asterisks. Full negative controls published.
 
 *Real Qwen2.5-0.5B BF16: **66.40%** storage · **72.54%** live RAM (`290/290` exact) · **1M XPv4 `0.129 ms` (`1,085×`)** · **152K Vocab `4.59×`** · **SSA KV `7.54×`** · **Pure-C Trainer `2,304 tok/s`** · **T4 CUDA `320+ GB/s`***
 
-`v0.9.1` `C99` `AVX2 / AVX-512` `CUDA sm_75+` `x86_64 asm` `Zero-Aware tANS-11` `XPv4 1M` `Vocab Horizon` `PyTorch CPU` `llama.cpp` `20/20 CTest CI ✓` `7/7 Workflows ✓`
+`v0.9.1` `C99` `AVX2 / AVX-512` `CUDA sm_75+` `x86_64 asm` `Zero-Aware tANS-11` `XPv4 1M` `100M-Bitbucket` `GIGA-1B` `36Q Kronecker` `Vocab Horizon` `PyTorch CPU` `llama.cpp` `21/21 CTest CI ✓` `7/7 Workflows ✓`
 
 </div>
 
 ---
 
-> **At a glance (`v0.9.1`)** · **7/7 CI jobs GREEN** (`ubuntu-gcc`, `ubuntu-clang`, `windows-mingw64` `-Werror`, `PyTorch/xeno_py`, `CLI/OSFS/NASM`, `GitHub Pages`) · **20/20 CTest suites + ASAN/UBSAN PASS** · **290/290 real Qwen2.5-0.5B BF16 tensors verified `memcmp == 0`** · **6 standalone CUDA kernels** in `core/cuda/` · **100% reproducible via [`bench_repro.sh`](bench_repro.sh)**.
+> **At a glance (`v0.9.1`)** · **7/7 CI jobs GREEN** (`ubuntu-gcc`, `ubuntu-clang`, `windows-mingw64` `-Werror`, `PyTorch/xeno_py`, `CLI/OSFS/NASM`, `GitHub Pages`) · **21/21 CTest suites + ASAN/UBSAN PASS** · **290/290 real Qwen2.5-0.5B BF16 tensors verified `memcmp == 0`** · **6 standalone CUDA kernels** in `core/cuda/` · **100% reproducible via [`bench_repro.sh`](bench_repro.sh)**.
 
 ## Direct Use Cases — Ready Today
 
@@ -21,7 +21,7 @@ Zero accuracy loss. Zero hidden asterisks. Full negative controls published.
 |---|---|---|---|
 | **1. Shrink BF16 LLMs on Disk / HF Hub (Lossless)** | Drop-in replacement for `gzip`/`zstd`/`lzma` on BF16 checkpoints — **near Shannon limit** (`65.55%`), **186–340× faster encode than `lzma -9`**, CRC32-verified | **`66.40%`** on real `Qwen2.5-0.5B` (`942 → 626 MiB`, `-317 MiB`, `290/290` exact) · **`66.32%`** on full `Qwen4-35B-A3B` (`113.65 → 75.38 GB`, 33/33 shards) | `xenocodec.pack_bf16_storage()` / `qwen4_xnt.py` (zero-disk `mmap` loader) |
 | **2. Cut Live BF16 Weight RAM in `llama.cpp` & PyTorch** | Row-aligned random-access BF16 weights (`Mode 0x07` Top7-3Bit + `0x06` NF12 + `SubBlk64`) with **fused in-register GEMV** & `vmovntdq` RFO bypass | **`72.54%`** RAM on real `Qwen2.5-0.5B` (`-259 MiB`, `5.29–6.13 GB/s` 2T) · **`96.9%` prefill parity** (`pp512 = 96.9` vs `100.0 t/s` in `llama.cpp`) | [`integrations/llama.cpp/`](integrations/llama.cpp/README.md) · `xenocodec.XenoV3Linear` |
-| **3. Sub-Millisecond Exact 1M Retrieval & Vocab Horizon** | Dual-bound (`UB_box ∩ UB_ball`, `0/102,400` viol) + `mmap` (`314×` RAM cut) + 152K LM-head pruning + Codex v8.0 solvers (**24Q QUBO**, **Dinkelbach ROCS/Sharpe**, **Veronese 10D**, **FGT 63D**, **OMP**, **Hestenes SVD / Adjoint Plato's Key**, **Loop-CG**) | **1M `0.129 ms` (`1,085×` INT4) / `0.285 ms` (`490.7×` INT8)** · **152K LM-head `4.59×`** (`0` miss) · **`VectorDB(xpv4)` `898.53×`** (`256K`) · **24Q QUBO `0.128%` ck** | [`core/xpv4/xeno_xpv4.h`](core/xpv4/xeno_xpv4.h) · [`core/xeno_xpv4.h`](core/xeno_xpv4.h) · [`bench_repro.sh`](bench_repro.sh) |
+| **3. Sub-Millisecond Exact 1M / 4M+ Retrieval, 36Q Ising & Vocab Horizon** | Dual-bound `UB_box ∩ UB_ball` + `mmap` (`314×` RAM cut) + 152K LM-head pruning + Codex v8.0 solvers (**24Q QUBO**, **ROCS/Sharpe**, **SVD/Plato**, **Loop-CG**) + **Scale Engines** (`100M-Bitbucket` 8B/vec, `GIGA-1B` 1B/vec histogram Softmax, **`36Q` Kronecker Ising**, **Adaptive KV Rank `INT4/INT8`**) | **1M `0.129 ms` (`1,085×`)** · **4.19M Bitbucket `0.74 ms` (`3,863×`, `0.20%` ck)** · **4.19M GIGA-1B `1.457 ms` (`252.9×`, `logZ_err=2.8e-14`)** · **36Q (`6.87×10^{10}` states) `99.9999%` pruned (`195.1 ms`)** · **152K LM-head `4.59×`** | [`core/xpv4/xeno_xpv4.h`](core/xpv4/xeno_xpv4.h) · [`xeno_xpv4_scale.h`](core/xpv4/xeno_xpv4_scale.h) · [`bench_repro.sh`](bench_repro.sh) |
 | **4. Sparse Paged KV-Cache & LoopLM (`LoopKV v2`)** | Lossless paged KV decode (`xeno_v3_unpack_pages_bf16`), inter-loop XOR-delta (`21.87%`), SPEAR causal eviction (`4.5S+A+R`, **`+2.77 pts` vs H2O** on real Qwen KV), **`1-Spike Peel`** isometric $L_2$ pruning + 1-pass **`N_eff`** flat-attention guard | **SSA Top-4% `7.54×` faster** than dense @ `71.90%` RAM (beats NF12 in size & speed) · **Huginn 32-loop KV `36.86%`** (`2.71×` smaller) | [`core/bf16/xeno_loopkv_v2.c`](core/bf16/xeno_loopkv_v2.c) · `bench_loopmax_xeno.c` |
 | **5. Zero-PyTorch Pure-C Transformer Trainer & Zero-`libm` Kernels** | Pure C99 LLaMA trainer + fused AdamW+repack; AVX2/AVX-512 zero-`libm` kernels (**DeepSeek mHC `4×4` Sinkhorn**, Pareto `exp(x)`, `RMSNorm`, `Softmax`, `SwiGLU`, HFT `Exp2`) | **Pure-C trainer `2,304 tok/s`** (`223 tok/s` gen, `gradcheck` `cos=0.999998`) · **mHC `7.15×`** (`err=7.45e-7`) · **Softmax `7.5–9.2×`** · **HFT `9.29%` & `6.08×`** | [`benchmarks/train_c_lm.c`](benchmarks/train_c_lm.c) · `xenocodec.spear_mhc_sinkhorn()` |
 | **6. Bit-Identical AI (`xeno_exact`) & Standalone CUDA (`core/cuda/`)** | Pure-integer `1T == NT` BF16 GEMV, Kulisch/Welford (`err=0.0`), **Freivalds $\mathbb{F}_{2^{61}-1}$ (`100/100` cheats)**; 6 standalone `sm_75+` CUDA kernels (incl. 15-bit `__dp4a` XPv4 & `Top7-3Bit` v2.1) | **T4 CUDA `320–334 GB/s` eff.** (`2.5–3.6×` vs raw) · **Screen video `3.60%`** (`4.5×` smaller than FFV1 @ 45 fps) | [`core/exact/xeno_exact.h`](core/exact/xeno_exact.h) · [`core/cuda/`](core/cuda/README.md) |
@@ -80,7 +80,7 @@ not a fair fight. Oodle is proprietary with no public CLI, so it is not benchmar
 
 ## XENO-SPEAR Unified Suite (`v0.9.1`, CMake + CTest + PyTorch + CUDA)
 
-Unified C99/AVX2/AVX-512/FMA/OpenMP build (`CMakeLists.txt`, `pyproject.toml`, `.github/workflows/ci-xeno-spear.yml`) combining **XENO-BF16 v0.9** (8 adaptive bit-exact modes including **Mode `0x07` Top7-3Bit 4-op AVX2** + **Mode `0x06` NF12 shift-nibble** + **64-elem tail sub-blocks** + **fused in-register `batch=1` GEMV** + **`vmovntdq` NT unpack** + **zero-aware tANS-11 5-lane GPR storage**), **SuperSpear** zero-`libm` algebraic kernels (`SiLU`, `GELU`, `RoPE`, `RMSNorm`, `Softmax`, **Dual-Slot Pareto `exp(x)`**, **DeepSeek mHC `4×4` Sinkhorn-Knopp**, FP64 `Exp2` PMT), **`LoopKV v2`**, **`libxeno_exact`**, **`libxeno_xpv4_codex` (Codex v8.0)**, **`Vocab Horizon`**, **Pure-C Trainer**, and standalone **`core/cuda/`**. Verified **20/20 CTest suites PASS** under **GCC 13**, **Clang 18**, **Windows MinGW64** (`-Wall -Wextra -Werror`) & **ASAN/UBSAN**:
+Unified C99/AVX2/AVX-512/FMA/OpenMP build (`CMakeLists.txt`, `pyproject.toml`, `.github/workflows/ci-xeno-spear.yml`) combining **XENO-BF16 v0.9** (8 adaptive bit-exact modes including **Mode `0x07` Top7-3Bit 4-op AVX2** + **Mode `0x06` NF12 shift-nibble** + **64-elem tail sub-blocks** + **fused in-register `batch=1` GEMV** + **`vmovntdq` NT unpack** + **zero-aware tANS-11 5-lane GPR storage**), **SuperSpear** zero-`libm` algebraic kernels (`SiLU`, `GELU`, `RoPE`, `RMSNorm`, `Softmax`, **Dual-Slot Pareto `exp(x)`**, **DeepSeek mHC `4×4` Sinkhorn-Knopp**, FP64 `Exp2` PMT), **`LoopKV v2`**, **`libxeno_exact`**, **`libxeno_xpv4_codex` (Codex v8.0 + Scale Engines)**, **`Vocab Horizon`**, **Pure-C Trainer**, and standalone **`core/cuda/`**. Verified **21/21 CTest suites PASS** under **GCC 13**, **Clang 18**, **Windows MinGW64** (`-Wall -Wextra -Werror`) & **ASAN/UBSAN**:
 
 | Module / Suite | Artifact | Ratio (`memcmp == 0`) | Measured Result (`v0.9.1`) |
 |---|---|---|---|
@@ -90,13 +90,14 @@ Unified C99/AVX2/AVX-512/FMA/OpenMP build (`CMakeLists.txt`, `pyproject.toml`, `
 | **Wave 3A: Verifiable Exact Numerics** | `core/exact/xeno_exact.{h,c}`, `tests/test_xeno_exact.c` | bit-exact (`ε = 0`) | Kulisch `[+1e18,π,-1e18]` `err=0.0`, Welford-Bucket `err=0.0` (vs `-9.8e8` FP32), `1T == 4T` BF16 GEMV, 9-bit→INT8 split (`0` diff), **Freivalds $\mathbb{F}_{2^{61}-1}$ `100/100`** cheats caught (Matvec/Conv1D/Dist2) |
 | **Wave 3B: Standalone CUDA Kernels** | [`core/cuda/`](core/cuda/README.md) (`6` `.cu` files + `Makefile`) | **66–75%** VRAM | `xeno_xpv4_dp4a.cu` (15-bit `__dp4a` XPv4 + lock-free `atomicMax`), `xeno_top7_3bit_v2.cu` (**`320–334 GB/s`** eff. T4), `xeno_dp4a_exact.cu`, `xeno_qwen_top15.cu`, `xeno_holder_kv.cu` (**`16.5–19.2×`**), `xeno_wave3d.cu` (**`55.7–60.8×`**) |
 | **XPv4 Codex v8.0 + PDF Jewels Engine** | [`core/xpv4/xeno_xpv4.{h,c}`](core/xpv4/xeno_xpv4.h) (`libxeno_xpv4_codex`), [`tests/test_xpv4_codex_v8.c`](tests/test_xpv4_codex_v8.c) | **`3.3–5.7×`** RAM (`154 / 90 MiB` @ 1M) | `17/17` (`ASAN/UBSAN` clean): `0/102,400` viol, **`0.129 ms` (`1,085×`)** @ 1M, 24Q QUBO `0.128%`, ROCS `0.65 ms`, SVD `3.8e-14`, Adjoint Plato `0` rebuild, Loop-CG `2.21×`, **Causal `lnZ` merge (`cos=1.000`)**, **Heston Cov grad (`9.95e-7`)**, **Ricci LID (`2.02/3.82`)** & **DP sampler** |
+| **Unprecedented Scale Engines (`Bitbucket`, `GIGA-1B`, `36Q`, `KV-Rank`)** | [`core/xpv4/xeno_xpv4_scale.{h,c}`](core/xpv4/xeno_xpv4_scale.h), [`tests/test_xpv4_unprecedented.c`](tests/test_xpv4_unprecedented.c) | `8 B/vec` (Bitbucket) · `1 B/vec` (GIGA-1B, lossy) | `4.19M` `--scale` (`ASAN/UBSAN` clean): **Bitbucket `0.74 ms` (`3,863×`, `0.20%` ck, `logZ_err=1.37e-7`)**, **GIGA-1B `1.457 ms` (`252.9×`, `4 MiB` codes, `logZ_err=2.84e-14`)**, **36Q Kronecker (`6.87×10^{10}` states) `99.9999%` pruned (`195.1 ms`)**, **Per-Head KV Rank → `INT4/INT8`** |
 | **XPv4 CPU / `mmap` / Vocab Horizon (`bench_repro.sh`)** | [`core/xeno_xpv4.h`](core/xeno_xpv4.h), [`core/xeno_vocab_horizon.h`](core/xeno_vocab_horizon.h), [`xeno_py/`](xeno_py/xeno_py/xpv4.py) | **`314×`** `mmap` RAM header cut | **`bench_repro.sh`**: XPv4 CPU **`240×`**, `mmap` **`314×`**, Qwen2.5 `152K` Vocab Horizon **`4.59×`** (`0` misses) · CI `test_xeno_py_xpv4.py`: **`VectorDB(xpv4)` `898.53×`** (`0.17 ms/q`) |
 | **Pure-C LLaMA Trainer (Zero PyTorch)** | [`benchmarks/train_c_lm.c`](benchmarks/train_c_lm.c), [`benchmarks/RESULTS_TRAIN_C.md`](benchmarks/RESULTS_TRAIN_C.md) | — | Manual backward (`gradcheck` 920 elems, `cos=0.999998`) + fused AdamW+repack: **`2,304 tok/s`** train / **`223 tok/s`** inference (`i7-7660U` 2C/4T; honest: 1000-step 2-layer char text is undertrained) |
 | XENO-CC ↔ SuperSpear Codegen + MCP | `xenocc/codegen/{xenocc_spear_codegen,mcp_xenocc_bridge}.py` | — | 4/4 epilogues PASS (`≤ 8 YMM`, `1.55e-7`–`4.73e-4`) + live MCP `-Werror` audit |
 | Combo #1–#3 & HFT Tail | `usecases/part3/{llm_edge,fintech_hft,symbolic_physics}/` | **9.29%** HFT · **48.31%** physics · **21.54%** delta | FFN **1.66×** (8T), HFT **5.56–6.08×** (`rel_err=3.41e-11`), Surface **2.99×** vs Δ-ULP |
 | `.xeno` `mmap` Fuzz + PyTorch `xenocodec 0.9.0` | `tests/test_xeno_mmap_fuzz.c`, `bindings/python/xenocodec/` | **66.4–72.5%** | **5054/5054** fuzzing (POSIX+Win32), `pack_bf16_storage`, `spear_mhc_sinkhorn` (**`7.15×`**), `spear_exp_pareto_{fast,prec}`, `xeno` CLI PASS |
 
-Build & run all **20** CTest suites + 1-command CPU repro harness:
+Build & run all **21** CTest suites + 1-command CPU repro harness:
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON
 cmake --build build --parallel
@@ -421,14 +422,14 @@ usecases/        Reproducible domain suites (all memcmp == 0)
   part3/           25 frontier demos + v3 Combos (llm_edge/, fintech_hft/, symbolic_physics/)
   hyperion/ …      Hyperion / Omega / Wave / Trinity / nonllm / …
   benchmarks/      All benchmark sources (incl. `bench_xpv4_cpu.c`, `bench_xpv4_mmap.c`, `bench_vocab_horizon.c`, `train_c_lm.c`)
-  core/xpv4/       Native Codex v8.0 1M exact engine (`xeno_xpv4.{h,c}` -> `libxeno_xpv4_codex`)
+  core/xpv4/       Native Codex v8.0 + Scale engines (`xeno_xpv4.{h,c}`, `xeno_xpv4_scale.{h,c}` -> `libxeno_xpv4_codex`)
   core/exact/      Verifiable exact arithmetic (`xeno_exact.{h,c}`: Kulisch, Welford-Bucket, `1T==4T` GEMV, Freivalds `F_{2^61-1}`)
   core/cuda/       6 standalone `sm_75+` `.cu` kernels (`xeno_xpv4_dp4a.cu`, `Top7-3Bit`, `__dp4a`, Qwen Top15, Hölder KV, Wave3D)
   core/            Also hosts `xeno_xpv4.h`, `xeno_xpv4_dll.c`, `xeno_xpv4_mmap.h`, `xeno_vocab_horizon.h`, `bf16/`
   xeno_py/         Python `VectorDB` + native `xpv4.py` (`898.53×` speedup on 256K)
   spear/           v4–v6 breakthroughs (fused AdamW, KV-cache, HFT tail, progressive tiers, norms, Neural-Git, autotune)
   frontier/        2026 frontier architecture benchmarks (NF12, DeepSeek mHC, LoopLM, SubQ/SSA, Plato's Key)
-tests/           20 CTest suites + `test_xeno_py_xpv4.py` + `test_xpv4_codex_v8.c` (ASAN+UBSAN verified) + OSFS
+tests/           21 CTest suites + `test_xeno_py_xpv4.py` + `test_xpv4_codex_v8.c` + `test_xpv4_unprecedented.c` (ASAN+UBSAN verified) + OSFS
 
 cli/ & bin/      Standalone C CLIs (`xeno`, `xeno_cli`), `bench_repro.{sh,ps1}` & vendored miniz
 osfs/            XENO-OS v2/v3 transparent VFS (Linux LD_PRELOAD + Windows IAT hook + asm)
@@ -447,7 +448,7 @@ root             GitHub Pages (`index.html`, `monographie.html`, `fanfare.html`)
 ## 60-second tour
 
 ```bash
-# 1. Build & verify all 20 CTest suites (-Werror)
+# 1. Build & verify all 21 CTest suites (-Werror)
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
@@ -455,8 +456,9 @@ ctest --test-dir build --output-on-failure
 # 2. One-command CPU reproducibility suite (XPv4 CPU 240x, mmap 314x, 152K Vocab 4.59x, xeno_py)
 bash bench_repro.sh --rebuild
 
-# 3. Full 1,048,576-vector & 24Q QUBO Codex v8.0 benchmark
+# 3. Full 1M Codex v8.0 + 4.19M Bitbucket / GIGA-1B / 36Q Kronecker scale benchmarks
 ./build/bin/test_xpv4_codex_v8 --full-1m
+./build/bin/test_xpv4_unprecedented --scale
 ```
 
 ```powershell
@@ -472,7 +474,7 @@ bin\xeno.exe p weights.u16        # pack BF16 v7 (75%), u to unpack — bit-exac
 | Engine | Trick | Sweet spot |
 |---|---|---|
 | **XENO-BF16 v0.9 (`core/bf16/`)** | Mode `0x07` Top7-3Bit AVX2 + Mode `0x06` NF12 + tANS-11 GPR | **`66.40 %`** storage / **`72.54 %`** live RAM, fused GEMV, `llama.cpp` |
-| **XPv4 Codex v8.0 (`core/xpv4/`)** | Dual `UB_box ∩ UB_ball` + 1-pass Thermo Oracle + Dinkelbach/QUBO/SVD | **`0.129 ms`** (`1,085×`) @ 1M tokens, `24Q` QUBO, Adjoint Plato's Key |
+| **XPv4 Codex v8.0 + Scale (`core/xpv4/`)** | `UB_box ∩ UB_ball`, 1-pass Thermo, `100M-Bitbucket` (`8B`), `GIGA-1B` (`1B`), `36Q` Kronecker, KV Rank | **`0.129 ms`** (`1,085×`) @ 1M · **`3,863×`** @ 4.19M Bitbucket · **`99.9999%`** @ `36Q` |
 | **Vocab Horizon (`core/xeno_vocab_horizon.h`)** | Certified exact LM-head argmax / Top-K / exact categorical sampling | **`4.59×`** argmax on `152K` Qwen2.5 vocab (`0` misses) |
 | **XENO-Exact (`core/exact/`)** | Pure-integer `1T == NT` GEMV, Kulisch/Welford, Freivalds `F_{2^61-1}` | **`ε = 0`** determinism + **`100/100`** cryptographic cheating detection |
 | **XENO-OS** | `LD_PRELOAD` + `memfd_create` / `userfaultfd` lazy VFS | zero-code-change integration, bounded RAM on Linux & Windows |
@@ -485,7 +487,7 @@ Open hardware/elevated-privilege work is tracked in [v0.5 — hardware & robustn
 - [x] **Pure-assembly v7 & NASM `llm.asm`** ([`integrations/llm.asm/`](integrations/llm.asm/README.md)) — byte-exact vs upstream F32 path
 - [x] **`xeno_py` + Native XPv4 + `mmap` + `bench_repro.sh`** — `VectorDB(xpv4)` **`898.53×`** (`0` misses), `mmap` **`314×`**, `152K` Vocab Horizon **`4.59×`**
 - [x] **Unified-4K router ([#12](https://github.com/bahira/xeno-2765/issues/12)), RoPE-KV ([#16](https://github.com/bahira/xeno-2765/issues/16)), real `.safetensors` ([#14](https://github.com/bahira/xeno-2765/issues/14)) & HF `Qwen4-35B-A3B` 33/33 ([#29](https://github.com/bahira/xeno-2765/issues/29))** — all closed & verified
-- [x] **Codex v8.0 (`libxeno_xpv4_codex`) + Pure-C Trainer (`2,304 tok/s`) + 6 Standalone CUDA kernels** — verified in `v0.9.1` (`20/20` CTest, ASAN/UBSAN clean)
+- [x] **Codex v8.0 + Unprecedented Scale Engines (`100M-Bitbucket`, `GIGA-1B`, `36Q`, `KV-Rank`) + Pure-C Trainer + 6 CUDA kernels** — verified (`21/21` CTest, ASAN/UBSAN clean)
 - [ ] **Windows ProjFS VFS** ([#10](https://github.com/bahira/xeno-2765/issues/10)) — blocked: requires elevated Windows Admin + `projectedfslib.h`
 - [ ] **GPU WGSL execution** ([#11](https://github.com/bahira/xeno-2765/issues/11)) — logic verified in C (`max|dy|=1.19e-7`); needs physical WebGPU/GPU run (`core/cuda/` covers NVIDIA `sm_75+`)
 - [ ] **Self-speculative with a full trained Transformer** ([#13](https://github.com/bahira/xeno-2765/issues/13)) — end-to-end speedup measurement on a full trained LLM

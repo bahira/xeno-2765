@@ -100,10 +100,11 @@ if(XENO_HAS_OPENMP)
 endif()
 
 # =============================================================================
-# 2C. XPv4 Exact 1M-Token Retrieval & Codex v8.0 Algebraic Engine: xeno_xpv4_codex
+# 2C. XPv4 Exact 1M-Token Retrieval & Codex v8.0 + Unprecedented Scale Engines
 # =============================================================================
 add_library(xeno_xpv4_codex SHARED
     core/xpv4/xeno_xpv4.c
+    core/xpv4/xeno_xpv4_scale.c
 )
 target_include_directories(xeno_xpv4_codex PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/core/xpv4"
@@ -175,6 +176,12 @@ add_executable(test_xpv4_codex_v8
 )
 target_link_libraries(test_xpv4_codex_v8 PRIVATE xeno_xpv4_codex xeno_compile_opts)
 add_test(NAME xpv4_codex_v8_verification COMMAND test_xpv4_codex_v8)
+
+add_executable(test_xpv4_unprecedented
+    tests/test_xpv4_unprecedented.c
+)
+target_link_libraries(test_xpv4_unprecedented PRIVATE xeno_xpv4_codex xeno_compile_opts)
+add_test(NAME xpv4_unprecedented_engines COMMAND test_xpv4_unprecedented)
 
 add_test(
     NAME v6_mcp_xenocc_bridge

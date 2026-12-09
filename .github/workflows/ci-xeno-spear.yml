@@ -47,7 +47,7 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-      - name: Run CTest (All 20 v3-v9 + Frontier 2026 + Codex v8.0 Suites)
+      - name: Run CTest (All 21 v3-v9 + Frontier 2026 + Codex v8.0 + Scale Suites)
         env:
           OMP_NUM_THREADS: 4
         run: ctest --test-dir build --output-on-failure --verbose
@@ -86,7 +86,7 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-      - name: Run CTest (All 20 v3-v9 + Frontier 2026 + Codex v8.0 Suites)
+      - name: Run CTest (All 21 v3-v9 + Frontier 2026 + Codex v8.0 + Scale Suites)
         env:
           OMP_NUM_THREADS: 4
         run: ctest --test-dir build --output-on-failure --verbose

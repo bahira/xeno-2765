@@ -3,7 +3,7 @@
 Loads the prebuilt xeno_core.dll / libxeno_core.so shipped with the package,
 falling back to the repo core/ directory, then to a local gcc build cache.
 """
-import ctypes, os, subprocess, sys, tempfile
+import ctypes, os, platform, subprocess, sys, tempfile
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(os.path.dirname(_HERE))  # package source inside the xeno repo
@@ -21,13 +21,16 @@ def _build():
     if not os.path.exists(CORE_HDR):
         raise FileNotFoundError("xeno_core binary not found and xeno_cross.h is not bundled")
     cc = os.environ.get("CC", "gcc")
+    flags = ["-O3", "-fopenmp"]
+    if platform.machine().lower() in ("x86_64", "amd64") and not os.environ.get("XENO_FORCE_SCALAR"):
+        flags += ["-mavx2", "-mbmi2", "-mfma"]  # portable scalar path elsewhere (Arm64)
     for d in (os.path.join(_HERE, "_build"), os.path.join(tempfile.gettempdir(), "xeno_py_build")):
         try:
             os.makedirs(d, exist_ok=True)
             tmp_c = os.path.join(d, "xeno_api.c")
             out = os.path.join(d, _LIBNAME)
             with open(tmp_c, "w") as f: f.write('#include "xeno_cross.h"\n')
-            subprocess.check_call([cc, "-O3", "-mavx2", "-mbmi2", "-mfma", "-fopenmp",
+            subprocess.check_call([cc, *flags,
                                    "-shared", "-fPIC", "-I", _HERE, tmp_c, "-o", out, "-lm"])
             return out
         except OSError:

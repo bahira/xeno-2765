@@ -1,7 +1,8 @@
 # XENO documentation
 
-Every number in these notes comes from a module under `usecases/` or `osfs/`; when a
-figure is external, it is labelled as such and never mixed with a local measurement.
+Every number in these notes comes from a module under `usecases/`, `osfs/` or
+`recipes/`; when a figure is external, it is labelled as such and never mixed with a
+local measurement.
 
 | Doc | Contents |
 |---|---|
@@ -21,7 +22,7 @@ figure is external, it is labelled as such and never mixed with a local measurem
 | [../papers/XENO_PAPER_CODEX_v3.md](../papers/XENO_PAPER_CODEX_v3.md) | the GPU addendum (Codex v3.0, Tesla T4, LLM scaling, Qwen real-corpus runs) |
 | [../papers/XENO_T4_RERUN_2026-12-04.md](../papers/XENO_T4_RERUN_2026-12-04.md) | T4 re-run of the v3.0 experiments: verbatim outputs, what reproduces and what varies (archived notebook included) |
 | [../usecases/hyperion/README.md](../usecases/hyperion/README.md) | compressed-domain systems experiments (Hyperion/Omega/Wave/Trinity), Windows + Linux build |
-| [../usecases/nonllm/README.md](../usecases/nonllm/README.md) | 15 non-LLM experiments on one tANS engine, Windows + Linux build |
+| [../usecases/nonllm/README.md](../usecases/nonllm/README.md) | 20 non-LLM experiments on one tANS engine, Windows + Linux build |
 | [../usecases/xeno_miracles/README.md](../usecases/xeno_miracles/README.md) | CFD-Shock, XenoDB, Singularity, Windows + Linux build |
 | [../usecases/xeno_wild/README.md](../usecases/xeno_wild/README.md) | 20 kernel/hardware/crypto experiments, Windows + Linux build |
 | [../usecases/xeno_apotheosis/README.md](../usecases/xeno_apotheosis/README.md) | 20 miracles in one binary, Windows + Linux build |
@@ -31,6 +32,7 @@ figure is external, it is labelled as such and never mixed with a local measurem
 | [../usecases/xeno_suite/README.md](../usecases/xeno_suite/README.md) | integer-bucket GEMV library (rebuilt on Windows), XenoDB pushdown and Unified-4K lazy pager (Linux run, archived) |
 | [../usecases/xeno_frontiers/README.md](../usecases/xeno_frontiers/README.md) | 3D Euler CFD, SDR RFI canceller, compressed SDF raymarch, Qwen-shaped Transformer; rebuilt and re-run on Windows |
 | [../usecases/xeno_q6q8/README.md](../usecases/xeno_q6q8/README.md) | XENO-Q6 / XENO-Q8 weight format library (header-only C), Windows + Linux build |
+| [../recipes/dgx-spark/README.md](../recipes/dgx-spark/README.md) | DGX Spark (GB10, Arm64) recipe: `.xnt` audit, vLLM serving + benchmark, charts; portable scalar decode path |
 
 **Status legend**
 

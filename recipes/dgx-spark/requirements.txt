@@ -1,0 +1,4 @@
+numpy>=1.26
+matplotlib>=3.8
+huggingface_hub>=0.25
+# vLLM is installed separately on DGX OS (arm64 / sm_121 build), see README.

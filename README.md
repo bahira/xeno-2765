@@ -433,7 +433,7 @@ where the reusable pieces are being extracted:
 | [`docs/XENO_CERTIFIED.md`](docs/XENO_CERTIFIED.md) | certified mantissa-plane decoding (25.9% of planes on Digits, per-weight exceptions 12.3%, 0 mismatches), real Qwen lm_head envelope sampling, and libm-free unitary RoPE rotation (C + NASM) |
 | [`usecases/part3/external/README.md`](usecases/part3/external/README.md) | external reference sources from the Linux run, the per-feature split in `features/`, and what reproduces on this machine |
 | [`usecases/hyperion/README.md`](usecases/hyperion/README.md) | compressed-domain systems experiments (Hyperion/Omega/Wave/Trinity): synthetic container, 28 GiB virtual pointer, real Qwen weights, and the Windows/Linux port notes |
-| [`usecases/nonllm/README.md`](usecases/nonllm/README.md) | 15 non-LLM experiments (CFD, SIGINT, HFT, OLAP, MRI, audio, nanopore, ELF OTA…) on one tANS engine, Linux + Windows |
+| [`usecases/nonllm/README.md`](usecases/nonllm/README.md) | 20 non-LLM experiments (CFD, SIGINT, HFT, OLAP, MRI, audio, nanopore, ELF OTA…) on one tANS engine, Linux + Windows |
 | [`usecases/xeno_miracles/README.md`](usecases/xeno_miracles/README.md) | CFD-Shock (non-linear Euler), XenoDB (columnar store + ctypes), Singularity (quine guard, noisy pipe, 40 GiB virtual pointer), Linux + Windows |
 | [`usecases/xeno_wild/README.md`](usecases/xeno_wild/README.md) | 20 kernel/hardware/crypto experiments (fault-driven JIT, cache channel, virtual pointers, blind inference), Linux + Windows |
 | [`usecases/xeno_apotheosis/README.md`](usecases/xeno_apotheosis/README.md) | 20 miracles in one binary (tANS, phi bijections, W^X JIT, noisy IPC, 16 GiB virtual pointer), Linux + Windows |
@@ -443,7 +443,7 @@ where the reusable pieces are being extracted:
 ## Layout
 
 ```
-CMakeLists.txt   Unified C99/AVX2/FMA/OpenMP build + XENO-CC codegen + 16 CTest suites
+CMakeLists.txt   Unified C99/AVX2/FMA/OpenMP build + XENO-CC codegen + 21 CTest suites
 pyproject.toml   scikit-build-core packaging for xenocodec v3/v4 + `xeno` CLI
 
 core/            Core compression & compute engines
@@ -464,21 +464,24 @@ xeno_py/         Legacy PyPI package (`import xeno_py`, v7/vectordb) — preserv
 
 usecases/        Reproducible domain suites (all memcmp == 0)
   part3/           25 frontier demos + v3 Combos (llm_edge/, fintech_hft/, symbolic_physics/)
-  hyperion/ …      Hyperion / Omega / Wave / Trinity / nonllm / …
-  benchmarks/      All benchmark sources (incl. `bench_xpv4_cpu.c`, `bench_xpv4_mmap.c`, `bench_vocab_horizon.c`, `train_c_lm.c`)
-  core/xpv4/       Native Codex v8.0 + Scale engines (`xeno_xpv4.{h,c}`, `xeno_xpv4_scale.{h,c}` -> `libxeno_xpv4_codex`)
-  core/exact/      Verifiable exact arithmetic (`xeno_exact.{h,c}`: Kulisch, Welford-Bucket, `1T==4T` GEMV, Freivalds `F_{2^61-1}`)
-  core/cuda/       6 standalone `sm_75+` `.cu` kernels (`xeno_xpv4_dp4a.cu`, `Top7-3Bit`, `__dp4a`, Qwen Top15, Hölder KV, Wave3D)
-  core/            Also hosts `xeno_xpv4.h`, `xeno_xpv4_dll.c`, `xeno_xpv4_mmap.h`, `xeno_vocab_horizon.h`, `bf16/`
-  xeno_py/         Python `VectorDB` + native `xpv4.py` (`898.53×` speedup on 256K)
-  spear/           v4–v6 breakthroughs (fused AdamW, KV-cache, HFT tail, progressive tiers, norms, Neural-Git, autotune)
+  hyperion/ …      Hyperion / Omega / Wave / Trinity / nonllm / … (each suite has its own README)
+
+benchmarks/      All benchmark sources (incl. `bench_xpv4_cpu.c`, `bench_xpv4_mmap.c`, `bench_vocab_horizon.c`, `train_c_lm.c`)
+  spear/           v4–v6 breakthrough benches (fused AdamW, KV-cache, HFT tail, progressive tiers, norms, Neural-Git, autotune)
   frontier/        2026 frontier architecture benchmarks (NF12, DeepSeek mHC, LoopLM, SubQ/SSA, Plato's Key)
-tests/           21 CTest suites + `pytest tests/` (19 tests: `test_xeno_inf.py`, `test_qwen4_xnt_stream.py`, `test_xeno_py_xpv4.py`, `test_fused_adamw_binding.py`) + `test_xpv4_codex_v8.c` + `test_xpv4_unprecedented.c` (ASAN+UBSAN verified) + OSFS
+core/            Core engines + native Codex
+  xpv4/            Native Codex v8.0 + Scale engines (`xeno_xpv4.{h,c}`, `xeno_xpv4_scale.{h,c}` -> `libxeno_xpv4_codex`)
+  exact/           Verifiable exact arithmetic (`xeno_exact.{h,c}`: Kulisch, Welford-Bucket, `1T==4T` GEMV, Freivalds `F_{2^61-1}`)
+  cuda/            6 standalone `sm_75+` `.cu` kernels (`xeno_xpv4_dp4a.cu`, `Top7-3Bit`, `__dp4a`, Qwen Top15, Hölder KV, Wave3D)
+  …                Also hosts `xeno_xpv4.h`, `xeno_xpv4_dll.c`, `xeno_xpv4_mmap.h`, `xeno_vocab_horizon.h`, `bf16/`
+xeno_py/         Python `VectorDB` + native `xpv4.py` (`898.53×` speedup on 256K)
+tests/           21 CTest suites + `pytest tests/` (`test_xeno_inf.py`, `test_qwen4_xnt_stream.py`, `test_qwen4_xnt_loader.py`, `test_xeno_py_xpv4.py`, `test_fused_adamw_binding.py`) + `test_xpv4_codex_v8.c` + `test_xpv4_unprecedented.c` (ASAN+UBSAN verified) + OSFS
 
 cli/ & bin/      Standalone C CLIs (`xeno`, `xeno_cli`), `bench_repro.{sh,ps1}` & vendored miniz
 osfs/            XENO-OS v2/v3 transparent VFS (Linux LD_PRELOAD + Windows IAT hook + asm)
 video/ & web/    Lossless screen-video codec (4.5x vs FFV1) & WASM/WebGPU shaders
 real-kv-validation/  Real Qwen KV experiments (XPv4, SPEAR eviction, k_i8/v_i8 planes)
+recipes/         Hardware recipes (DGX Spark: XNT audit, vLLM benchmark, charts)
 docs/            Design notes, `CPU_OPTIMAL_MASTER_PLAN.md`, `sponsor_landing.html`, grant briefs & `research/` audits
 papers/          Papers (.md / .pdf), v3–v6 reports & HD benchmark charts (`benchmarks/v3_2026-12-09/`)
 scripts/         Helper utilities (teaser/banner/PDF/trace scripts)

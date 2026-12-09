@@ -5,8 +5,10 @@
  *   gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp -shared xeno_lib.c -o xeno_core.dll -lm
  * Compilation Windows en EXE :
  *   gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp xeno_lib.c -o xeno_test.exe -lm
- * Compilation Linux :
+ * Compilation Linux (x86_64, AVX2) :
  *   gcc -O3 -march=native -mavx2 -mbmi2 -mfma -fopenmp xeno_lib.c -o xeno_test -lm
+ * Compilation Arm64 (DGX Spark, NEON/scalar portable path) :
+ *   gcc -O3 -fopenmp xeno_lib.c -o xeno_test -lm
  */
 #ifndef XENO_CROSS_H
 #define XENO_CROSS_H
@@ -16,7 +18,16 @@
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
-#include <immintrin.h>
+#if defined(__AVX2__) && !defined(XENO_FORCE_SCALAR)
+  #define XENO_HAVE_AVX2 1
+  #include <immintrin.h>
+  typedef __m256i xeno_vl_t;
+  #define XENO_VL(v, b) _mm256_set1_epi8((char)(b))
+#else
+  #define XENO_HAVE_AVX2 0   /* portable scalar path: Arm64, or XENO_FORCE_SCALAR */
+  typedef uint8_t xeno_vl_t;
+  #define XENO_VL(v, b) ((xeno_vl_t)(b))
+#endif
 #if defined(_OPENMP)
   #include <omp.h>
 #endif
@@ -53,9 +64,10 @@ typedef struct { uint16_t idx; uint8_t exp_val; } __attribute__((packed)) XenoV7
 static inline uint16_t xeno_f32_to_bf16(float f) { uint32_t u; memcpy(&u,&f,4); u+=0x7FFF+((u>>16)&1); return (uint16_t)(u>>16); }
 static inline float    xeno_bf16_to_f32(uint16_t b) { uint32_t u=(uint32_t)b<<16; float f; memcpy(&f,&u,4); return f; }
 
-static inline size_t xeno_v7_enc_blk(const uint16_t *restrict w, uint8_t *restrict out, const uint8_t lut16[16], const __m256i vl[15]) {
+static inline size_t xeno_v7_enc_blk(const uint16_t *restrict w, uint8_t *restrict out, const uint8_t lut16[16], const xeno_vl_t vl[15]) {
     XenoV7Hdr *h=(XenoV7Hdr*)out; memcpy(h->lut16,lut16,16);
     uint8_t *nib=out+sizeof(XenoV7Hdr), *sm=nib+(XENO_V7_BLK/2); XenoV7Exc *ex=(XenoV7Exc*)(sm+XENO_V7_BLK); uint32_t ne=0;
+#if XENO_HAVE_AVX2
     const __m256i mff=_mm256_set1_epi16(0x00FF),m80=_mm256_set1_epi16(0x0080),m7f=_mm256_set1_epi16(0x007F),v15=_mm256_set1_epi8(15);
     for(uint32_t i=0;i<XENO_V7_BLK;i+=32){
         __m256i w0=_mm256_loadu_si256((const __m256i*)(w+i)), w1=_mm256_loadu_si256((const __m256i*)(w+i+16));
@@ -68,6 +80,23 @@ static inline size_t xeno_v7_enc_blk(const uint16_t *restrict w, uint8_t *restri
         if(__builtin_expect(em!=0,0)){ uint8_t te[32]; _mm256_storeu_si256((__m256i*)te,e32); while(em){ int b=__builtin_ctz(em); ex[ne].idx=(uint16_t)(i+b); ex[ne].exp_val=te[b]; ne++; em&=em-1; } }
         _mm_storeu_si128((__m128i*)(nib+(i>>1)), _mm_or_si128(_mm256_castsi256_si128(cd), _mm_slli_epi16(_mm256_extracti128_si256(cd,1),4)));
     }
+#else
+    (void)vl;
+    for(uint32_t i=0;i<XENO_V7_BLK;i+=32){
+        uint8_t code[32];
+        for(int j=0;j<32;j++){
+            uint16_t wv=w[i+j];
+            uint8_t e=(uint8_t)((wv>>7)&0xFF);
+            sm[i+j]=(uint8_t)(((wv>>8)&0x80)|(wv&0x7F));
+            int c=0, matched=0;
+            for(int k=0;k<15;k++) if(e==lut16[k]){ c|=k; matched=1; }
+            if(!matched){ c=15; ex[ne].idx=(uint16_t)(i+j); ex[ne].exp_val=e; ne++; }
+            code[j]=(uint8_t)c;
+        }
+        /* nibble layout matches the AVX2 packer: byte p = code[p] | code[16+p]<<4 */
+        for(int p=0;p<16;p++) nib[(i>>1)+p]=(uint8_t)(code[p]|(code[16+p]<<4));
+    }
+#endif
     h->n_exc=ne; h->exc_off=(uint32_t)(sizeof(XenoV7Hdr)+(XENO_V7_BLK/2)+XENO_V7_BLK); h->total_bytes=h->exc_off+ne*(uint32_t)sizeof(XenoV7Exc); return h->total_bytes;
 }
 
@@ -75,7 +104,18 @@ static inline size_t xeno_v7_enc_blk(const uint16_t *restrict w, uint8_t *restri
 // non_temporal : >16 MiB (DRAM) -> vmovntdq + prefetcht0 (0 RFO) ; sinon vmovdqu (cache L3).
 static inline void xeno_v7_dec_blk_fast(const uint8_t *restrict in, uint16_t *restrict wo, int non_temporal) {
     const XenoV7Hdr *h=(const XenoV7Hdr*)in; const uint8_t *nib=in+sizeof(XenoV7Hdr), *sm=nib+(XENO_V7_BLK/2);
-#if defined(__GNUC__) || defined(__clang__)
+#if !XENO_HAVE_AVX2
+    (void)non_temporal;
+    for(uint32_t i=0;i<XENO_V7_BLK;i+=32){
+        for(int p=0;p<16;p++){
+            uint8_t nb=nib[(i>>1)+p];
+            uint16_t s0=sm[i+p], s1=sm[i+16+p];
+            uint16_t e0=h->lut16[nb&15], e1=h->lut16[nb>>4];
+            wo[i+p]=(uint16_t)(((s0&0x80)<<8)|(e0<<7)|(s0&0x7F));
+            wo[i+16+p]=(uint16_t)(((s1&0x80)<<8)|(e1<<7)|(s1&0x7F));
+        }
+    }
+#elif defined(__GNUC__) || defined(__clang__)
     static const uint8_t  __attribute__((aligned(32))) c_m0f[16] = {15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15};
     static const uint16_t __attribute__((aligned(32))) c_m80[16] = {0x80,0x80,0x80,0x80,0x80,0x80,0x80,0x80,0x80,0x80,0x80,0x80,0x80,0x80,0x80,0x80};
     static const uint16_t __attribute__((aligned(32))) c_m7f[16] = {0x7F,0x7F,0x7F,0x7F,0x7F,0x7F,0x7F,0x7F,0x7F,0x7F,0x7F,0x7F,0x7F,0x7F,0x7F,0x7F};
@@ -133,8 +173,8 @@ XENO_API size_t xeno_compress_bf16(const uint16_t *w, size_t n_weights, uint8_t 
     size_t nblk = n_weights / XENO_V7_BLK;
     uint32_t cnt[256]={0}; size_t samp = n_weights>262144?262144:n_weights;
     for(size_t i=0;i<samp;i++) cnt[(w[i]>>7)&0xFF]++;
-    uint8_t lut[16]={0}; __m256i vl[15];
-    for(int k=0;k<15;k++){ int b=0; for(int s=1;s<256;s++) if(cnt[s]>cnt[b]) b=s; lut[k]=(uint8_t)b; vl[k]=_mm256_set1_epi8((char)b); cnt[b]=0; }
+    uint8_t lut[16]={0}; xeno_vl_t vl[15];
+    for(int k=0;k<15;k++){ int b=0; for(int s=1;s<256;s++) if(cnt[s]>cnt[b]) b=s; lut[k]=(uint8_t)b; vl[k]=XENO_VL(vl,b); cnt[b]=0; }
     size_t stride=sizeof(XenoV7Hdr)+XENO_V7_BLK/2+XENO_V7_BLK*4; // pire cas: chaque u16 une exception (3 o)
 	uint8_t *tmp=xeno_alloc(64, nblk*stride); size_t *sz=malloc(nblk*sizeof(size_t));
     #pragma omp parallel for schedule(static)
@@ -282,7 +322,7 @@ static inline void xeno_v7e_norm(const uint32_t cnt[16], uint16_t f[16]) {
 }
 
 // v7tmp must hold a worst-case v7 block; returns the chosen block size (header included).
-static inline size_t xeno_v7e_enc_blk(const uint16_t *w, uint8_t *out, const uint8_t lut16[16], const __m256i vl[15], uint8_t *v7tmp) {
+static inline size_t xeno_v7e_enc_blk(const uint16_t *w, uint8_t *out, const uint8_t lut16[16], const xeno_vl_t vl[15], uint8_t *v7tmp) {
     size_t v7sz = xeno_v7_enc_blk(w, v7tmp, lut16, vl);
     const XenoV7Hdr *vh = (const XenoV7Hdr*)v7tmp;
     const uint8_t *nib = v7tmp + sizeof(XenoV7Hdr);
@@ -396,8 +436,8 @@ XENO_API size_t xeno_compress_bf16_best(const uint16_t *w, size_t n_weights, uin
     size_t nblk = n_weights / XENO_V7_BLK;
     uint32_t cnt[256] = {0}; size_t samp = n_weights > 262144 ? 262144 : n_weights;
     for (size_t i = 0; i < samp; i++) cnt[(w[i] >> 7) & 0xFF]++;
-    uint8_t lut[16] = {0}; __m256i vl[15];
-    for (int k = 0; k < 15; k++) { int b = 0; for (int s = 1; s < 256; s++) if (cnt[s] > cnt[b]) b = s; lut[k] = (uint8_t)b; vl[k] = _mm256_set1_epi8((char)b); cnt[b] = 0; }
+    uint8_t lut[16] = {0}; xeno_vl_t vl[15];
+    for (int k = 0; k < 15; k++) { int b = 0; for (int s = 1; s < 256; s++) if (cnt[s] > cnt[b]) b = s; lut[k] = (uint8_t)b; vl[k] = XENO_VL(vl, b); cnt[b] = 0; }
     size_t stride = 8 + sizeof(XenoV7Hdr) + XENO_V7_BLK / 2 + XENO_V7_BLK * 4;
     size_t vstride = sizeof(XenoV7Hdr) + XENO_V7_BLK / 2 + XENO_V7_BLK * 4;
     /* mode 3 needs the 4 interleaved stream buffers: XENO_V7E_NS * XENO_V7_BLK */

@@ -13,6 +13,7 @@ Standalone, auditable CUDA kernel sources extracted verbatim from
 | [`xeno_qwen_top15.cu`](xeno_qwen_top15.cu) | `gemv_t15_1w`, `gemv_t15_sk`, `embed_t15`, `unpack_t15` | Lossless Top15-4Bit (`−24.7%` VRAM, `68/68` exact tokens) + FP16 scratchpad unpack for hybrid cuBLAS prefill. |
 | [`xeno_holder_kv.cu`](xeno_holder_kv.cu) | `kv_hf`, `kv_bf` | Fused Hölder exponent-envelope KV pruning (`524,288` tokens): `97.50%` pruned, `100%` recall (`2136 == 2136`), `16.48×–19.15×` on T4. |
 | [`xeno_wave3d.cu`](xeno_wave3d.cu) | `wave3d_xeno_step`, `xeno_mark`, `xeno_init`, `verify_3d` | Compressed-space 3D wave PDE (`512^3` = `134.2M` voxels): `98.61%` pruned, `1536 → 24.3 MiB`, `0` diffs (`--fmad=false`), `55.67×–60.78×`. |
+| [`xeno_xpv4_dp4a.cu`](xeno_xpv4_dp4a.cu) | `xpv4_quantize_query_kernel`, `xpv4_dual_ub_dp4a_kernel`, `xpv4_l0_argmax_dp4a_kernel` | Codex v8.0 XPv4 15-bit `__dp4a` dual `min(UB_box, UB_ball)` + branchless `b4` + lock-free 64-bit `atomicMax` `phi(f)` + `extern "C"` ABI for `ctypes.CDLL` (`~1.7 s` build, T4 `D=64`: `0.908 ms` B=1 / `2.105 ms` B=16). |
 
 ## Build (requires CUDA Toolkit / `nvcc`)
 

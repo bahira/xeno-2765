@@ -99,6 +99,21 @@ if(XENO_HAS_OPENMP)
     target_link_libraries(xeno_exact PRIVATE OpenMP::OpenMP_C)
 endif()
 
+# =============================================================================
+# 2C. XPv4 Exact 1M-Token Retrieval & Codex v8.0 Algebraic Engine: xeno_xpv4
+# =============================================================================
+add_library(xeno_xpv4 SHARED
+    core/xpv4/xeno_xpv4.c
+)
+target_include_directories(xeno_xpv4 PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/xpv4"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/bf16"
+)
+target_link_libraries(xeno_xpv4 PRIVATE xeno_compile_opts)
+if(XENO_HAS_OPENMP)
+    target_link_libraries(xeno_xpv4 PRIVATE OpenMP::OpenMP_C)
+endif()
+
 set(XENO_PY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/bindings/python/xenocodec")
 add_custom_command(TARGET xeno_spear_v3 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${XENO_PY_DIR}"
@@ -107,7 +122,7 @@ add_custom_command(TARGET xeno_spear_v3 POST_BUILD
             "${XENO_PY_DIR}/$<TARGET_FILE_NAME:xeno_spear_v3>"
 )
 
-install(TARGETS xeno_spear_v3 xeno_exact
+install(TARGETS xeno_spear_v3 xeno_exact xeno_xpv4
     LIBRARY DESTINATION xenocodec
     RUNTIME DESTINATION xenocodec
 )
@@ -154,6 +169,12 @@ add_executable(test_xeno_exact
 )
 target_link_libraries(test_xeno_exact PRIVATE xeno_exact xeno_compile_opts)
 add_test(NAME v9_xeno_exact_wave3 COMMAND test_xeno_exact)
+
+add_executable(test_xpv4_codex_v8
+    tests/test_xpv4_codex_v8.c
+)
+target_link_libraries(test_xpv4_codex_v8 PRIVATE xeno_xpv4 xeno_compile_opts)
+add_test(NAME xpv4_codex_v8_verification COMMAND test_xpv4_codex_v8)
 
 add_test(
     NAME v6_mcp_xenocc_bridge

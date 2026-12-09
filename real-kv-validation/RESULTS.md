@@ -897,3 +897,13 @@ double-corrected by 128 (never hit in real models, all dims multiple of 32).
   (v7 0.59-0.71x, 2-row blocking 0.54x, Top7 0.35-0.42x, bucket 0.04x); the
   above-1x dense kernels are lossy (7b 2.01x/2.50x top-1 0.733, 8b 1.02x/2.10x
   top-1 0.903).
+
+## Orthogonal-rotation invariance of XPv4 pruning (N=2^20, D=64)
+
+`python test_xpv4_rotation.py 20` (2026-12-09, i7-7660U): the index stored rotated
+(`R*K`) and queried rotated (`R*Q`) returns the same argmax as the plain index
+(`#77`, exact vs FP64), and opens the same number of chunks (`1/65536` in both
+cases; query 0.436 ms plain vs 0.551 ms rotated, 1.26x). This empirically supports
+the adjoint identity <Q_B, R K_A> = <R^T Q_B, K_A>: the int8 dual bounds stay tight
+under an orthogonal rotation, so a receiver model can query a donor index without
+re-indexing its keys.

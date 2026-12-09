@@ -30,3 +30,18 @@ Training on `benchmarks/data/caveman_synth.txt` (B=8, T=64, D=64, H=4, L=2, Df=2
 - Backward is ~3x the forward (naive scalar loops, no BLAS).
 
 Inference (`--generate`, greedy, full recompute, 150 tokens): 84.4 tok/s.
+
+Longer run (1000 steps, then greedy generation in the same process):
+
+```
+TIMING fwd 53.54 s | bwd 162.78 s | opt 5.89 s | total 222.20 s | 2304.2 tok/s (B=8 T=64)
+--- generated ---
+task: t the t the t the t the t the t t the t the t the t the t the se t t t ...
+--- inference: 200 tokens in 0.896 s = 223.2 tok/s (full recompute) ---
+```
+
+Honest reading: the pipeline trains and generates end to end, but the generated
+text is degenerate ("t the t the ...") - a 2-layer char-level model with 1000 steps
+is undertrained, and the loss plateau (~2.3) reflects it. The backward is proven
+correct by the gradient check; text quality is NOT claimed.
+

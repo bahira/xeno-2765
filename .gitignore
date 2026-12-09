@@ -65,3 +65,6 @@ bindings/python/xenocodec/*.dylib
 minillama_ci.json
 *.xeno
 .venv/
+
+# compiled test binaries
+osfs/linux/test_xeno_uffd

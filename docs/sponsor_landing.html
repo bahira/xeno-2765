@@ -1,0 +1,1682 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XENO-2765 // Hardware Spec Sheet, Live XPv4 Console &amp; Commercial Audit</title>
+<meta name="description" content="Verified CPU-only C99/AVX2 benchmarks, interactive XPv4 dual-bound geometry verifier, stack sizing &amp; 5-day CPU/RAG audit console. Zero GPU. 0 misses.">
+<meta name="keywords" content="XENO-2765, XPv4, Vocabulary Horizon, AVX2, C99, BF16 lossless compression, exact vector retrieval, CPU inference, Romain Abdel-Aal, Paris">
+<meta name="author" content="Romain Abdel-Aal">
+<meta name="robots" content="index,follow">
+<meta name="theme-color" content="#06090e">
+<link rel="canonical" href="https://rabdelaal.github.io/sponsors.html">
+<script>
+(function(){
+  try{
+    var t=localStorage.getItem("xeno_theme");
+    if(t==="light"||t==="dark") document.documentElement.setAttribute("data-theme",t);
+  }catch(e){}
+})();
+</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&amp;family=Newsreader:opsz,wght@6..72,500;6..72,600&amp;display=swap" media="print" onload="this.media='all'">
+<style>
+:root{
+  --font-serif:'Newsreader','Iowan Old Style','Palatino Linotype',Georgia,Cambria,serif;
+  --font-sans:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  --font-mono:'IBM Plex Mono','JetBrains Mono',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace;
+  --bg:#06090e;
+  --bg-elev:#0b1018;
+  --bg-panel:#0e1520;
+  --bg-inset:#05080d;
+  --grid-line:rgba(53,240,192,0.035);
+  --ink:#edf2f7;
+  --ink-2:#c4d0de;
+  --muted:#8f9fb4;
+  --line:#1f2b3d;
+  --line-strong:#35465f;
+  --tick:#4d6280;
+  --accent:#35f0c0;
+  --accent-ink:#031a14;
+  --accent-dim:rgba(53,240,192,0.10);
+  --alert:#ff6b3d;
+  --alert-ink:#1a0702;
+  --alert-dim:rgba(255,107,61,0.12);
+  --amber:#f5b731;
+  --amber-dim:rgba(245,183,49,0.11);
+}
+[data-theme="light"]{
+  --bg:#f7f3ea;
+  --bg-elev:#fbf9f4;
+  --bg-panel:#ffffff;
+  --bg-inset:#efe9db;
+  --grid-line:rgba(20,84,79,0.05);
+  --ink:#12171d;
+  --ink-2:#2c3643;
+  --muted:#4f5a68;
+  --line:#d5cebe;
+  --line-strong:#9e9583;
+  --tick:#6b6354;
+  --accent:#14544f;
+  --accent-ink:#f7f3ea;
+  --accent-dim:rgba(20,84,79,0.08);
+  --alert:#b93a12;
+  --alert-ink:#ffffff;
+  --alert-dim:rgba(185,58,18,0.08);
+  --amber:#8a5600;
+  --amber-dim:rgba(138,86,0,0.08);
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{
+  margin:0;
+  background-color:var(--bg);
+  background-image:
+    linear-gradient(to right,var(--grid-line) 1px,transparent 1px),
+    linear-gradient(to bottom,var(--grid-line) 1px,transparent 1px);
+  background-size:40px 40px;
+  color:var(--ink);
+  font-family:var(--font-sans);
+  font-size:15px;
+  line-height:1.55;
+  overflow-x:hidden;
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.mono{font-family:var(--font-mono)}
+.sr-only{
+  position:absolute;width:1px;height:1px;padding:0;margin:-1px;
+  overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;
+}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+
+/* Swiss Corner Crosshair Frame */
+.spec-box{
+  position:relative;
+  background:var(--bg-panel);
+  border:1px solid var(--line);
+}
+.spec-box::before,.spec-box::after{
+  content:"";
+  position:absolute;
+  width:9px;height:9px;
+  pointer-events:none;
+}
+.spec-box::before{
+  top:-1px;left:-1px;
+  border-top:2px solid var(--tick);
+  border-left:2px solid var(--tick);
+}
+.spec-box::after{
+  bottom:-1px;right:-1px;
+  border-bottom:2px solid var(--tick);
+  border-right:2px solid var(--tick);
+}
+.spec-box.accent-border{border-color:var(--accent)}
+.spec-box.accent-border::before,.spec-box.accent-border::after{border-color:var(--accent)}
+.spec-box.alert-border{border-color:var(--alert)}
+.spec-box.alert-border::before,.spec-box.alert-border::after{border-color:var(--alert)}
+
+/* Top Masthead */
+.masthead{
+  position:sticky;top:0;z-index:50;
+  background:var(--bg);
+  border-bottom:1px solid var(--line);
+}
+.masthead-inner{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:12px;min-height:60px;padding:8px 0;flex-wrap:wrap;
+}
+.brand{
+  display:inline-flex;align-items:center;gap:10px;
+  color:var(--ink);font-family:var(--font-mono);font-size:12px;
+  letter-spacing:.08em;text-transform:uppercase;font-weight:600;
+  min-height:44px;
+}
+.brand svg{color:var(--accent);flex-shrink:0}
+.nav-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.nav-link{
+  display:inline-flex;align-items:center;min-height:44px;padding:0 11px;
+  font-family:var(--font-mono);font-size:12px;color:var(--ink-2);
+  border:1px solid transparent;letter-spacing:.04em;text-transform:uppercase;
+}
+.nav-link:hover{border-color:var(--line);color:var(--accent);text-decoration:none}
+.theme-btn{
+  display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;
+  background:var(--bg-elev);color:var(--ink);border:1px solid var(--line-strong);
+  font-family:var(--font-mono);font-size:12px;font-weight:600;letter-spacing:.06em;
+  text-transform:uppercase;cursor:pointer;
+}
+.theme-btn:hover{border-color:var(--accent);color:var(--accent)}
+
+/* Hero Split Console */
+.hero{padding:36px 0 28px;border-bottom:1px solid var(--line)}
+.hero-grid{
+  display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.95fr);gap:20px;align-items:stretch;
+}
+.eyebrow{
+  display:inline-flex;align-items:center;gap:8px;
+  font-family:var(--font-mono);font-size:11px;font-weight:600;
+  letter-spacing:.11em;text-transform:uppercase;color:var(--accent);
+  margin-bottom:12px;
+}
+.eyebrow .dot{width:7px;height:7px;background:var(--accent);display:inline-block}
+h1{
+  margin:0 0 14px;
+  font-family:var(--font-serif);font-weight:500;
+  font-size:clamp(28px,4.2vw,46px);line-height:1.08;letter-spacing:-.015em;
+  color:var(--ink);
+}
+.hero-sub{
+  margin:0 0 22px;color:var(--ink-2);font-size:16px;max-width:64ch;
+}
+.cta-row{display:flex;flex-wrap:wrap;gap:10px}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:44px;padding:10px 18px;
+  font-family:var(--font-mono);font-size:12px;font-weight:600;
+  letter-spacing:.06em;text-transform:uppercase;
+  border:1px solid var(--line-strong);background:var(--bg-elev);color:var(--ink);
+  cursor:pointer;text-decoration:none;
+}
+.btn:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+.btn-primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn-primary:hover{filter:brightness(1.06);color:var(--accent-ink)}
+.btn-alert{background:var(--alert);color:var(--alert-ink);border-color:var(--alert)}
+.btn-alert:hover{filter:brightness(1.06);color:var(--alert-ink)}
+
+/* Hardware Bench Telemetry Card */
+.rig-card{padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+.rig-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding-bottom:10px;border-bottom:1px solid var(--line);
+  font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);
+}
+.status-pill{
+  display:inline-flex;align-items:center;gap:6px;padding:2px 8px;
+  border:1px solid var(--accent);color:var(--accent);background:var(--accent-dim);
+  font-family:var(--font-mono);font-size:11px;font-weight:600;
+}
+.kv-list{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.kv-row{
+  display:flex;justify-content:space-between;align-items:baseline;gap:12px;
+  padding-bottom:7px;border-bottom:1px dashed var(--line);font-size:13px;
+}
+.kv-row:last-child{border-bottom:0;padding-bottom:0}
+.kv-k{font-family:var(--font-mono);font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.kv-v{font-family:var(--font-mono);font-size:12px;color:var(--ink);text-align:right;font-weight:500}
+
+/* 4-Column Telemetry Strip */
+.kpi-strip{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:20px;
+}
+.kpi-cell{padding:16px 18px}
+.kpi-tag{
+  font-family:var(--font-mono);font-size:11px;text-transform:uppercase;
+  letter-spacing:.08em;color:var(--muted);margin-bottom:8px;
+}
+.kpi-val{
+  font-family:var(--font-mono);font-size:clamp(22px,2.5vw,30px);font-weight:700;
+  line-height:1.1;color:var(--accent);margin-bottom:6px;
+}
+.kpi-val small{font-size:.58em;font-weight:500;color:var(--ink-2)}
+.kpi-desc{font-size:13px;color:var(--ink-2);margin:0}
+
+/* Sections */
+.section{padding:36px 0;border-bottom:1px solid var(--line)}
+.sec-head{
+  display:flex;align-items:flex-end;justify-content:space-between;gap:16px;
+  flex-wrap:wrap;margin-bottom:20px;
+}
+.sec-num{
+  font-family:var(--font-mono);font-size:11px;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--alert);margin-bottom:4px;font-weight:600;
+}
+h2{
+  margin:0;font-family:var(--font-serif);font-weight:500;
+  font-size:clamp(22px,2.8vw,32px);line-height:1.15;color:var(--ink);
+}
+.sec-lead{margin:4px 0 0;color:var(--muted);font-size:14px;max-width:68ch}
+
+/* Interactive XPv4 Dual-Bound Geometry Console */
+.console-grid{
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.95fr);gap:16px;align-items:stretch;
+}
+.canvas-shell{padding:16px;display:flex;flex-direction:column;gap:12px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.seg-group{display:flex;flex-wrap:wrap;gap:4px}
+.seg-btn{
+  min-height:44px;padding:0 12px;
+  background:var(--bg-inset);color:var(--ink-2);border:1px solid var(--line);
+  font-family:var(--font-mono);font-size:11px;font-weight:600;
+  letter-spacing:.04em;text-transform:uppercase;cursor:pointer;
+}
+.seg-btn:hover{border-color:var(--line-strong);color:var(--ink)}
+.seg-btn[aria-pressed="true"],.seg-btn.active{
+  background:var(--accent-dim);color:var(--accent);border-color:var(--accent);
+}
+.canvas-stage{
+  position:relative;background:var(--bg-inset);border:1px solid var(--line);
+  width:100%;aspect-ratio:16 / 10;min-height:310px;
+}
+#xpv4Canvas{
+  display:block;width:100%;height:100%;cursor:crosshair;touch-action:none;
+}
+.canvas-legend{
+  display:flex;flex-wrap:wrap;gap:14px;align-items:center;
+  font-family:var(--font-mono);font-size:11px;color:var(--muted);
+}
+.leg-item{display:inline-flex;align-items:center;gap:6px}
+.leg-swatch{width:11px;height:11px;border:1.5px solid currentColor;display:inline-block}
+.leg-swatch.circle{border-radius:50%}
+
+.inspector-col{padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.ctrl-block{display:grid;gap:6px}
+.ctrl-head{
+  display:flex;justify-content:space-between;align-items:center;
+  font-family:var(--font-mono);font-size:11px;text-transform:uppercase;
+  letter-spacing:.06em;color:var(--muted);
+}
+.ctrl-head strong{color:var(--ink);font-size:12px}
+input[type="range"]{
+  width:100%;min-height:44px;accent-color:var(--accent);cursor:pointer;
+  background:transparent;margin:0;
+}
+.parity-banner{
+  padding:12px 14px;border:1px solid var(--accent);background:var(--accent-dim);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+}
+.parity-banner.fail{border-color:var(--alert);background:var(--alert-dim)}
+.parity-title{
+  font-family:var(--font-mono);font-size:12px;font-weight:700;color:var(--accent);
+  text-transform:uppercase;letter-spacing:.06em;
+}
+.parity-banner.fail .parity-title{color:var(--alert)}
+.stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stat-mini{padding:10px 12px;background:var(--bg-inset);border:1px solid var(--line)}
+.stat-mini .k{font-family:var(--font-mono);font-size:10px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em}
+.stat-mini .v{font-family:var(--font-mono);font-size:18px;font-weight:700;color:var(--ink);margin-top:2px}
+.nudge-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.nudge-btn{
+  min-width:44px;min-height:44px;padding:0 10px;
+  background:var(--bg-inset);color:var(--ink);border:1px solid var(--line);
+  font-family:var(--font-mono);font-size:12px;font-weight:600;cursor:pointer;
+}
+.nudge-btn:hover{border-color:var(--accent);color:var(--accent)}
+.bound-table-wrap{overflow-x:auto;border:1px solid var(--line);background:var(--bg-inset)}
+table.mono-tbl{width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:11px}
+table.mono-tbl th,table.mono-tbl td{
+  padding:7px 9px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap;
+}
+table.mono-tbl th{color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-weight:600;background:var(--bg-elev)}
+table.mono-tbl tr:last-child td{border-bottom:0}
+
+/* Section B: Stack Sizing, Payback & Scoped Audit Brief Builder */
+.sizing-grid{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px;align-items:start;
+}
+.panel-pad{padding:18px 20px}
+.form-stack{display:grid;gap:14px}
+.field-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+label.field-lbl{
+  display:flex;justify-content:space-between;align-items:baseline;gap:8px;
+  font-family:var(--font-mono);font-size:11px;text-transform:uppercase;
+  letter-spacing:.06em;color:var(--muted);margin-bottom:4px;
+}
+label.field-lbl span.val{color:var(--accent);font-weight:700;font-size:12px}
+select.spec-select,input.spec-input{
+  width:100%;min-height:44px;padding:8px 12px;
+  background:var(--bg-inset);color:var(--ink);border:1px solid var(--line-strong);
+  font-family:var(--font-mono);font-size:13px;
+}
+.check-grid{display:grid;gap:8px}
+.check-lbl{
+  display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px;
+  background:var(--bg-inset);border:1px solid var(--line);cursor:pointer;
+  font-size:13px;color:var(--ink-2);
+}
+.check-lbl input{width:18px;height:18px;accent-color:var(--accent);margin:0;flex-shrink:0}
+.warn-box{
+  display:none;padding:12px 14px;border:1px solid var(--alert);background:var(--alert-dim);
+  color:var(--ink);font-size:13px;
+}
+.warn-box.show{display:block}
+.warn-box strong{color:var(--alert);font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:.06em;display:block;margin-bottom:4px}
+.out-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.out-card{padding:12px 14px;background:var(--bg-inset);border:1px solid var(--line)}
+.out-card .lbl{font-family:var(--font-mono);font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.out-card .big{font-family:var(--font-mono);font-size:22px;font-weight:700;color:var(--accent);margin:4px 0 2px}
+.out-card .sub{font-size:12px;color:var(--ink-2)}
+.brief-box{
+  width:100%;min-height:178px;padding:12px;resize:vertical;
+  background:var(--bg-inset);color:var(--ink);border:1px solid var(--line);
+  font-family:var(--font-mono);font-size:12px;line-height:1.5;
+}
+
+/* Section C: 10-Engine Switchboard + 1-Command Repro */
+.switchboard-grid{
+  display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.95fr);gap:16px;align-items:start;
+}
+.engine-btns{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+}
+.eng-btn{
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;
+  min-height:54px;padding:10px 12px;text-align:left;
+  background:var(--bg-panel);border:1px solid var(--line);color:var(--ink);cursor:pointer;
+}
+.eng-btn:hover{border-color:var(--line-strong)}
+.eng-btn.active{border-color:var(--accent);background:var(--accent-dim)}
+.eng-btn .ename{font-family:var(--font-mono);font-size:12px;font-weight:700;color:var(--ink)}
+.eng-btn.active .ename{color:var(--accent)}
+.eng-btn .emetric{font-family:var(--font-mono);font-size:11px;color:var(--muted)}
+.eng-detail{padding:18px 20px;display:grid;gap:12px}
+.eng-detail-head{
+  display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;
+  border-bottom:1px solid var(--line);padding-bottom:10px;
+}
+.eng-badge{
+  padding:3px 8px;border:1px solid var(--accent);color:var(--accent);
+  font-family:var(--font-mono);font-size:11px;font-weight:600;
+}
+.repro-panel{margin-top:20px;padding:18px 20px}
+.cmd-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  background:var(--bg-inset);border:1px solid var(--line);padding:12px 14px;margin:10px 0 14px;
+}
+.cmd-code{font-family:var(--font-mono);font-size:13px;color:var(--accent);overflow-x:auto;white-space:nowrap}
+
+/* Section D: Sponsor Tiers & Audit Banner */
+.tiers-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.tier-card{padding:20px;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+.tier-card.gold{border-color:var(--amber)}
+.tier-card.gold::before,.tier-card.gold::after{border-color:var(--amber)}
+.tier-name{font-family:var(--font-mono);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.tier-card.gold .tier-name{color:var(--amber)}
+.tier-price{font-family:var(--font-mono);font-size:30px;font-weight:700;color:var(--ink);margin:4px 0}
+.tier-price small{font-size:13px;font-weight:400;color:var(--muted)}
+.tier-ul{margin:0;padding-left:18px;display:grid;gap:6px;font-size:13px;color:var(--ink-2)}
+.audit-banner{
+  margin-top:16px;padding:20px 22px;
+  display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;
+}
+.audit-banner h3{margin:4px 0 6px;font-family:var(--font-serif);font-size:24px;font-weight:500}
+.audit-banner p{margin:0;color:var(--ink-2);max-width:68ch;font-size:14px}
+
+/* Footer */
+.footer{padding:28px 0 42px;color:var(--muted);font-size:12px}
+.footer-grid{
+  display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap;
+}
+.footer-links{display:flex;flex-wrap:wrap;gap:12px;font-family:var(--font-mono);font-size:11px}
+
+/* Responsive Breakpoints (clean down to 375px) */
+@media (max-width:1024px){
+  .hero-grid,.console-grid,.sizing-grid,.switchboard-grid{grid-template-columns:minmax(0,1fr)}
+  .kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tiers-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:640px){
+  .wrap{padding:0 14px}
+  .kpi-strip,.field-row,.out-metrics,.engine-btns,.stat-grid{grid-template-columns:minmax(0,1fr)}
+  .nav-link{padding:0 8px;font-size:11px}
+}
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap masthead-inner">
+    <a class="brand" href="../index.html">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18"/>
+        <path d="M7 7l10 10M17 7L7 17"/>
+        <circle cx="12" cy="12" r="2"/>
+      </svg>
+      <span>XENO-2765 // SPEC SHEET</span>
+    </a>
+    <nav class="nav-row" aria-label="Primary navigation">
+      <a class="nav-link" href="#verifier">XPv4 Lab</a>
+      <a class="nav-link" href="#sizing">Sizing &amp; Audit</a>
+      <a class="nav-link" href="#switchboard">10 Engines</a>
+      <a class="nav-link" href="#tiers">Sponsors</a>
+      <a class="nav-link" href="../index.html">Root Index</a>
+      <button id="themeToggle" class="theme-btn" type="button" aria-label="Toggle color theme">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>
+        </svg>
+        <span id="themeLabel">OBSIDIAN</span>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <div class="hero-grid">
+        <div>
+          <div class="eyebrow"><span class="dot"></span>ROMAIN ABDEL-AAL &middot; PARIS &middot; C99 / AVX2 / BMI2 &middot; ZERO GPU</div>
+          <h1>Bit-Exact Compression, 0-Miss Exact Retrieval &amp; Certified CPU Inference.</h1>
+          <p class="hero-sub">
+            Built for technical buyers, infra leads, and OSS sponsors who audit numbers directly on metal. Every lossless stream checks <code>memcmp == 0</code>; every pruned retrieval and LM-head decode checks <strong>0 misses</strong> against an exact FP64/dense oracle on an unassisted 2-core Intel i7-7660U laptop.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="#sizing">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><path d="M17 16l3 3-3 3"/></svg>
+              Scope 5-Day Audit (&euro;3,500 HT)
+            </a>
+            <a class="btn" href="https://github.com/sponsors/bahira" target="_blank" rel="noopener">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><polygon points="12 3 21 9 12 21 3 9 12 3"/></svg>
+              Sponsor on GitHub
+            </a>
+            <a class="btn" href="#switchboard">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              1-Command Repro
+            </a>
+          </div>
+        </div>
+
+        <aside class="spec-box rig-card" aria-label="Verified validation rig telemetry">
+          <div class="rig-head">
+            <span>TESTBENCH TELEMETRY // BASELINE</span>
+            <span class="status-pill">4/4 PASS &middot; 0 MISSES</span>
+          </div>
+          <ul class="kv-list">
+            <li class="kv-row"><span class="kv-k">Processor</span><span class="kv-v num">Intel i7-7660U (2C/4T, 15W)</span></li>
+            <li class="kv-row"><span class="kv-k">ISA / Hardware</span><span class="kv-v mono">AVX2 + FMA3 + BMI2 (0 GPU)</span></li>
+            <li class="kv-row"><span class="kv-k">Absent Extensions</span><span class="kv-v mono">No AVX-VNNI &middot; No AVX-512</span></li>
+            <li class="kv-row"><span class="kv-k">Toolchain</span><span class="kv-v mono">GCC 15.2.0 -ffp-contract=off</span></li>
+            <li class="kv-row"><span class="kv-k">Full Repro Suite</span><span class="kv-v num">bench_repro.ps1 &rarr; 534.5s (4/4)</span></li>
+            <li class="kv-row"><span class="kv-k">XPv4 CPU Suite</span><span class="kv-v num">55.7s &middot; 19/19 assertions PASS</span></li>
+          </ul>
+        </aside>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="spec-box kpi-cell">
+          <div class="kpi-tag">LM-HEAD // VOCAB HORIZON</div>
+          <div class="kpi-val num">17.00&times; <small>/ 12.83&times;</small></div>
+          <p class="kpi-desc">32K Top-50 (0.45 ms, 98.44% skipped) &amp; Qwen2.5 152K Argmax (4.44 ms). Flat fallback 10/10 &amp; 8/8, 0 misses.</p>
+        </div>
+        <div class="spec-box kpi-cell">
+          <div class="kpi-tag">OUT-OF-CORE // MAPVIEWOFFILE</div>
+          <div class="kpi-val num">314&times; <small>1.75 MiB</small></div>
+          <p class="kpi-desc">Resident RAM header for 2M&times;64D (549.8 MiB disk). 99.95% super-pages untouched, 11/11 parity.</p>
+        </div>
+        <div class="spec-box kpi-cell">
+          <div class="kpi-tag">EXACT RETRIEVAL // XPv4 &amp; PY</div>
+          <div class="kpi-val num">311.99&times; <small>/ 19.3&times;</small></div>
+          <p class="kpi-desc"><code>xeno_py.VectorDB</code> 256K committed (32.38&times; in-mem). XPv4 1M: 4.16&times; sustained, 14.55&times; peak L2, 19.3&times; bench_all.</p>
+        </div>
+        <div class="spec-box kpi-cell">
+          <div class="kpi-tag">BIT-EXACT BF16 &amp; INT8 GEMV</div>
+          <div class="kpi-val num">66.62% <small>&middot; 2.17&times;</small></div>
+          <p class="kpi-desc"><code>v7e</code> lossless Qwen2.5 weights (<code>memcmp==0</code>). 8-row AVX2 INT8 GEMV 2.17&times; (<code>cos=0.999946</code>, lossy).</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION A: XPv4 DUAL-BOUND GEOMETRY VERIFICATION CANVAS -->
+  <section id="verifier" class="section">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="sec-num">01 // INTERACTIVE HARDWARE VERIFIER</div>
+          <h2>XPv4 Dual-Bound Geometry Canvas (64 Clusters &times; 16 Vectors = 1,024 Keys)</h2>
+          <p class="sec-lead">Drag or nudge query vector Q. Every frame computes outward-rounded AABB, Cauchy-Schwarz / Triangle L2 Ball, and Dual AABB&cap;L2 upper bounds live against an exhaustive 1,024-vector brute-force oracle.</p>
+        </div>
+        <div class="seg-group" role="group" aria-label="Dataset regime">
+          <button type="button" class="seg-btn active" data-regime="clustered" aria-pressed="true">Clustered Semantic</button>
+          <button type="button" class="seg-btn" data-regime="qwen" aria-pressed="false">Qwen2.5 Logit Buckets</button>
+          <button type="button" class="seg-btn" data-regime="isotropic" aria-pressed="false">Isotropic Uniform Neg. Control</button>
+        </div>
+      </div>
+
+      <div class="console-grid">
+        <div class="spec-box canvas-shell">
+          <div class="toolbar">
+            <div class="seg-group" role="group" aria-label="Bound pruning mode">
+              <button type="button" class="seg-btn" data-mode="ball" aria-pressed="false">L2 Ball</button>
+              <button type="button" class="seg-btn" data-mode="aabb" aria-pressed="false">AABB</button>
+              <button type="button" class="seg-btn active" data-mode="dual" aria-pressed="true">Dual AABB&cap;L2</button>
+            </div>
+            <div class="seg-group" role="group" aria-label="Top-K">
+              <button type="button" class="seg-btn" data-k="1" aria-pressed="false">K=1</button>
+              <button type="button" class="seg-btn active" data-k="8" aria-pressed="true">K=8</button>
+              <button type="button" class="seg-btn" data-k="16" aria-pressed="false">K=16</button>
+              <button type="button" class="seg-btn" data-k="50" aria-pressed="false">K=50</button>
+            </div>
+          </div>
+
+          <div class="canvas-stage">
+            <canvas id="xpv4Canvas" tabindex="0" aria-label="XPv4 dual-bound 2D geometry canvas. Click or drag to move query vector, or use arrow keys to nudge."></canvas>
+          </div>
+
+          <div class="canvas-legend">
+            <span class="leg-item" style="color:var(--accent)"><span class="leg-swatch circle"></span>L2 Ball (R<sub>B</sub>) &amp; Top-K Horizon</span>
+            <span class="leg-item" style="color:var(--amber)"><span class="leg-swatch"></span>Outward AABB [L<sub>q</sub>, U<sub>q</sub>]</span>
+            <span class="leg-item" style="color:var(--alert)"><span class="leg-swatch circle"></span>Query Vector Q</span>
+            <span class="leg-item" style="color:var(--muted)"><span class="leg-swatch"></span>Pruned Chunk (0% touched)</span>
+          </div>
+        </div>
+
+        <div class="spec-box inspector-col">
+          <div id="parityBanner" class="parity-banner" role="status" aria-live="polite">
+            <div>
+              <div id="parityTitle" class="parity-title">BRUTE ORACLE PARITY: 0 / 8 MISSES</div>
+              <div id="paritySub" class="mono" style="font-size:11px;color:var(--ink-2)">Dual AABB&cap;L2 exact match vs 1,024-key scan</div>
+            </div>
+            <button type="button" id="randQueryBtn" class="nudge-btn">Sample Q</button>
+          </div>
+
+          <div class="ctrl-block">
+            <div class="ctrl-head">
+              <label for="tightnessRange">Cluster Spread (&sigma; Tightness)</label>
+              <strong id="tightnessVal" class="num">0.26</strong>
+            </div>
+            <input id="tightnessRange" type="range" min="0.10" max="1.15" step="0.02" value="0.26">
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat-mini">
+              <div class="k">Chunks Opened</div>
+              <div id="statOpened" class="v num">2 / 64</div>
+            </div>
+            <div class="stat-mini">
+              <div class="k">Chunks Pruned</div>
+              <div id="statPruned" class="v num" style="color:var(--accent)">96.9%</div>
+            </div>
+            <div class="stat-mini">
+              <div class="k">Vectors Evaluated</div>
+              <div id="statVecs" class="v num">32 / 1,024</div>
+            </div>
+            <div class="stat-mini">
+              <div class="k">Dual Gain vs Single</div>
+              <div id="statGain" class="v num">+1 chunk</div>
+            </div>
+          </div>
+
+          <div>
+            <div class="ctrl-head" style="margin-bottom:6px">
+              <span>Keyboard / Precision Nudge Q</span>
+              <span id="qCoords" class="mono num" style="color:var(--ink)">(0.00, 0.00)</span>
+            </div>
+            <div class="nudge-row">
+              <button type="button" class="nudge-btn" data-dx="-0.08" data-dy="0" aria-label="Nudge Q left">&larr;</button>
+              <button type="button" class="nudge-btn" data-dx="0" data-dy="0.08" aria-label="Nudge Q up">&uarr;</button>
+              <button type="button" class="nudge-btn" data-dx="0" data-dy="-0.08" aria-label="Nudge Q down">&darr;</button>
+              <button type="button" class="nudge-btn" data-dx="0.08" data-dy="0" aria-label="Nudge Q right">&rarr;</button>
+              <button type="button" id="resetQueryBtn" class="nudge-btn" style="margin-left:auto">Reset Q</button>
+            </div>
+          </div>
+
+          <div class="bound-table-wrap">
+            <table class="mono-tbl" aria-label="Chunk bound inspection">
+              <thead>
+                <tr><th>Chunk</th><th>State</th><th>UB<sub>ball</sub></th><th>UB<sub>box</sub></th><th>Dual</th></tr>
+              </thead>
+              <tbody id="boundTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION B: STACK SIZING, PAYBACK & SCOPED AUDIT BRIEF BUILDER -->
+  <section id="sizing" class="section">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="sec-num">02 // STACK SIZING &amp; AUDIT SCOPING</div>
+          <h2>RAM, Storage, Payback &amp; 5-Day Audit Brief Builder</h2>
+          <p class="sec-lead">Anchored strictly to verified i7-7660U measurements (`1.75 MiB` resident header for 2M&times;64D via `MapViewOfFile`, `66.62%` `v7e` BF16, `12.83&times;&ndash;17.00&times;` Vocab Horizon). Generates a copy-ready scope brief for the &euro;3,500 HT audit.</p>
+        </div>
+        <div class="seg-group" role="group" aria-label="Workload presets">
+          <button type="button" class="seg-btn active" data-preset="rag2m" aria-pressed="true">2M Vector RAG</button>
+          <button type="button" class="seg-btn" data-preset="qwen152k" aria-pressed="false">Qwen2.5-152K CPU</button>
+          <button type="button" class="seg-btn" data-preset="edgebf16" aria-pressed="false">Edge BF16 Weights</button>
+        </div>
+      </div>
+
+      <div class="sizing-grid">
+        <div class="spec-box panel-pad">
+          <div class="form-stack">
+            <div class="field-row">
+              <div>
+                <label class="field-lbl" for="rowsInput">Rows / Keys <span id="rowsVal" class="val num">2,097,152 (2M)</span></label>
+                <input id="rowsInput" type="range" min="131072" max="8388608" step="65536" value="2097152">
+              </div>
+              <div>
+                <label class="field-lbl" for="dimSelect">Vector Dim D <span id="dimVal" class="val num">64</span></label>
+                <select id="dimSelect" class="spec-select">
+                  <option value="64" selected>64 (Verified Anchor)</option>
+                  <option value="128">128</option>
+                  <option value="384">384</option>
+                  <option value="768">768</option>
+                  <option value="896">896 (Qwen2.5-0.5B)</option>
+                  <option value="1536">1536</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div>
+                <label class="field-lbl" for="weightsInput">BF16 Checkpoint (GiB) <span id="weightsVal" class="val num">4.0 GiB</span></label>
+                <input id="weightsInput" type="range" min="0.5" max="70" step="0.5" value="4.0">
+              </div>
+              <div>
+                <label class="field-lbl" for="spendInput">Monthly Infra / GPU Spend <span id="spendVal" class="val num">&euro;4,200</span></label>
+                <input id="spendInput" type="range" min="500" max="25000" step="100" value="4200">
+              </div>
+            </div>
+
+            <div class="check-grid">
+              <label class="check-lbl"><input id="chkMmap" type="checkbox" checked> Out-of-core <code>XPv4-MMAP</code> (<code>MapViewOfFile</code> 314&times; RAM reduction @ D=64)</label>
+              <label class="check-lbl"><input id="chkV7e" type="checkbox" checked> Bit-exact BF16 storage via <code>v7e</code> (<code>66.62%</code>, <code>memcmp == 0</code>)</label>
+              <label class="check-lbl"><input id="chkVocab" type="checkbox"> Certified LM-head pruning via <code>Vocabulary Horizon</code> (INT8, 0 misses)</label>
+              <label class="check-lbl"><input id="chk2cGemv" type="checkbox"> Require lossless dense BF16 GEMV &gt;1&times; on 2-core CPU without INT8</label>
+            </div>
+
+            <div id="negControlWarn" class="warn-box" role="alert">
+              <strong>NEGATIVE CONTROL // 2C LOSSLESS DENSE GEMV CAVEAT</strong>
+              Measured on i7-7660U (2C/4T, no AVX-VNNI, no AVX-512): lossless fused dense BF16 GEMV runs at <code>0.35&times;&ndash;0.71&times;</code> (<code>&lt;1&times;</code> raw BF16). To exceed 1&times; on 2 cores, deploy <code>v7e</code> for storage/cold-DRAM streaming (<code>1.58&times;</code> RFO bypass via <code>vmovntdq</code>) and <code>xeno_int8_gemv</code> (<code>2.17&times;</code>, lossy <code>cos=0.999946</code>) for dense inference.
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-box panel-pad">
+          <div class="out-metrics">
+            <div class="out-card">
+              <div class="lbl">XPv4-MMAP Resident RAM</div>
+              <div id="outRam" class="big num">1.75 MiB</div>
+              <div id="outRamSub" class="sub num">vs 549.8 MiB disk (314&times; reduction)</div>
+            </div>
+            <div class="out-card">
+              <div class="lbl">v7e Bit-Exact Weight Size</div>
+              <div id="outStorage" class="big num">2.66 GiB</div>
+              <div id="outStorageSub" class="sub num">33.38% saved (memcmp == 0)</div>
+            </div>
+            <div class="out-card">
+              <div class="lbl">Modeled Offload Savings</div>
+              <div id="outSave" class="big num">&euro;2,520 / mo</div>
+              <div id="outSaveSub" class="sub">Conservative 60% GPU/RAM offload on entered spend</div>
+            </div>
+            <div class="out-card">
+              <div class="lbl">Payback vs &euro;3,500 HT Audit</div>
+              <div id="outPayback" class="big num">42 days</div>
+              <div id="outPaybackSub" class="sub num">&euro;26,740 net 12-month estimate</div>
+            </div>
+          </div>
+
+          <label class="field-lbl" for="briefText">Generated Scope Brief (Ready for Purchase Order / Email)</label>
+          <textarea id="briefText" class="brief-box" readonly></textarea>
+
+          <div class="cta-row" style="margin-top:12px">
+            <button type="button" id="copyBriefBtn" class="btn btn-primary">Copy Audit Brief</button>
+            <a id="mailtoBriefLink" class="btn btn-alert" href="mailto:romainabdelaal@gmail.com">Send Scope via Email</a>
+            <span id="briefStatus" class="mono" style="font-size:12px;color:var(--accent);align-self:center" role="status"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION C: 10-ENGINE SWITCHBOARD + 1-COMMAND REPRO -->
+  <section id="switchboard" class="section">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="sec-num">03 // ARCHITECTURE &amp; VERIFICATION MATRIX</div>
+          <h2>10-Engine Switchboard &amp; 1-Command Repro</h2>
+          <p class="sec-lead">Select any engine in the 2026 XENO-2765 stack to inspect its C99/AVX2 artifact, verified i7-7660U measurement, and documented physical ceiling.</p>
+        </div>
+      </div>
+
+      <div class="switchboard-grid">
+        <div id="engineList" class="engine-btns" role="tablist" aria-label="XENO-2765 10 engines"></div>
+
+        <article id="engineDetail" class="spec-box accent-border eng-detail" aria-live="polite">
+          <div class="eng-detail-head">
+            <div>
+              <div id="engCat" class="mono" style="font-size:11px;color:var(--muted);text-transform:uppercase">ENGINE 01 / 10</div>
+              <h3 id="engName" style="margin:2px 0 0;font-family:var(--font-serif);font-size:24px;font-weight:500">XENO-2765-C</h3>
+            </div>
+            <span id="engBadge" class="eng-badge num">memcmp == 0</span>
+          </div>
+          <ul class="kv-list">
+            <li class="kv-row"><span class="kv-k">Primary File</span><span id="engFile" class="kv-v mono">core/xeno_core.h</span></li>
+            <li class="kv-row"><span class="kv-k">Core Mechanism</span><span id="engMech" class="kv-v">Entropy auto-router (XN27)</span></li>
+            <li class="kv-row"><span class="kv-k">Verified Result</span><span id="engResult" class="kv-v num">29.8% tinyshakespeare (1.31&times; &lt; deflate)</span></li>
+          </ul>
+          <p id="engNotes" style="margin:0;font-size:14px;color:var(--ink-2)"></p>
+          <div class="warn-box show" style="border-color:var(--line-strong);background:var(--bg-inset)">
+            <strong style="color:var(--muted)">DOCUMENTED SCOPE &amp; NEGATIVE CONTROL</strong>
+            <span id="engLimit"></span>
+          </div>
+        </article>
+      </div>
+
+      <div id="repro" class="spec-box repro-panel">
+        <div class="toolbar">
+          <div>
+            <div class="mono" style="font-size:11px;color:var(--accent);text-transform:uppercase;letter-spacing:.08em">1-COMMAND REPRODUCIBILITY HARNESS</div>
+            <div style="font-size:14px;color:var(--ink-2)">Compiles any missing C99/AVX2 binary or DLL via <code>gcc</code> and runs all 4 verification suites (<code>55.7s</code> XPv4 CPU &middot; <code>534.5s</code> all 4 suites on 2C/4T i7-7660U).</div>
+          </div>
+          <div class="seg-group" role="group" aria-label="Operating system command">
+            <button type="button" class="seg-btn active" data-os="ps" aria-pressed="true">Windows PowerShell</button>
+            <button type="button" class="seg-btn" data-os="sh" aria-pressed="false">Linux / macOS bash</button>
+          </div>
+        </div>
+
+        <div class="cmd-bar">
+          <code id="reproCmd" class="cmd-code">powershell -ExecutionPolicy Bypass -File bench_repro.ps1</code>
+          <div style="display:flex;align-items:center;gap:10px">
+            <button type="button" id="copyReproBtn" class="btn btn-primary">Copy Command</button>
+            <span id="reproStatus" class="mono" style="font-size:12px;color:var(--accent)" role="status"></span>
+          </div>
+        </div>
+
+        <div class="bound-table-wrap">
+          <table class="mono-tbl" aria-label="Verified bench_repro output on Intel i7-7660U">
+            <thead>
+              <tr><th>Suite</th><th>Status</th><th>Misses</th><th>Wall Time</th><th>Headline Verified Receipt</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>XPv4 CPU (in-RAM)</td><td style="color:var(--accent);font-weight:700">PASS</td><td class="num">0</td><td class="num">55.7s</td><td class="num">4.16&times; sust / 14.55&times; peak L2 / 19.3&times; bench_all / 9.00&times; Dinkelbach / 10.97&times; Mask</td></tr>
+              <tr><td>XPv4 mmap 1M/2M</td><td style="color:var(--accent);font-weight:700">PASS</td><td class="num">0</td><td class="num">165.9s</td><td class="num">314&times; RAM reduction (1.75 MiB header @ 2M), 99.95% untouched, 11/11 parity</td></tr>
+              <tr><td>Vocab Horizon LM-head</td><td style="color:var(--accent);font-weight:700">PASS</td><td class="num">0</td><td class="num">197.8s</td><td class="num">17.00&times; @ 32K Top-50 (0.45 ms), 12.83&times; @ 152K Argmax (4.44 ms), flat fallback 10/10 &amp; 8/8</td></tr>
+              <tr><td>xeno_py XPv4 (Python)</td><td style="color:var(--accent);font-weight:700">PASS</td><td class="num">0</td><td class="num">94.4s</td><td class="num">32.38&times; in-mem / 311.99&times; committed @ 256K (D=64, k=8), 100% PASS [1]-[6]</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION D: CORPORATE SPONSOR TIERS & 5-DAY AUDIT -->
+  <section id="tiers" class="section">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <div class="sec-num">04 // COMMERCIAL &amp; OSS SPONSORSHIP</div>
+          <h2>Corporate Invoiced Tiers &amp; 5-Day Bottleneck Audit</h2>
+          <p class="sec-lead">GitHub Sponsors supports corporate invoiced billing for finance and procurement teams. Direct engineering audits are billed at fixed price via Levier IA.</p>
+        </div>
+      </div>
+
+      <div class="tiers-grid">
+        <div class="spec-box tier-card">
+          <div>
+            <div class="tier-name">BRONZE SPONSOR</div>
+            <div class="tier-price num">500&euro; <small>/ month</small></div>
+            <ul class="tier-ul">
+              <li>Company logo &amp; attribution in README and benchmark pages</li>
+              <li>Priority issue triage across XENO-2765 &amp; xeno_py</li>
+              <li>Corporate invoiced billing via GitHub Sponsors</li>
+            </ul>
+          </div>
+          <a class="btn" href="https://github.com/sponsors/bahira" target="_blank" rel="noopener">Sponsor Bronze</a>
+        </div>
+
+        <div class="spec-box tier-card">
+          <div>
+            <div class="tier-name">SILVER SPONSOR</div>
+            <div class="tier-price num">1,500&euro; <small>/ month</small></div>
+            <ul class="tier-ul">
+              <li>Everything in Bronze</li>
+              <li>Monthly 2-hour C99/AVX2 architecture office hours</li>
+              <li>Custom model &amp; vector dataset benchmark runs on your workload</li>
+            </ul>
+          </div>
+          <a class="btn" href="https://github.com/sponsors/bahira" target="_blank" rel="noopener">Sponsor Silver</a>
+        </div>
+
+        <div class="spec-box tier-card gold">
+          <div>
+            <div class="tier-name">GOLD SPONSOR</div>
+            <div class="tier-price num">5,000&euro; <small>/ month</small></div>
+            <ul class="tier-ul">
+              <li>Everything in Silver</li>
+              <li>Priority kernel &amp; codec roadmap steering</li>
+              <li>Commercial SLA &amp; private AVX-512 / ARM NEON builds</li>
+            </ul>
+          </div>
+          <a class="btn btn-primary" href="https://github.com/sponsors/bahira" target="_blank" rel="noopener">Sponsor Gold</a>
+        </div>
+      </div>
+
+      <div id="audit" class="spec-box alert-border audit-banner">
+        <div>
+          <div class="mono" style="font-size:11px;color:var(--alert);font-weight:700;letter-spacing:.1em;text-transform:uppercase">FIXED PRICE &middot; 5 DAYS &middot; VIA LEVIER IA (PARIS)</div>
+          <h3>5-Day CPU / RAG Bottleneck Audit &mdash; <span class="num">3,500 &euro; HT</span></h3>
+          <p>Full profiling of your CPU inference, embedding retrieval, or safetensors storage pipeline. Deliverables: reproducible AVX2 / <code>MapViewOfFile</code> benchmark on your dataset + zero-miss verification + drop-in C99/Python patch roadmap.</p>
+        </div>
+        <div class="cta-row">
+          <a class="btn btn-alert" href="mailto:romainabdelaal@gmail.com?subject=XENO-2765%205-Day%20CPU%2FRAG%20Audit%20(3500%20EUR%20HT)">Email Romain Directly</a>
+          <a class="btn" href="https://levier-ia.fr" target="_blank" rel="noopener">Levier IA Portal</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-grid">
+    <div>
+      <strong style="color:var(--ink)">Romain Abdel-Aal</strong> &middot; Paris, France &middot; Systems AI &amp; SIMD Engineer.<br>
+      Verified rig: Intel i7-7660U (2C/4T, AVX2+FMA3+BMI2, GCC 15.2.0, Python 3.10.4, 0 GPU). Run <code>bench_repro.ps1</code> or <code>bench_repro.sh</code> to verify on your hardware.
+    </div>
+    <nav class="footer-links" aria-label="Repository and portal links">
+      <a href="../index.html">index.html</a>
+      <a href="../README.md">README.md</a>
+      <a href="CPU_OPTIMAL_MASTER_PLAN.md">Master Plan</a>
+      <a href="SPONSORS_AND_MONETIZATION_PLAYBOOK.md">Playbook</a>
+      <a href="../monographie.html">Monograph</a>
+      <a href="../papers/XPv4.pdf">XPv4.pdf</a>
+      <a href="https://github.com/bahira/xeno-2765" target="_blank" rel="noopener">GitHub Repo</a>
+      <a href="https://github.com/sponsors/bahira" target="_blank" rel="noopener">GitHub Sponsors</a>
+      <a href="https://rabdelaal.github.io/sponsors.html" target="_blank" rel="noopener">rabdelaal/sponsors</a>
+      <a href="https://bahira.github.io/bahira/" target="_blank" rel="noopener">bahira.github.io/bahira</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+
+  /* -------------------------------------------------------------------------
+   * 1. THEME SWITCHER (Obsidian Dark <-> Vellum Light)
+   * ------------------------------------------------------------------------- */
+  var themeBtn = document.getElementById("themeToggle");
+  var themeLbl = document.getElementById("themeLabel");
+  function getTheme(){ return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark"; }
+  function applyTheme(t){
+    document.documentElement.setAttribute("data-theme", t);
+    themeLbl.textContent = t === "light" ? "VELLUM" : "OBSIDIAN";
+    try{ localStorage.setItem("xeno_theme", t); }catch(e){}
+  }
+  applyTheme(getTheme());
+
+  /* -------------------------------------------------------------------------
+   * 2. XPv4 DUAL-BOUND GEOMETRY ENGINE (64 clusters x 16 vectors = 1,024)
+   * ------------------------------------------------------------------------- */
+  function mulberry32(seed){
+    var a = seed >>> 0;
+    return function(){
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function gaussian(rng){
+    var u1 = Math.max(1e-9, rng()), u2 = rng();
+    return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+  }
+
+  var state = {
+    regime: "clustered",
+    mode: "dual",
+    k: 8,
+    sigma: 0.26,
+    q: [0.38, 0.28],
+    chunks: [],
+    points: [],
+    lastEval: null
+  };
+
+  function generateDataset(){
+    var rng = mulberry32(state.regime === "clustered" ? 2765 : (state.regime === "qwen" ? 151936 : 9991));
+    var chunks = [];
+    var points = [];
+    var N_CHUNKS = 64, CHUNK_SZ = 16;
+
+    for(var c = 0; c < N_CHUNKS; c++){
+      var cx, cy, spreadX, spreadY;
+      if(state.regime === "clustered"){
+        // 64 well-separated manifolds on a perturbed 8x8 torus/spiral lattice in [-1.8, 1.8]^2
+        var gx = (c % 8) - 3.5;
+        var gy = Math.floor(c / 8) - 3.5;
+        cx = gx * 0.48 + (rng() - 0.5) * 0.14;
+        cy = gy * 0.48 + (rng() - 0.5) * 0.14;
+        spreadX = state.sigma * 0.28;
+        spreadY = state.sigma * 0.28;
+      } else if(state.regime === "qwen"){
+        // Anisotropic radial logit buckets (inner frequent shell + outer rare tail rays)
+        var angle = (c / N_CHUNKS) * Math.PI * 2.0 + (rng() - 0.5) * 0.15;
+        var shell = 0.35 + Math.pow(c / N_CHUNKS, 1.35) * 1.65;
+        cx = Math.cos(angle) * shell;
+        cy = Math.sin(angle) * shell;
+        spreadX = state.sigma * (0.20 + 0.18 * (c / N_CHUNKS));
+        spreadY = state.sigma * 0.16;
+      } else {
+        // Isotropic Uniform Negative Control: wide overlapping blocks centered near origin
+        cx = (rng() - 0.5) * 0.45;
+        cy = (rng() - 0.5) * 0.45;
+        spreadX = 0.65 + state.sigma * 0.95;
+        spreadY = 0.65 + state.sigma * 0.95;
+      }
+
+      var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      var sumX = 0, sumY = 0, bmax = -Infinity;
+      var start = points.length;
+
+      for(var j = 0; j < CHUNK_SZ; j++){
+        var px, py;
+        if(state.regime === "isotropic"){
+          px = cx + (rng() * 2 - 1) * spreadX;
+          py = cy + (rng() * 2 - 1) * spreadY;
+        } else {
+          px = cx + gaussian(rng) * spreadX;
+          py = cy + gaussian(rng) * spreadY;
+        }
+        // Clamp to view domain [-2.25, 2.25] for legible plotting
+        px = Math.max(-2.22, Math.min(2.22, px));
+        py = Math.max(-2.22, Math.min(2.22, py));
+        var norm2 = px * px + py * py;
+        var bval = -0.5 * norm2;
+        if(bval > bmax) bmax = bval;
+        if(px < minX) minX = px; if(px > maxX) maxX = px;
+        if(py < minY) minY = py; if(py > maxY) maxY = py;
+        sumX += px; sumY += py;
+        points.push({ x: px, y: py, norm2: norm2, chunk: c, idx: points.length });
+      }
+
+      var mx = sumX / CHUNK_SZ, my = sumY / CHUNK_SZ;
+      // Outward-rounded quantized int8 AABB mimicking core/xeno_xpv4.h
+      var maxAbs = Math.max(Math.abs(minX), Math.abs(maxX), Math.abs(minY), Math.abs(maxY), 1e-6);
+      var sBox = (maxAbs / 127.0) * 1.00001;
+      var lqx = Math.max(-127, Math.floor(minX / sBox));
+      var uqx = Math.min(127, Math.ceil(maxX / sBox));
+      var lqy = Math.max(-127, Math.floor(minY / sBox));
+      var uqy = Math.min(127, Math.ceil(maxY / sBox));
+      var lx = lqx * sBox, ux = uqx * sBox, ly = lqy * sBox, uy = uqy * sBox;
+
+      var r2Max = 0;
+      for(var m = 0; m < CHUNK_SZ; m++){
+        var p = points[start + m];
+        var dx = p.x - mx, dy = p.y - my;
+        var d2 = dx * dx + dy * dy;
+        if(d2 > r2Max) r2Max = d2;
+      }
+      var radius = Math.sqrt(r2Max) * 1.00001 + 1e-7;
+
+      chunks.push({
+        id: c, start: start, len: CHUNK_SZ,
+        lx: lx, ux: ux, ly: ly, uy: uy,
+        mx: mx, my: my, radius: radius, bmax: bmax,
+        ubBox: 0, ubBall: 0, ubDual: 0, activeBound: 0, opened: false
+      });
+    }
+
+    state.chunks = chunks;
+    state.points = points;
+  }
+
+  function evaluateQuery(){
+    var qx = state.q[0], qy = state.q[1];
+    var qNorm2 = qx * qx + qy * qy;
+    var qNorm = Math.sqrt(qNorm2);
+    var K = state.k;
+
+    // 1. Exhaustive Brute-Force Oracle over all 1,024 keys (isometric L2 score: dot - 0.5*||K||^2)
+    var oracleScores = new Array(state.points.length);
+    for(var i = 0; i < state.points.length; i++){
+      var p = state.points[i];
+      var s = (qx * p.x + qy * p.y) - 0.5 * p.norm2;
+      oracleScores[i] = { idx: i, score: s, dist: Math.hypot(qx - p.x, qy - p.y) };
+    }
+    oracleScores.sort(function(a, b){ return b.score - a.score || a.idx - b.idx; });
+    var oracleTopK = oracleScores.slice(0, K);
+    var oracleSet = new Set();
+    for(var t = 0; t < oracleTopK.length; t++) oracleSet.add(oracleTopK[t].idx);
+
+    // 2. Compute exact XPv4 AABB & L2 Ball bounds per chunk
+    function computeChunkBounds(mode){
+      for(var c = 0; c < state.chunks.length; c++){
+        var ch = state.chunks[c];
+        // Box IP upper bound + bmax
+        var ubBoxIp = (qx >= 0 ? qx * ch.ux : qx * ch.lx) + (qy >= 0 ? qy * ch.uy : qy * ch.ly);
+        var guardBox = 1e-5 * (1.0 + qNorm2 + Math.abs(ubBoxIp + ch.bmax));
+        ch.ubBox = ubBoxIp + ch.bmax + guardBox;
+
+        // Theorem 4 Isometric L2 Ball bound
+        var dCenter = Math.hypot(qx - ch.mx, qy - ch.my);
+        var dMin = Math.max(0.0, dCenter - ch.radius);
+        var ubBallRaw = 0.5 * qNorm2 - 0.5 * dMin * dMin;
+        var guardBall = 1e-5 * (1.0 + qNorm2 + Math.abs(ubBallRaw));
+        ch.ubBall = ubBallRaw + guardBall;
+
+        ch.ubDual = Math.min(ch.ubBox, ch.ubBall);
+        ch.activeBound = mode === "ball" ? ch.ubBall : (mode === "aabb" ? ch.ubBox : ch.ubDual);
+      }
+    }
+
+    function simulatePrune(mode){
+      computeChunkBounds(mode);
+      var order = state.chunks.slice().sort(function(a, b){ return b.activeBound - a.activeBound; });
+      var heap = [];
+      var openedCount = 0;
+      var openedMap = {};
+      for(var o = 0; o < order.length; o++){
+        var ch = order[o];
+        var tau = heap.length === K ? heap[K - 1].score : -Infinity;
+        if(heap.length === K && ch.activeBound < tau){
+          continue;
+        }
+        openedCount++;
+        openedMap[ch.id] = true;
+        for(var j = 0; j < ch.len; j++){
+          var p = state.points[ch.start + j];
+          var sc = (qx * p.x + qy * p.y) - 0.5 * p.norm2;
+          heap.push({ idx: p.idx, score: sc });
+        }
+        heap.sort(function(a, b){ return b.score - a.score || a.idx - b.idx; });
+        if(heap.length > K) heap.length = K;
+      }
+      return { openedCount: openedCount, openedMap: openedMap, prunedTopK: heap };
+    }
+
+    var ballSim = simulatePrune("ball");
+    var aabbSim = simulatePrune("aabb");
+    var dualSim = simulatePrune("dual");
+    computeChunkBounds(state.mode);
+    var activeSim = state.mode === "ball" ? ballSim : (state.mode === "aabb" ? aabbSim : dualSim);
+
+    for(var c = 0; c < state.chunks.length; c++){
+      state.chunks[c].opened = !!activeSim.openedMap[state.chunks[c].id];
+    }
+
+    var misses = 0;
+    for(var m = 0; m < activeSim.prunedTopK.length; m++){
+      if(!oracleSet.has(activeSim.prunedTopK[m].idx)) misses++;
+    }
+
+    var bestSingle = Math.min(ballSim.openedCount, aabbSim.openedCount);
+    var savedVsSingle = bestSingle - dualSim.openedCount;
+    var horizonDist = oracleTopK.length ? oracleTopK[oracleTopK.length - 1].dist : 0;
+
+    state.lastEval = {
+      oracleTopK: oracleTopK,
+      oracleSet: oracleSet,
+      horizonDist: horizonDist,
+      openedCount: activeSim.openedCount,
+      ballOpened: ballSim.openedCount,
+      aabbOpened: aabbSim.openedCount,
+      dualOpened: dualSim.openedCount,
+      savedVsSingle: savedVsSingle,
+      misses: misses,
+      tau: activeSim.prunedTopK.length ? activeSim.prunedTopK[activeSim.prunedTopK.length - 1].score : 0
+    };
+  }
+
+  var canvas = document.getElementById("xpv4Canvas");
+  var ctx = canvas.getContext("2d");
+
+  function renderCanvasAndStats(){
+    evaluateQuery();
+    var ev = state.lastEval;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var rect = canvas.getBoundingClientRect();
+    var W = Math.max(300, Math.floor(rect.width));
+    var H = Math.max(220, Math.floor(rect.height));
+    if(canvas.width !== W * dpr || canvas.height !== H * dpr){
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    var cs = getComputedStyle(document.documentElement);
+    var bgInset = cs.getPropertyValue("--bg-inset").trim();
+    var lineCol = cs.getPropertyValue("--line").trim();
+    var mutedCol = cs.getPropertyValue("--muted").trim();
+    var inkCol = cs.getPropertyValue("--ink").trim();
+    var accentCol = cs.getPropertyValue("--accent").trim();
+    var alertCol = cs.getPropertyValue("--alert").trim();
+    var amberCol = cs.getPropertyValue("--amber").trim();
+
+    ctx.fillStyle = bgInset;
+    ctx.fillRect(0, 0, W, H);
+
+    var domain = 2.45;
+    var scale = Math.min(W, H) / (2.0 * domain);
+    var ox = W * 0.5, oy = H * 0.5;
+    function toX(x){ return ox + x * scale; }
+    function toY(y){ return oy - y * scale; }
+
+    // Drafting coordinate grid
+    ctx.strokeStyle = lineCol;
+    ctx.lineWidth = 1;
+    for(var g = -2.0; g <= 2.01; g += 0.5){
+      var gx = toX(g), gy = toY(g);
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+    }
+    // Origin crosshairs
+    ctx.strokeStyle = mutedCol;
+    ctx.globalAlpha = 0.4;
+    ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(ox, H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, oy); ctx.lineTo(W, oy); ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Draw chunks (pruned first, then opened)
+    var mode = state.mode;
+    for(var pass = 0; pass < 2; pass++){
+      for(var c = 0; c < state.chunks.length; c++){
+        var ch = state.chunks[c];
+        if((pass === 0 && ch.opened) || (pass === 1 && !ch.opened)) continue;
+
+        var x0 = toX(ch.lx), x1 = toX(ch.ux), y0 = toY(ch.uy), y1 = toY(ch.ly);
+        var cxp = toX(ch.mx), cyp = toY(ch.my), rp = ch.radius * scale;
+
+        if(!ch.opened){
+          ctx.save();
+          ctx.globalAlpha = 0.25;
+          ctx.strokeStyle = mutedCol;
+          ctx.setLineDash([3, 4]);
+          if(mode === "aabb" || mode === "dual"){
+            ctx.strokeRect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+          }
+          if(mode === "ball" || mode === "dual"){
+            ctx.beginPath(); ctx.arc(cxp, cyp, Math.max(1, rp), 0, Math.PI * 2); ctx.stroke();
+          }
+          ctx.restore();
+        } else {
+          ctx.save();
+          if(mode === "aabb" || mode === "dual"){
+            ctx.strokeStyle = amberCol;
+            ctx.lineWidth = 1.25;
+            ctx.globalAlpha = 0.85;
+            ctx.strokeRect(x0, y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0));
+          }
+          if(mode === "ball" || mode === "dual"){
+            ctx.strokeStyle = accentCol;
+            ctx.lineWidth = 1.35;
+            ctx.globalAlpha = 0.85;
+            ctx.beginPath(); ctx.arc(cxp, cyp, Math.max(2, rp), 0, Math.PI * 2); ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+    }
+
+    // Draw points
+    for(var i = 0; i < state.points.length; i++){
+      var p = state.points[i];
+      var isOpen = state.chunks[p.chunk].opened;
+      var isTop = ev.oracleSet.has(p.idx);
+      var px = toX(p.x), py = toY(p.y);
+      if(isTop){
+        ctx.strokeStyle = accentCol;
+        ctx.lineWidth = 1;
+        ctx.globalAlpha = 0.55;
+        ctx.beginPath(); ctx.moveTo(toX(state.q[0]), toY(state.q[1])); ctx.lineTo(px, py); ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = accentCol;
+        ctx.beginPath(); ctx.arc(px, py, 3.6, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = isOpen ? inkCol : mutedCol;
+        ctx.globalAlpha = isOpen ? 0.78 : 0.25;
+        ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // Top-K Horizon circle
+    var qpx = toX(state.q[0]), qpy = toY(state.q[1]);
+    ctx.save();
+    ctx.strokeStyle = accentCol;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.arc(qpx, qpy, Math.max(4, ev.horizonDist * scale), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Query reticle Q
+    ctx.save();
+    ctx.strokeStyle = alertCol;
+    ctx.fillStyle = alertCol;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(qpx, qpy, 6.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(qpx, qpy, 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(qpx - 12, qpy); ctx.lineTo(qpx - 8, qpy);
+    ctx.moveTo(qpx + 8, qpy); ctx.lineTo(qpx + 12, qpy);
+    ctx.moveTo(qpx, qpy - 12); ctx.lineTo(qpx, qpy - 8);
+    ctx.moveTo(qpx, qpy + 8); ctx.lineTo(qpx, qpy + 12);
+    ctx.stroke();
+    ctx.font = "600 11px " + cs.getPropertyValue("--font-mono");
+    ctx.fillText("Q", qpx + 10, qpy - 10);
+    ctx.restore();
+
+    // Update UI Readouts
+    var totalC = state.chunks.length;
+    var openedC = ev.openedCount;
+    var prunedPct = ((totalC - openedC) / totalC) * 100;
+    document.getElementById("statOpened").textContent = openedC + " / " + totalC;
+    document.getElementById("statPruned").textContent = prunedPct.toFixed(1) + "%";
+    document.getElementById("statVecs").textContent = (openedC * 16).toLocaleString("en-US") + " / 1,024";
+    document.getElementById("statGain").textContent =
+      state.mode === "dual"
+        ? (ev.savedVsSingle > 0 ? ("-" + ev.savedVsSingle + " chunks vs single") : "Tied w/ tightest")
+        : ("Dual saves " + (openedC - ev.dualOpened) + " more");
+    document.getElementById("qCoords").textContent = "(" + state.q[0].toFixed(2) + ", " + state.q[1].toFixed(2) + ")";
+
+    var banner = document.getElementById("parityBanner");
+    var pTitle = document.getElementById("parityTitle");
+    var pSub = document.getElementById("paritySub");
+    if(ev.misses === 0){
+      banner.classList.remove("fail");
+      pTitle.textContent = "BRUTE ORACLE PARITY: 0 / " + state.k + " MISSES";
+      pSub.textContent = "Mode " + state.mode.toUpperCase() + " matched 1,024-key FP oracle (tau_K=" + ev.tau.toFixed(3) + ")";
+    } else {
+      banner.classList.add("fail");
+      pTitle.textContent = "PARITY CHECK: " + ev.misses + " MISSES";
+      pSub.textContent = "Bound mismatch detected";
+    }
+
+    // Populate top 5 chunks by activeBound (mix of opened and nearest pruned)
+    var sortedChunks = state.chunks.slice().sort(function(a, b){ return b.activeBound - a.activeBound; });
+    var sample = [];
+    for(var si = 0; si < sortedChunks.length && sample.length < 5; si++){
+      if(si < 3 || !sortedChunks[si].opened) sample.push(sortedChunks[si]);
+    }
+    var tbody = document.getElementById("boundTableBody");
+    tbody.innerHTML = "";
+    sample.forEach(function(ch){
+      var tr = document.createElement("tr");
+      var stTxt = ch.opened ? "OPEN" : "PRUNED";
+      var stCol = ch.opened ? "var(--accent)" : "var(--muted)";
+      tr.innerHTML =
+        "<td>#" + String(ch.id).padStart(2, "0") + "</td>" +
+        "<td style='color:" + stCol + ";font-weight:700'>" + stTxt + "</td>" +
+        "<td class='num'>" + ch.ubBall.toFixed(3) + "</td>" +
+        "<td class='num'>" + ch.ubBox.toFixed(3) + "</td>" +
+        "<td class='num' style='font-weight:700'>" + ch.ubDual.toFixed(3) + "</td>";
+      tbody.appendChild(tr);
+    });
+  }
+
+  function pointerToDomain(clientX, clientY){
+    var rect = canvas.getBoundingClientRect();
+    var W = rect.width, H = rect.height;
+    var domain = 2.45;
+    var scale = Math.min(W, H) / (2.0 * domain);
+    var x = (clientX - rect.left - W * 0.5) / scale;
+    var y = -(clientY - rect.top - H * 0.5) / scale;
+    state.q[0] = Math.max(-2.2, Math.min(2.2, x));
+    state.q[1] = Math.max(-2.2, Math.min(2.2, y));
+    renderCanvasAndStats();
+  }
+
+  var dragging = false;
+  canvas.addEventListener("pointerdown", function(e){
+    dragging = true;
+    canvas.setPointerCapture(e.pointerId);
+    pointerToDomain(e.clientX, e.clientY);
+  });
+  canvas.addEventListener("pointermove", function(e){
+    if(dragging) pointerToDomain(e.clientX, e.clientY);
+  });
+  canvas.addEventListener("pointerup", function(){ dragging = false; });
+  canvas.addEventListener("pointercancel", function(){ dragging = false; });
+  canvas.addEventListener("keydown", function(e){
+    var step = 0.08, moved = false;
+    if(e.key === "ArrowLeft" || e.key === "a"){ state.q[0] -= step; moved = true; }
+    if(e.key === "ArrowRight" || e.key === "d"){ state.q[0] += step; moved = true; }
+    if(e.key === "ArrowUp" || e.key === "w"){ state.q[1] += step; moved = true; }
+    if(e.key === "ArrowDown" || e.key === "s"){ state.q[1] -= step; moved = true; }
+    if(moved){
+      e.preventDefault();
+      state.q[0] = Math.max(-2.2, Math.min(2.2, state.q[0]));
+      state.q[1] = Math.max(-2.2, Math.min(2.2, state.q[1]));
+      renderCanvasAndStats();
+    }
+  });
+
+  document.querySelectorAll("[data-regime]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      state.regime = btn.getAttribute("data-regime");
+      document.querySelectorAll("[data-regime]").forEach(function(b){
+        var on = b === btn; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+      });
+      generateDataset();
+      renderCanvasAndStats();
+    });
+  });
+  document.querySelectorAll("[data-mode]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      state.mode = btn.getAttribute("data-mode");
+      document.querySelectorAll("[data-mode]").forEach(function(b){
+        var on = b === btn; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+      });
+      renderCanvasAndStats();
+    });
+  });
+  document.querySelectorAll("[data-k]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      state.k = parseInt(btn.getAttribute("data-k"), 10);
+      document.querySelectorAll("[data-k]").forEach(function(b){
+        var on = b === btn; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+      });
+      renderCanvasAndStats();
+    });
+  });
+
+  var tightRange = document.getElementById("tightnessRange");
+  tightRange.addEventListener("input", function(){
+    state.sigma = parseFloat(tightRange.value);
+    document.getElementById("tightnessVal").textContent = state.sigma.toFixed(2);
+    generateDataset();
+    renderCanvasAndStats();
+  });
+
+  document.querySelectorAll("[data-dx]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      state.q[0] = Math.max(-2.2, Math.min(2.2, state.q[0] + parseFloat(btn.getAttribute("data-dx"))));
+      state.q[1] = Math.max(-2.2, Math.min(2.2, state.q[1] + parseFloat(btn.getAttribute("data-dy"))));
+      renderCanvasAndStats();
+    });
+  });
+  document.getElementById("resetQueryBtn").addEventListener("click", function(){
+    state.q = [0.38, 0.28];
+    renderCanvasAndStats();
+  });
+  document.getElementById("randQueryBtn").addEventListener("click", function(){
+    var pick = state.points[Math.floor(Math.random() * state.points.length)];
+    state.q = [
+      Math.max(-2.1, Math.min(2.1, pick.x + (Math.random() - 0.5) * 0.12)),
+      Math.max(-2.1, Math.min(2.1, pick.y + (Math.random() - 0.5) * 0.12))
+    ];
+    renderCanvasAndStats();
+  });
+
+  themeBtn.addEventListener("click", function(){
+    applyTheme(getTheme() === "dark" ? "light" : "dark");
+    renderCanvasAndStats();
+  });
+  window.addEventListener("resize", renderCanvasAndStats);
+
+  /* -------------------------------------------------------------------------
+   * 3. STACK SIZING, PAYBACK & SCOPED AUDIT BRIEF BUILDER
+   * ------------------------------------------------------------------------- */
+  var rowsInput = document.getElementById("rowsInput");
+  var dimSelect = document.getElementById("dimSelect");
+  var weightsInput = document.getElementById("weightsInput");
+  var spendInput = document.getElementById("spendInput");
+  var chkMmap = document.getElementById("chkMmap");
+  var chkV7e = document.getElementById("chkV7e");
+  var chkVocab = document.getElementById("chkVocab");
+  var chk2cGemv = document.getElementById("chk2cGemv");
+
+  var PRESETS = {
+    rag2m:    { rows: 2097152, dim: "64",  weights: 4.0,  spend: 4200, mmap: true,  v7e: true,  vocab: false, gemv2c: false, label: "2M Vector RAG (XPv4-MMAP)" },
+    qwen152k: { rows: 196608,  dim: "896", weights: 1.0,  spend: 3600, mmap: false, v7e: true,  vocab: true,  gemv2c: false, label: "Qwen2.5-152K CPU Inference" },
+    edgebf16: { rows: 524288,  dim: "384", weights: 28.0, spend: 2800, mmap: true,  v7e: true,  vocab: false, gemv2c: false, label: "Edge BF16 Model Distribution" }
+  };
+  var activePresetLabel = PRESETS.rag2m.label;
+
+  function fmtMiB(mib){
+    return mib >= 1024 ? ((mib / 1024).toFixed(2) + " GiB") : (mib.toFixed(2) + " MiB");
+  }
+
+  function updateSizing(){
+    var rows = parseInt(rowsInput.value, 10);
+    var dim = parseInt(dimSelect.value, 10);
+    var wGiB = parseFloat(weightsInput.value);
+    var spend = parseInt(spendInput.value, 10);
+
+    document.getElementById("rowsVal").textContent = rows.toLocaleString("en-US") + " (" + (rows / 1048576).toFixed(2) + "M)";
+    document.getElementById("dimVal").textContent = String(dim);
+    document.getElementById("weightsVal").textContent = wGiB.toFixed(1) + " GiB";
+    document.getElementById("spendVal").textContent = "\u20AC" + spend.toLocaleString("en-US");
+
+    // Exact XPv4 block layout from core/xeno_xpv4.h & core/xeno_xpv4_mmap.h:
+    // d_pad = align32(dim); n_pages = ceil(rows/256); page_stride = align32(32 + 3*d_pad)
+    // disk = rows * d_pad * 4 + rows * 4 + ceil(rows/16)*block_stride + n_pages*block_stride (at 2M x 64D -> ~549.8 MiB, header=1.75 MiB)
+    var dPad = Math.ceil(dim / 32) * 32;
+    var blockStride = Math.ceil((32 + 3 * dPad) / 32) * 32;
+    var nPages = Math.ceil(rows / 256);
+    var nChunks = Math.ceil(rows / 16);
+    var headerMiB = (nPages * blockStride) / (1024 * 1024);
+    var diskMiB = (rows * (dPad * 4 + 4) + nChunks * blockStride + nPages * blockStride) / (1024 * 1024);
+    var ramRatio = chkMmap.checked ? (diskMiB / headerMiB) : 1.0;
+
+    if(chkMmap.checked){
+      document.getElementById("outRam").textContent = fmtMiB(headerMiB);
+      document.getElementById("outRamSub").textContent = "vs " + fmtMiB(diskMiB) + " disk (" + Math.round(ramRatio) + "x RAM reduction)";
+    } else {
+      document.getElementById("outRam").textContent = fmtMiB(diskMiB);
+      document.getElementById("outRamSub").textContent = "In-RAM full slab (enable XPv4-MMAP for " + Math.round(diskMiB / headerMiB) + "x reduction)";
+    }
+
+    var compGiB = chkV7e.checked ? (wGiB * 0.6662) : wGiB;
+    var savedGiB = wGiB - compGiB;
+    document.getElementById("outStorage").textContent = compGiB.toFixed(2) + " GiB";
+    document.getElementById("outStorageSub").textContent = chkV7e.checked
+      ? (savedGiB.toFixed(2) + " GiB saved (66.62% v7e, memcmp == 0)")
+      : "Raw BF16 (100.0%, v7e disabled)";
+
+    var warnBox = document.getElementById("negControlWarn");
+    warnBox.classList.toggle("show", chk2cGemv.checked);
+
+    // Conservative offload model based on active verified components
+    var offloadShare = 0.15 + (chkMmap.checked ? 0.25 : 0) + (chkV7e.checked ? 0.15 : 0) + (chkVocab.checked ? 0.20 : 0);
+    offloadShare = Math.min(0.70, offloadShare);
+    var monthlySave = Math.round(spend * offloadShare);
+    var paybackDays = monthlySave > 0 ? Math.max(1, Math.round((3500 / monthlySave) * 30)) : 999;
+    var net12Mo = monthlySave * 12 - 3500;
+
+    document.getElementById("outSave").textContent = "\u20AC" + monthlySave.toLocaleString("en-US") + " / mo";
+    document.getElementById("outSaveSub").textContent = Math.round(offloadShare * 100) + "% modeled offload on entered spend";
+    document.getElementById("outPayback").textContent = paybackDays + " days";
+    document.getElementById("outPaybackSub").textContent = (net12Mo >= 0 ? "+" : "") + "\u20AC" + net12Mo.toLocaleString("en-US") + " net 12-mo vs \u20AC3,500 HT";
+
+    var briefLines = [
+      "XENO-2765 // 5-DAY CPU & RAG BOTTLENECK AUDIT BRIEF (€3,500 HT via Levier IA)",
+      "===========================================================================",
+      "Workload Profile : " + activePresetLabel,
+      "Scale Target     : " + rows.toLocaleString("en-US") + " keys x D=" + dim + " (d_pad=" + dPad + ") | " + wGiB.toFixed(1) + " GiB BF16",
+      "Monthly Spend    : EUR " + spend.toLocaleString("en-US") + "/mo (modeled " + Math.round(offloadShare * 100) + "% CPU offload = EUR " + monthlySave + "/mo, ~" + paybackDays + "d payback)",
+      "",
+      "Selected Verified Modules (i7-7660U 2C/4T Zero-GPU Baseline):",
+      chkMmap.checked ? ("- [XPv4-MMAP] Resident Super-Page header " + fmtMiB(headerMiB) + " vs " + fmtMiB(diskMiB) + " disk (" + Math.round(ramRatio) + "x RAM reduction, 0 misses)") : "- [XPv4 In-RAM] Exact dual AABB ∩ L2 Ball index (0 misses)",
+      chkV7e.checked ? ("- [XENO v7e] Bit-exact BF16 storage -> " + compGiB.toFixed(2) + " GiB (" + savedGiB.toFixed(2) + " GiB saved @ 66.62%, memcmp == 0)") : "- [BF16 Raw] Compression disabled",
+      chkVocab.checked ? "- [Vocabulary Horizon] Certified INT8 LM-head (12.83x @ 152K Argmax, 17.00x @ 32K Top-50, 0 misses)" : "- [LM-Head] Standard dense decode or retrieval-only scope",
+      chk2cGemv.checked ? "- [NOTE / 2C Caveat] Lossless dense BF16 GEMV is <1x on 2C without VNNI; plan routes to v7e storage + xeno_int8_gemv (2.17x, lossy cos=0.999946)." : "- [GEMV Scope] AVX2 INT8 8-row blocked GEMV available if lossy INT8 (cos=0.999946) fits.",
+      "",
+      "Deliverables (5 Business Days):",
+      "1) Reproducible AVX2/MapViewOfFile benchmark harness on client data (0 misses / memcmp == 0)",
+      "2) Negative-control boundary report (flat fallback, L3 cache ceiling, quantization trade-offs)",
+      "3) Drop-in C99 / Python (xeno_py) integration patch roadmap"
+    ];
+    var briefStr = briefLines.join("\n");
+    document.getElementById("briefText").value = briefStr;
+
+    var mailSub = encodeURIComponent("XENO-2765 5-Day Audit Scope: " + activePresetLabel);
+    var mailBody = encodeURIComponent(briefStr);
+    document.getElementById("mailtoBriefLink").href = "mailto:romainabdelaal@gmail.com?subject=" + mailSub + "&body=" + mailBody;
+  }
+
+  document.querySelectorAll("[data-preset]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var p = PRESETS[btn.getAttribute("data-preset")];
+      activePresetLabel = p.label;
+      rowsInput.value = p.rows;
+      dimSelect.value = p.dim;
+      weightsInput.value = p.weights;
+      spendInput.value = p.spend;
+      chkMmap.checked = p.mmap;
+      chkV7e.checked = p.v7e;
+      chkVocab.checked = p.vocab;
+      chk2cGemv.checked = p.gemv2c;
+      document.querySelectorAll("[data-preset]").forEach(function(b){
+        var on = b === btn; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+      });
+      updateSizing();
+    });
+  });
+
+  [rowsInput, dimSelect, weightsInput, spendInput, chkMmap, chkV7e, chkVocab, chk2cGemv].forEach(function(el){
+    el.addEventListener("input", function(){ activePresetLabel = "Custom Workload"; updateSizing(); });
+    el.addEventListener("change", function(){ activePresetLabel = "Custom Workload"; updateSizing(); });
+  });
+
+  function copyText(text, statusEl){
+    function ok(){ statusEl.textContent = "COPIED"; setTimeout(function(){ statusEl.textContent = ""; }, 2200); }
+    function fb(){
+      var ta = document.createElement("textarea"); ta.value = text;
+      ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try{ document.execCommand("copy"); ok(); }catch(e){ statusEl.textContent = "USE CTRL+C"; }
+      document.body.removeChild(ta);
+    }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(ok, fb);
+    } else { fb(); }
+  }
+
+  document.getElementById("copyBriefBtn").addEventListener("click", function(){
+    copyText(document.getElementById("briefText").value, document.getElementById("briefStatus"));
+  });
+
+  /* -------------------------------------------------------------------------
+   * 4. 10-ENGINE SWITCHBOARD + 1-COMMAND REPRO
+   * ------------------------------------------------------------------------- */
+  var ENGINES = [
+    {
+      name: "XENO-2765-C", badge: "memcmp == 0", file: "core/xeno_core.h",
+      mech: "XN27 auto-router: Modes 0-5, AR+phi32, MED, LZP+BWT+MTF, tANS10",
+      result: "tinyshakespeare 29.8% (1.31x < deflate-9); Mode 1 K<=16 hardened",
+      notes: "General-purpose C99 entropy router choosing per-stream transforms based on byte/float physics and enforcing strict K<=16 + length guards on Mode 1 direct calls.",
+      limit: "Dense x86 binaries (python310.dll 93.5% vs deflate 44.6%) and glTF containers are poor fits for int32-AR; router stays bit-exact without claiming wins there."
+    },
+    {
+      name: "v6 GPR-tANS", badge: "66.07-66.39%", file: "usecases/xeno_wild/wild4.c",
+      mech: "5-lane 11-bit (8 KiB L1 LUT, _bzhi_u64) & 8-lane 10-bit GPR-tANS",
+      result: "66.07-66.39% lossless density near 65.38% Shannon bound",
+      notes: "Eliminates FPU/SIMD dependencies in the entropy decoder using pure general-purpose registers and 1-cycle BMI2 _bzhi_u64 bit extraction inside 8 KiB L1d.",
+      limit: "10-bit tANS trades ~2x slower decode for marginal ratio gain over 5-lane 11-bit; carryless SIMD range coding is avoided (slows 134.2 -> 90.6 MiB/s)."
+    },
+    {
+      name: "v7 / v7e SIMD", badge: "66.62% BF16", file: "core/xeno_cross.h",
+      mech: "vpshufb top-15 exponents + v7e per-block router + asm vmovntdq",
+      result: "66.62% on 290 Qwen2.5 tensors (186x-340x > lzma-9 enc); v7 75.11%; 1.58x RFO bypass",
+      notes: "Routes each block between v7, v7e-range, and raw fallback. Uses non-temporal vmovntdq writes on cold DRAM (>16 MiB) to eliminate Read-For-Ownership traffic.",
+      limit: "2-core fused dense lossless BF16 GEMV stays <1x (0.59-0.71x). Use v7/v7e for storage, egress, and cold-DRAM unpacking."
+    },
+    {
+      name: "TriStream", badge: "T2 Exact", file: "usecases/part3/xeno_tristream.c",
+      mech: "3 progressive 4-bit planes: T0 (4b) -> T1 (8b) -> T2 (12b exact)",
+      result: "T0 cos 0.932 · T1 cos 0.999651 · T2 bit-exact from 1 file",
+      notes: "Serves instant 4-bit preview, near-exact 8-bit weights, and full bit-exact 12-bit weights from a single container with zero duplicate draft models.",
+      limit: "On 2C/4T at 64 MiB, T1/T2 fused decode becomes ALU-bound compared to raw BF16 reads; T0 wins when memory-bound."
+    },
+    {
+      name: "XENO-OS", badge: "Zero-Code VFS", file: "osfs/ (linux/ & win/)",
+      mech: "Linux LD_PRELOAD + userfaultfd; Win32 CreateFileW IAT + 32 KiB store",
+      result: "4.4 GiB models verified bit-exact inside 3.5 GiB RAM (14/14 Linux suite)",
+      notes: "Allows Python, sha256sum, and unmodified runtimes to read .xn27 and lazy XNF2 shards transparently without changing application code.",
+      limit: "Windows ProjFS remains open (requires admin + projectedfslib.h); local Windows uses user-space osfs/win/xeno_lazy.c + MapViewOfFile."
+    },
+    {
+      name: "XPv4", badge: "0 Misses", file: "core/xeno_xpv4.h",
+      mech: "2-tier outward Dual AABB (int8) ∩ Isometric L2 Ball, O1/O2/Dink/Mask",
+      result: "1M 64D: 4.16x sust / 14.55x peak L2 / 19.3x bench_all · 9.00x Dink · 10.97x Mask · O2 <=6.11e-7",
+      notes: "Compiled strictly with -ffp-contract=off so FMA contraction never breaks outward-rounded bounds. Drives Top-K, O2 Softmax, Dinkelbach, and Active-Mask.",
+      limit: "Isotropic-1M negative control opens 92-100% chunks yet still beats brute scan (1.77x-2.17x); real post-RoPE KV needs UB_ball,L2."
+    },
+    {
+      name: "XPv4-MMAP", badge: "314x RAM", file: "core/xeno_xpv4_mmap.h",
+      mech: "Out-of-core Super-Page resident headers + MapViewOfFile/mmap payloads",
+      result: "1.75 MiB RAM @ 2M keys (549.8 MiB disk), 99.95% super-pages untouched, 11/11 parity",
+      notes: "Eliminates HNSW RAM explosion by holding only 256-vector Super-Page AABB+centroid+radius headers in L3/RAM while OS pages in surviving chunks on demand.",
+      limit: "Cold first-query disk page faults measure 29.4-72.7 ms vs warm 3.27-10.46 ms (L2) on NVMe/SSD."
+    },
+    {
+      name: "Vocabulary Horizon", badge: "17.00x / 12.83x", file: "core/xeno_vocab_horizon.h",
+      mech: "Certified INT8 AVX2 LM-head bounds + Top-Down Gumbel-Max + flat fallback",
+      result: "32K Top-50: 17.00x (0.45 ms, 98.44% skip) · 152K Argmax: 12.83x (4.44 ms) · 0 misses",
+      notes: "Certifies exact Argmax, Top-16, Top-50, and Gumbel-Max T=0.7 categorical sampling on Qwen2.5-152K shapes with zero quality degradation.",
+      limit: "Flat-32K / Flat-152K unstructured logits engage adaptive dense fallback (10/10 & 8/8, 0 misses) instead of paying blind overhead."
+    },
+    {
+      name: "INT8 Blocked GEMV", badge: "2.17x Lossy", file: "benchmarks/xeno_int8_gemv.c",
+      mech: "8-row register-blocked AVX2 vpmaddubsw+vpmaddwd (#ifdef __AVXVNNI__) + SmoothQuant",
+      result: "0.800 ms vs OpenBLAS FP32 1.739 ms (2.17x, cos=0.999946); SmoothQuant 1.019x PPL",
+      notes: "Keeps 8 output rows live across 16 YMM registers without spill, bypassing the lack of AVX-VNNI on Kaby Lake.",
+      limit: "Lossy INT8 quantization (0.951 top-1 with 8bsh calibration). SmoothQuant scales were calibrated on the eval corpus; held-out calibration remains open."
+    },
+    {
+      name: "xeno_py", badge: "311.99x VectorDB", file: "xeno_py/ (xenocodec 0.4.0)",
+      mech: "ctypes bindings to xeno_core.dll & xeno_xpv4.dll, safetensors & VectorDB(engine='xpv4')",
+      result: "256K D=64 k=8: 32.38x in-mem (6.18 ms/q), 311.99x committed (5.65 vs 1764.08 ms/q)",
+      notes: "3-line Python drop-in preserving full VectorDB compatibility while routing queries straight into multi-threaded C99/AVX2 XPv4.",
+      limit: "Requires compiled native core/xeno_xpv4.dll / .so (auto-built by bench_repro if missing)."
+    }
+  ];
+
+  var engineListEl = document.getElementById("engineList");
+  function selectEngine(idx){
+    var e = ENGINES[idx];
+    document.getElementById("engCat").textContent = "ENGINE " + String(idx + 1).padStart(2, "0") + " / 10";
+    document.getElementById("engName").textContent = e.name;
+    document.getElementById("engBadge").textContent = e.badge;
+    document.getElementById("engFile").textContent = e.file;
+    document.getElementById("engMech").textContent = e.mech;
+    document.getElementById("engResult").textContent = e.result;
+    document.getElementById("engNotes").textContent = e.notes;
+    document.getElementById("engLimit").textContent = e.limit;
+    engineListEl.querySelectorAll(".eng-btn").forEach(function(b, i){
+      var on = i === idx;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+  }
+  ENGINES.forEach(function(e, i){
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "eng-btn" + (i === 0 ? " active" : "");
+    btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-selected", String(i === 0));
+    btn.innerHTML = "<span class='ename'>" + e.name + "</span><span class='emetric num'>" + e.badge + " &middot; " + e.file + "</span>";
+    btn.addEventListener("click", function(){ selectEngine(i); });
+    engineListEl.appendChild(btn);
+  });
+  selectEngine(0);
+
+  var REPRO_CMDS = {
+    ps: "powershell -ExecutionPolicy Bypass -File bench_repro.ps1",
+    sh: "bash bench_repro.sh"
+  };
+  var currentOs = "ps";
+  document.querySelectorAll("[data-os]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      currentOs = btn.getAttribute("data-os");
+      document.getElementById("reproCmd").textContent = REPRO_CMDS[currentOs];
+      document.querySelectorAll("[data-os]").forEach(function(b){
+        var on = b === btn; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+      });
+    });
+  });
+  document.getElementById("copyReproBtn").addEventListener("click", function(){
+    copyText(REPRO_CMDS[currentOs], document.getElementById("reproStatus"));
+  });
+
+  // Boot consoles
+  generateDataset();
+  renderCanvasAndStats();
+  updateSizing();
+})();
+</script>
+</body>
+</html>

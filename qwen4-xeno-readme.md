@@ -78,6 +78,14 @@ Breakdown on the same shard: in-place decode alone **0.152 GB/s** (this is the
 tensors **1.21 GB/s** (hashed from a `memoryview`, no copy), allocation + Python
 overhead ≈ 12 % of the legacy time.
 
+> **Update (2026-12-09):** that decoder is now **~2.0–2.2× faster** — block mode 3
+> spreads the same symbol stream over 4 independent range coders over the same
+> model. Measured on the codec benchmark: **0.70 GB/s vs 0.35 GB/s at 2 threads**,
+> **0.35 vs 0.16 GB/s per core**, `memcmp == 0`, +0.06 pt of ratio. The table above
+> was measured on the previous format, so the `0.152 GB/s` line no longer describes
+> what `pack` produces today; reproduction and negative results in
+> [`benchmarks/RESULTS_V7E_MULTISTREAM.md`](benchmarks/RESULTS_V7E_MULTISTREAM.md).
+
 **Threading rule:** `xeno_decompress_bf16_best` already contains
 `#pragma omp parallel for` over the 16 384-element blocks. When the codec is
 built with OpenMP, one call already uses every core and a Python thread pool

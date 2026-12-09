@@ -1,6 +1,11 @@
 """Binding Python du fused AdamW + repack XENO-BF16 v3 : parite torch et vitesse.
 
-usage: python tests/test_fused_adamw_binding.py
+Note: sous Python + torch, le DLL MinGW (libgomp) et le runtime OpenMP de torch
+(libiomp) se marchent dessus - toujours lancer avec OMP_NUM_THREADS=1 pour ce
+chemin, sinon le noyau est 10-50x plus lent (mesure: 5.9 s/step a 2 threads vs
+120 ms a 1 thread, parite identique).
+
+usage: OMP_NUM_THREADS=1 python tests/test_fused_adamw_binding.py
 """
 import sys
 import time

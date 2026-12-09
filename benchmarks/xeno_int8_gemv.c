@@ -16,14 +16,16 @@ static inline int32_t hsum256_i32(__m256i v) {
 // branch compiles only where the CPU/compiler has it; the fallback is what this
 // machine runs and tests.
 #if defined(__AVXVNNI__) || (defined(__AVX512VNNI__) && defined(__AVX512VL__))
+#define DOT_U8S8_INIT() ((void)0)
 #define DOT_U8S8(acc, w, x) ((acc) = _mm256_dpbusd_epi32((acc), (w), (x)))
 #else
+#define DOT_U8S8_INIT() const __m256i ones = _mm256_set1_epi16(1)
 #define DOT_U8S8(acc, w, x) ((acc) = _mm256_add_epi32((acc), _mm256_madd_epi16(_mm256_maddubs_epi16((w), (x)), ones)))
 #endif
 
 void xeno_int8_linear(const uint8_t *wq, const float *wsc, const int8_t *xq,
                       float xsc, int32_t xsum, int rows, int cols, float *y) {
-    const __m256i ones = _mm256_set1_epi16(1);
+    DOT_U8S8_INIT();
     for (int r = 0; r < rows; r++) {
         const uint8_t *base = wq + (size_t)r * cols;
         __m256i acc = _mm256_setzero_si256();
@@ -42,7 +44,7 @@ void xeno_int8_linear(const uint8_t *wq, const float *wsc, const int8_t *xq,
 // Register-blocked over 4 output rows: one x load feeds four maddubs chains.
 static void gemv_blocked4(const uint8_t *wq, const float *wsc, const int8_t *xq,
                           float xsc, int32_t xsum, int rows, int cols, float *y) {
-    const __m256i ones = _mm256_set1_epi16(1);
+    DOT_U8S8_INIT();
     int r = 0;
     for (; r + 4 <= rows; r += 4) {
         const uint8_t *b0 = wq + (size_t)r * cols;
@@ -50,10 +52,10 @@ static void gemv_blocked4(const uint8_t *wq, const float *wsc, const int8_t *xq,
         __m256i a0 = _mm256_setzero_si256(), a1 = a0, a2 = a0, a3 = a0;
         for (int c = 0; c + 32 <= cols; c += 32) {
             __m256i x = _mm256_loadu_si256((const __m256i *)(xq + c));
-            a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_loadu_si256((const __m256i *)(b0 + c)), x), ones));
-            a1 = _mm256_add_epi32(a1, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_loadu_si256((const __m256i *)(b1 + c)), x), ones));
-            a2 = _mm256_add_epi32(a2, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_loadu_si256((const __m256i *)(b2 + c)), x), ones));
-            a3 = _mm256_add_epi32(a3, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_loadu_si256((const __m256i *)(b3 + c)), x), ones));
+            DOT_U8S8(a0, _mm256_loadu_si256((const __m256i *)(b0 + c)), x);
+            DOT_U8S8(a1, _mm256_loadu_si256((const __m256i *)(b1 + c)), x);
+            DOT_U8S8(a2, _mm256_loadu_si256((const __m256i *)(b2 + c)), x);
+            DOT_U8S8(a3, _mm256_loadu_si256((const __m256i *)(b3 + c)), x);
         }
         int32_t c0 = hsum256_i32(a0) - 128 * xsum, c1 = hsum256_i32(a1) - 128 * xsum;
         int32_t c2 = hsum256_i32(a2) - 128 * xsum, c3 = hsum256_i32(a3) - 128 * xsum;
@@ -94,7 +96,7 @@ void xeno_int8_linear_m(const uint8_t *wq, const float *wsc, const float *x,
 // 8-row register blocking: one x load feeds eight maddubs chains.
 static void gemv_blocked8(const uint8_t *wq, const float *wsc, const int8_t *xq,
                           float xsc, int32_t xsum, int rows, int cols, float *y) {
-    const __m256i ones = _mm256_set1_epi16(1);
+    DOT_U8S8_INIT();
     int r = 0;
     for (; r + 8 <= rows; r += 8) {
         const uint8_t *b = wq + (size_t)r * cols;
@@ -126,7 +128,8 @@ void xeno_int8_linear_m8row(const uint8_t *wq, const float *wsc, const float *x,
 // --- full 8-bit activations, no maddubs saturation (sign trick) ---
 static void gemv_sign1(const uint8_t *wq, const float *wsc, const int8_t *xq,
                       float xsc, int rows, int cols, float *y) {
-    const __m256i ones = _mm256_set1_epi16(1), flip = _mm256_set1_epi8((char)0x80);
+    DOT_U8S8_INIT();
+    const __m256i flip = _mm256_set1_epi8((char)0x80);
     for (int r = 0; r < rows; r++) {
         const uint8_t *base = wq + (size_t)r * cols;
         __m256i acc = _mm256_setzero_si256();
@@ -135,7 +138,7 @@ static void gemv_sign1(const uint8_t *wq, const float *wsc, const int8_t *xq,
             __m256i ws = _mm256_xor_si256(_mm256_loadu_si256((const __m256i *)(base + c)), flip);
             __m256i xs = _mm256_loadu_si256((const __m256i *)(xq + c));
             __m256i xa = _mm256_sign_epi8(xs, ws), wa = _mm256_sign_epi8(ws, ws);
-            acc = _mm256_add_epi32(acc, _mm256_madd_epi16(_mm256_maddubs_epi16(wa, xa), ones));
+            DOT_U8S8(acc, wa, xa);
         }
         int32_t s = hsum256_i32(acc);
         for (; c < cols; c++) s += ((int)base[c] - 128) * xq[c];
@@ -146,7 +149,8 @@ static void gemv_sign1(const uint8_t *wq, const float *wsc, const int8_t *xq,
 // Same sign trick, register-blocked over 4 output rows: the x load is shared.
 static void gemv_sign4(const uint8_t *wq, const float *wsc, const int8_t *xq,
                        float xsc, int rows, int cols, float *y) {
-    const __m256i ones = _mm256_set1_epi16(1), flip = _mm256_set1_epi8((char)0x80);
+    DOT_U8S8_INIT();
+    const __m256i flip = _mm256_set1_epi8((char)0x80);
     int r = 0;
     for (; r + 4 <= rows; r += 4) {
         const uint8_t *b0 = wq + (size_t)r * cols;
@@ -158,10 +162,10 @@ static void gemv_sign4(const uint8_t *wq, const float *wsc, const int8_t *xq,
             __m256i w1 = _mm256_xor_si256(_mm256_loadu_si256((const __m256i *)(b1 + c)), flip);
             __m256i w2 = _mm256_xor_si256(_mm256_loadu_si256((const __m256i *)(b2 + c)), flip);
             __m256i w3 = _mm256_xor_si256(_mm256_loadu_si256((const __m256i *)(b3 + c)), flip);
-            a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_sign_epi8(w0, w0), _mm256_sign_epi8(xs, w0)), ones));
-            a1 = _mm256_add_epi32(a1, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_sign_epi8(w1, w1), _mm256_sign_epi8(xs, w1)), ones));
-            a2 = _mm256_add_epi32(a2, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_sign_epi8(w2, w2), _mm256_sign_epi8(xs, w2)), ones));
-            a3 = _mm256_add_epi32(a3, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_sign_epi8(w3, w3), _mm256_sign_epi8(xs, w3)), ones));
+            DOT_U8S8(a0, _mm256_sign_epi8(w0, w0), _mm256_sign_epi8(xs, w0));
+            DOT_U8S8(a1, _mm256_sign_epi8(w1, w1), _mm256_sign_epi8(xs, w1));
+            DOT_U8S8(a2, _mm256_sign_epi8(w2, w2), _mm256_sign_epi8(xs, w2));
+            DOT_U8S8(a3, _mm256_sign_epi8(w3, w3), _mm256_sign_epi8(xs, w3));
         }
         y[r]   = (float)((double)hsum256_i32(a0) * wsc[r]   * xsc);
         y[r+1] = (float)((double)hsum256_i32(a1) * wsc[r+1] * xsc);
@@ -192,7 +196,8 @@ void xeno_int8_linear_m8(const uint8_t *wq, const float *wsc, const float *x,
 // --- 8-bit x, 8-row register blocking ---
 static void gemv_sign8(const uint8_t *wq, const float *wsc, const int8_t *xq,
                        float xsc, int rows, int cols, float *y) {
-    const __m256i ones = _mm256_set1_epi16(1), flip = _mm256_set1_epi8((char)0x80);
+    DOT_U8S8_INIT();
+    const __m256i flip = _mm256_set1_epi8((char)0x80);
     int r = 0;
     for (; r + 8 <= rows; r += 8) {
         const uint8_t *b = wq + (size_t)r * cols;
@@ -201,7 +206,7 @@ static void gemv_sign8(const uint8_t *wq, const float *wsc, const int8_t *xq,
             __m256i xs = _mm256_loadu_si256((const __m256i *)(xq + c));
             #define SSTEP(k) do { \
                 __m256i w_ = _mm256_xor_si256(_mm256_loadu_si256((const __m256i *)(b + (size_t)(k) * cols + c)), flip); \
-                a##k = _mm256_add_epi32(a##k, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_sign_epi8(w_, w_), _mm256_sign_epi8(xs, w_)), ones)); \
+                DOT_U8S8(a##k, _mm256_sign_epi8(w_, w_), _mm256_sign_epi8(xs, w_)); \
             } while (0)
             SSTEP(0); SSTEP(1); SSTEP(2); SSTEP(3); SSTEP(4); SSTEP(5); SSTEP(6); SSTEP(7);
             #undef SSTEP
@@ -234,13 +239,14 @@ void xeno_int8_linear_m8b(const uint8_t *wq, const float *wsc, const float *x,
 // --- 8-bit x + residual weight plane (two-level weights), 4-row blocked ---
 #define SIGN_ROW(wq_, b_, a_) do { \
     __m256i w_ = _mm256_xor_si256(_mm256_loadu_si256((const __m256i *)((b_) + c)), flip); \
-    a_ = _mm256_add_epi32(a_, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_sign_epi8(w_, w_), _mm256_sign_epi8(xs, w_)), ones)); \
+    DOT_U8S8(a_, _mm256_sign_epi8(w_, w_), _mm256_sign_epi8(xs, w_)); \
 } while (0)
 
 void xeno_int8_linear_m8r(const uint8_t *wq, const float *wsc, const uint8_t *wqr, const float *wrsc,
                          const float *x, int M, int K, int rows, float *y) {
     int8_t *xq = (int8_t *)_mm_malloc((size_t)K, 32);
-    const __m256i ones = _mm256_set1_epi16(1), flip = _mm256_set1_epi8((char)0x80);
+    DOT_U8S8_INIT();
+    const __m256i flip = _mm256_set1_epi8((char)0x80);
     for (int m = 0; m < M; m++) {
         const float *xr = x + (size_t)m * K;
         float mx = 0;

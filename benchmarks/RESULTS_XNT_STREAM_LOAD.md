@@ -1,4 +1,4 @@
-# `.xnt` streaming load — legacy vs zero-copy (`v0.9.2`)
+# `.xnt` streaming load — legacy vs zero-copy (`v0.9.1.2`)
 
 - Date: 2026-12-09
 - Code: `qwen4_xnt.py` (`iter_xnt_tensors`, `load_xnt_into_model`, `XntShardWriter`),

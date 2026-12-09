@@ -21,7 +21,7 @@ CLI Usage:
 
 HF_TOKEN must be set for --publish. Source repo: Qwen/Qwen4-35B-A3B (Apache-2.0).
 
-Fast path (v0.9.2)
+Fast path (v0.9.1.2)
 ------------------
 Loading a .xnt shard used to cost three full-size copies per BF16 tensor
 (mmap slice -> np.uint16 -> ``.copy()`` -> torch tensor) plus a fourth

@@ -22,11 +22,18 @@ kernel plafonne à ~13,5 GF/s contre ~23–26 GF/s pour PyTorch.
 **Exactitude des poids : `memcmp == 0`** sur les 4 formes (pack → unpack →
 comparaison uint16), vérifié à chaque exécution (`verify=True` par défaut).
 
-**Exactitude des logits : équivalente, pas bit-identique.** 0,000–0,061 % des
-valeurs diffèrent, de ≤ 1 ULP en général (≤ 3 ULP avec 4 096 colonnes), parce
-que `xeno_v3_linear_fwd` accumule en fp32 dans un ordre différent de oneDNN.
-À comparer au gain de RAM : c'est le seul compromis, et il est mesuré, pas
-supposé.
+**Exactitude des logits : équivalente, pas bit-identique** — et c'est en partie
+parce que **PyTorch lui-même n'est pas reproductible au bit près entre process** :
+oneDNN choisit son noyau et son blocage d'après l'**alignement** des tenseurs,
+donc `F.linear(bf16)` peut atterrir à 1 ULP de son propre résultat selon l'endroit
+où l'allocateur a placé les données (mesuré : stable *dans* un process, 1 ULP
+d'écart *entre* process). Comparer au bit près était donc un contrat impossible ;
+les tests comparent à ≤ 4 ULP et ≤ 1e-2 en absolu, les poids restant `memcmp == 0`.
+
+Au-delà de cet effet de reproductibilité, `xeno_v3_linear_fwd` accumule en fp32
+dans un ordre différent de oneDNN : 0,000–0,061 % des valeurs diffèrent de
+≤ 1 ULP en général (≤ 3 ULP avec 4 096 colonnes). À comparer au gain de RAM :
+c'est le seul compromis, et il est mesuré, pas supposé.
 
 ## Verdict honnête
 

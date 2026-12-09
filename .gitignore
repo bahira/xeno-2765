@@ -58,6 +58,9 @@ vendor/llama.cpp/
 
 # CMake & XENO-SPEAR v3-v6 local build outputs
 build/
+bin/bench_vocab_horizon
+bin/bench_xpv4_cpu
+bin/bench_xpv4_mmap
 build-*/
 bindings/python/xenocodec/*.so
 bindings/python/xenocodec/*.dll

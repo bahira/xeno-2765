@@ -45,6 +45,7 @@ sdist.include = [
     "pyproject.toml",
     "core/bf16/*",
     "core/exact/*",
+    "core/xpv4/*",
     "xenocc/codegen/*",
     "xenocc/ledger/*",
     "xenocc/include/*",
@@ -54,6 +55,7 @@ sdist.include = [
     "tests/test_v4_frontier_api.c",
     "tests/test_v9_jewels.c",
     "tests/test_xeno_exact.c",
+    "tests/test_xpv4_codex_v8.c",
     "bindings/python/xenocodec/*.py",
 ]
 sdist.exclude = ["*"]

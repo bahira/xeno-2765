@@ -89,18 +89,20 @@ Unified C99/AVX2/AVX-512/FMA/OpenMP build (`CMakeLists.txt`, `pyproject.toml`, `
 | **Wave 2B/C: Pareto `exp` & `LoopKV v2`** | `core/bf16/xeno_loopkv_v2.c`, `tests/test_v9_jewels.c` | — | Pareto `exp` `0/10,001` viol (`prec_err=2.63e-4`, OOD-safe `-1e9`), Cumulant-2 **`43.4×`** > Jensen; `4.5S+A+R` eviction + **`1-Spike Peel` `10.36×`** radius cut + 1-pass `N_eff` guard |
 | **Wave 3A: Verifiable Exact Numerics** | `core/exact/xeno_exact.{h,c}`, `tests/test_xeno_exact.c` | bit-exact (`ε = 0`) | Kulisch `[+1e18,π,-1e18]` `err=0.0`, Welford-Bucket `err=0.0` (vs `-9.8e8` FP32), `1T == 4T` BF16 GEMV, 9-bit→INT8 split (`0` diff), **Freivalds $\mathbb{F}_{2^{61}-1}$ `100/100`** cheats caught (Matvec/Conv1D/Dist2) |
 | **Wave 3B: Standalone CUDA Kernels** | [`core/cuda/`](core/cuda/README.md) (`6` `.cu` files + `Makefile`) | **66–75%** VRAM | `xeno_xpv4_dp4a.cu` (15-bit `__dp4a` XPv4 + lock-free `atomicMax`), `xeno_top7_3bit_v2.cu` (**`320–334 GB/s`** eff. T4), `xeno_dp4a_exact.cu`, `xeno_qwen_top15.cu`, `xeno_holder_kv.cu` (**`16.5–19.2×`**), `xeno_wave3d.cu` (**`55.7–60.8×`**) |
-| **XPv4 Codex v8.0 1M Exact Engine** | [`core/xpv4/xeno_xpv4.{h,c}`](core/xpv4/xeno_xpv4.h), [`tests/test_xpv4_codex_v8.c`](tests/test_xpv4_codex_v8.c) | **`3.3–5.7×`** RAM (`154 / 90 MiB` @ 1M) | `0/102,400` bound viol, **`0.285 ms` (`490.7×` INT8) / `0.129 ms` (`1,085×` INT4)** @ 1M (`1/65,536` ck, `cos=0.99998`), 1M ROCS `0.65 ms`, 1M Sharpe `1.53 ms`, 24Q QUBO `0.128%` ck, Hestenes SVD `3.8e-14`, Adjoint Plato's Key `0` rebuild, Loop-CG `2.21×` lower RMSE |
+| **XPv4 Codex v8.0 1M Exact Engine** | [`core/xpv4/xeno_xpv4.{h,c}`](core/xpv4/xeno_xpv4.h) (`libxeno_xpv4_codex`), [`tests/test_xpv4_codex_v8.c`](tests/test_xpv4_codex_v8.c) | **`3.3–5.7×`** RAM (`154 / 90 MiB` @ 1M) | `0/102,400` bound viol, **`0.285 ms` (`490.7×` INT8) / `0.129 ms` (`1,085×` INT4)** @ 1M (`1/65,536` ck, `cos=0.99998`), 1M ROCS `0.65 ms`, 1M Sharpe `1.53 ms`, 24Q QUBO `0.128%` ck, Hestenes SVD `3.8e-14`, Adjoint Plato's Key `0` rebuild, Loop-CG `2.21×` lower RMSE |
+| **XPv4 CPU / `mmap` / Vocab Horizon (`bench_repro.sh`)** | [`core/xeno_xpv4.h`](core/xeno_xpv4.h), [`core/xeno_vocab_horizon.h`](core/xeno_vocab_horizon.h), [`xeno_py/`](xeno_py/xeno_py/xpv4.py) | **`314×`** `mmap` RAM header cut | **`bench_repro.sh`**: XPv4 CPU **`240×`** (`0` misses), XPv4 `mmap` **`314×`** (`0` misses), Qwen2.5 `152K` Vocab Horizon **`4.59×`** argmax / `23.28×` peak (`0` misses) |
 | XENO-CC ↔ SuperSpear Codegen + MCP | `xenocc/codegen/{xenocc_spear_codegen,mcp_xenocc_bridge}.py` | — | 4/4 epilogues PASS (`≤ 8 YMM`, `1.55e-7`–`4.73e-4`) + live MCP `-Werror` audit |
 | Combo #1–#3 & HFT Tail | `usecases/part3/{llm_edge,fintech_hft,symbolic_physics}/` | **9.29%** HFT · **48.31%** physics · **21.54%** delta | FFN **1.66×** (8T), HFT **5.56–6.08×** (`rel_err=3.41e-11`), Surface **2.99×** vs Δ-ULP |
 | `.xeno` `mmap` Fuzz + PyTorch `xenocodec 0.9.0` | `tests/test_xeno_mmap_fuzz.c`, `bindings/python/xenocodec/` | **66.4–72.5%** | **5054/5054** fuzzing (POSIX+Win32), `pack_bf16_storage`, `spear_mhc_sinkhorn` (**`7.15×`**), `spear_exp_pareto_{fast,prec}`, `xeno` CLI PASS |
 
-Build & run all **20** suites:
+Build & run all **20** CTest suites + 1-command CPU repro harness:
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
+bash bench_repro.sh --rebuild   # XPv4 CPU + mmap + 152K Vocab Horizon + xeno_py
 ```
-Full audits: [`docs/research/CODEX_V8_XPV4_VERIFICATION.md`](docs/research/CODEX_V8_XPV4_VERIFICATION.md), [`docs/research/PAPERS_MATH_JEWELS_AUDIT.md`](docs/research/PAPERS_MATH_JEWELS_AUDIT.md) and [`papers/XENO_SPEAR_v6.md`](papers/XENO_SPEAR_v6.md).
+Full audits & master plans: [`docs/research/CODEX_V8_XPV4_VERIFICATION.md`](docs/research/CODEX_V8_XPV4_VERIFICATION.md), [`docs/research/PAPERS_MATH_JEWELS_AUDIT.md`](docs/research/PAPERS_MATH_JEWELS_AUDIT.md), [`docs/CPU_OPTIMAL_MASTER_PLAN.md`](docs/CPU_OPTIMAL_MASTER_PLAN.md), and [`docs/sponsor_landing.html`](docs/sponsor_landing.html).
 
 ### 2026 Frontier Architectures & Empirical Synergies (`benchmarks/frontier/`)
 

@@ -10,7 +10,7 @@
 
 Before this integration, `bahira/xeno-2765` contained [`papers/XPv4.md`](../../papers/XPv4.md) and Python wrappers pointing to an external `libxpv4.dll`, but did **not** ship the native C/AVX2 XPv4 engine or the 15-bit `__dp4a` CUDA kernel inside the repository.
 
-We audited every theorem, silicon invariant, algebraic lifting, constant, and claim in **XENO-PHOTON Master Codex v8.0 (XENO-SINGULARITY)**, implemented the complete standalone **`libxeno_xpv4`** C99/AVX2/OpenMP engine + **`core/cuda/xeno_xpv4_dp4a.cu`**, and empirically verified all CPU-reproducible components up to **`N = 1,048,576` (`2^20`)** vectors and **`24Q` (`16,777,216` states)** on this Linux AVX2 VM (2 threads).
+We audited every theorem, silicon invariant, algebraic lifting, constant, and claim in **XENO-PHOTON Master Codex v8.0 (XENO-SINGULARITY)**, implemented the complete standalone **`libxeno_xpv4_codex`** (`xeno_xpv4_codex`, isolated from `core/libxeno_xpv4.so`) C99/AVX2/OpenMP engine + **`core/cuda/xeno_xpv4_dp4a.cu`**, and empirically verified all CPU-reproducible components up to **`N = 1,048,576` (`2^20`)** vectors and **`24Q` (`16,777,216` states)** on this Linux AVX2 VM (2 threads).
 
 ### Verification Scope (Strict Empirical Honesty)
 - **Mathematically & Empirically Verified Live (CPU AVX2 + ASAN/UBSAN):** All 5 Theorems (`UB_box`, `UB_ball`, `min(UB_box, UB_ball)`, 4-level pruning + 1-pass Thermodynamic Oracle, Softmax phase transition), §2.2 silicon primitives (15-bit `__dp4a` split + IEEE-754 ordered bijection `phi(f)`), all Part III algebraic liftings (Veronese-Plücker 10D, FGT 63D, CRISPR 16-mers, XENO-SORT, Meet-in-the-Middle QUBO, Dinkelbach ROCS & Sharpe, Dual XENO-OMP, FMM `M=15` NNLS constants), and Part IV (Hestenes Jacobi SVD, rectangular Adjoint Plato's Key with 0 KV rebuild, XENO-LOOP-CG 31D).
@@ -24,7 +24,7 @@ We audited every theorem, silicon invariant, algebraic lifting, constant, and cl
 Reproduce locally:
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXENO_WARNINGS_AS_ERRORS=ON
-cmake --build build --target xeno_xpv4 test_xpv4_codex_v8 --parallel
+cmake --build build --target xeno_xpv4_codex test_xpv4_codex_v8 --parallel
 ./build/bin/test_xpv4_codex_v8             # Fast CI suite (0.90 s)
 ./build/bin/test_xpv4_codex_v8 --full-1m   # Full N = 1,048,576 + 24Q QUBO (12.8 s)
 ```

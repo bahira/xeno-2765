@@ -1,4 +1,5 @@
 __pycache__/
+xeno_py/xeno_py/_build/
 *.pyc
 *.xn27
 *.so

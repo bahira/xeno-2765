@@ -51,6 +51,27 @@ def load():
 lib = load()
 BLK = 16384
 
+def _addr(buf):
+    """Storage address of a numpy array / torch tensor / buffer (never copies).
+
+    Read-only inputs (``bytes``, ``memoryview`` over a read-only ``mmap``) are
+    wrapped by ``np.frombuffer``: it exposes the data pointer while keeping the
+    buffer zero-copy, unlike ``ctypes.c_char.from_buffer`` which needs a
+    writable buffer.
+    """
+    ptr = getattr(buf, "data_ptr", None)
+    if ptr is not None:                      # torch tensor
+        return ptr()
+    try:
+        return buf.ctypes.data               # numpy ndarray
+    except AttributeError:
+        pass
+    import numpy as np
+    try:
+        return np.frombuffer(buf, dtype=np.uint8).ctypes.data   # bytes / memoryview
+    except TypeError:
+        return ctypes.addressof(ctypes.c_char.from_buffer(buf))
+
 def _compress(w, fn):
     import numpy as np
     w = np.ascontiguousarray(w, dtype=np.uint16)
@@ -77,6 +98,23 @@ def compress_bf16(w):
 def decompress_bf16(payload, off_bytes, n):
     """Inverse of compress_bf16. n = original element count."""
     return _decompress(payload, off_bytes, n, lib.xeno_decompress_bf16_best)
+
+def decompress_bf16_into(payload, off_bytes, n, out, *, fn=None):
+    """Decode in place into a caller-owned uint16 buffer (zero-copy mmap path).
+
+    ``payload`` / ``off_bytes`` may be ``memoryview`` slices of an ``mmap``
+    (nothing is copied) and ``out`` may be ``torch.empty(...).view(torch.uint16)``
+    or a NumPy array, so the whole decode is a single pass with no staging
+    copy. ``n`` must be a multiple of :data:`BLK` (see
+    ``xeno_py.native.padded_n``); returns ``out``. Benchmarks live in
+    ``benchmarks/bench_xnt_load.py``.
+    """
+    fn = fn or lib.xeno_decompress_bf16_best
+    if n % BLK:
+        raise ValueError(f"{n} elements is not a whole number of {BLK}-element blocks")
+    if n:
+        fn(_addr(payload), _addr(off_bytes), int(n), _addr(out))
+    return out
 
 def compress_bf16_v7(w):
     """Fixed-format v7 (4-bit exponent codes), kept for format comparison."""

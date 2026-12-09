@@ -1,18 +1,22 @@
 # xeno_py — XENO lossless codec for numpy / safetensors / vector search.
-from .v7 import compress_bf16, decompress_bf16, compress_bf16_v7, decompress_bf16_v7, lib
+from .v7 import (compress_bf16, decompress_bf16, compress_bf16_v7, decompress_bf16_v7,
+                 decompress_bf16_into, lib)
 from .tensors import save, load
 from .vectordb import VectorDB
 from .xpv4 import XPv4Index
+from . import native
 
 __all__ = [
     "compress_bf16",
     "decompress_bf16",
     "compress_bf16_v7",
     "decompress_bf16_v7",
+    "decompress_bf16_into",
     "save",
     "load",
     "VectorDB",
     "XPv4Index",
     "lib",
+    "native",
 ]
-__version__ = "0.4.0"
+__version__ = "0.4.1"

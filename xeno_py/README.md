@@ -44,3 +44,13 @@ Benchmark (bit-exactness is asserted, ratio is compared to zlib -9 and lzma):
 ```powershell
 python xeno_py/benchmarks/bench.py
 ```
+
+## Streaming load (`qwen4_xnt.py`, v0.4.1)
+
+`iter_xnt_tensors` / `load_xnt_into_model` decode a `.xnt` shard **in place**
+into `torch.bfloat16` tensors straight from `memoryview` slices of the mmap
+(one pass, no NumPy staging copy), verify tensors by hashing a `memoryview`
+(no second copy), and let the codec's own OpenMP loop own every core.
+New helpers: `native.decompress_to_uint16`, `native.decompressor()`,
+`decompress_bf16_into()`. Measured numbers and reproduction commands:
+`benchmarks/RESULTS_XNT_STREAM_LOAD.md`.

@@ -71,3 +71,6 @@ minillama_ci.json
 
 # compiled test binaries
 osfs/linux/test_xeno_uffd
+
+# pure-C trainer build outputs
+bin/train_c_lm*.exe

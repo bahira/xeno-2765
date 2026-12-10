@@ -159,3 +159,39 @@ Autres valeurs citées dans la prose reçue : « 99.9% GDDR6 ceiling », « 477 
 « 13,281 MiB VRAM peak during the 8K F16KV decode run », « 10G-DIO run gracefully skipped »,
 « verified 43.77 tok/s », « 22.8 GiB GGUF Drive backup », « 15,690.8 tok/s CUDAGraph »,
 « 12.5x faster Python sieve ».
+
+---
+
+## Annexe B — Run T4 vérifié (2026-12-10, `XENO_x_Qwen4_T4_Lab_PRO.ipynb`)
+
+Sorties réelles d'un run complet (25 cellules, 14 code, `ec=1..14`, **0 erreur**) sur
+**Tesla T4 `sm_75`, 14,56 GiB VRAM, 2 vCPU Xeon 2,0 GHz, 12,67 GiB RAM, 0 swap,
+PyTorch 2.14.1+cu130, CUDA 13.0**. Log brut :
+[`logs/XENO_x_Qwen4_T4_Lab_PRO_2026-12-10.log`](logs/XENO_x_Qwen4_T4_Lab_PRO_2026-12-10.log).
+Ces chiffres sont **lus dans les sorties** (M) : ils tranchent enfin les points laissés
+« non vérifiables » en §3.3.
+
+| Mesure | Valeur réelle du run |
+|---|---|
+| tANS-11 | ratio `47,64 %`, `memcmp PASS`, `0,31 GiB/s` (1T), `0,43 GiB/s` (2 threads) |
+| Kulisch | `FP32=0.0`, `FP64=0.0`, `XENO-Bucket=3.140625` (EXACT) |
+| AVX2 `vpmaddwd` | `1T == OMP` (`-177209344`) |
+| Freivalds `F_{2^61-1}` | honnête = VERIFIED · triche 1-bit = CAUGHT |
+| CUDA `__dp4a` | `Run1==Run2`, `max|dy| vs FP64 = 1,140e-07` |
+| **Top7-3Bit** (4096×8192) | raw `0,596 ms` (`112,53 GB/s`) · Top7 `0,210 ms` (`222,10 GB/s` VRAM, `320,28 GB/s` équiv.) · **`2,85×`** · `max|dy|=2,615e-05` |
+| **Top15-4Bit** eager | FP16 `36,1 tok/s` (`942,3 MiB`) · XENO `30,0 tok/s` (`709,2 MiB`, **−24,7 %**) · `Exact=68/68` |
+| **CUDAGraph** | B=1 `147,3 tok/s` · B=512 `13 554,2` · B=1024 `15 331,0` |
+| **Hölder KV** (524 288 tok) | `97,50 %` élagué · recall 100 % (`2136==2136`) · brute `1,562 ms` (`171,8 GB/s`) · fused `0,084 ms` (`3184,1` équiv.) · **`18,53×`** |
+| **XENO-WAVE 3D** | `98,61 %` tuiles · `1536 → 24,3 MiB` (`63,1×`) · `105,26 → 1,77 ms` (**`59,36×`**) · `memcmp == 0` PASS |
+| SIGSEGV arena | `500/500` EXACT · `54,6 µs/fault` · `VmHWM 2,43 MiB` (`842,9×`) |
+| W^X + ADN | `JIT(100)=10042` · ADN `4800 nt` · `healed 10/10` · `MaxErr 2,26e-06` |
+| **GGUF llama.cpp** (`b13112`) | calibration `ALL-VRAM-8K-F16KV` → **`42,56 tok/s`** · `LRU-10G-DIO` OOM · `13 281/15 360 MiB` |
+| Crible | `N=200k` : Python `926,4 ms` vs odd-slice `92,8 ms` (**`10,0×`**) · C bit-packed 1M : `18,85 ms` |
+
+### Ce que ce run confirme de l'audit (§3)
+- **Top7 « % du pic »** : le run lui-même imprime `320,28 GB/s` (soit `100,09 %` du pic) pour le débit *équivalent BF16*, alors que le débit **VRAM réel** est `222,10 GB/s` = **`69,4 %`** du pic. → Le cadrage « 99,9 % du pic » compte des octets **décompressés**, pas le trafic DRAM. **CONFIRMÉ.**
+- **Hölder** : la force brute donne `171,8 GB/s` = **`53,7 %`** du pic ; le `3184,1 GB/s` est un débit *équivalent compression* (`9,95×` au-dessus du pic). Le chiffre utile = `18,53×`. **CONFIRMÉ.**
+- **CUDAGraph** : la baseline FP16 eager est `36,1 tok/s` (B=1) ; le graphe B=1024 fait `15 331` → `424,7×` **mélange batch et graphe**. L'échelle pure par batch est `15 331 / 147,3` = **`104,1×`**. **CONFIRMÉ.**
+- **Crible** : à `N=200k` mesuré, le gain odd-slice est **`10,0×`** (pas `12,5×`), et le C bit-packed 1M = `18,85 ms`. Le `419×` reposait sur une **extrapolation** (le Python 1M n'a pas été mesuré). **NUANCÉ.**
+
+> Note : ces valeurs diffèrent légèrement de celles de l'Annexe A (autre run : Top7 `3,28×` vs `2,85×`, CUDAGraph `15 690` vs `15 331 tok/s`) car la baseline brute fluctue d'un run T4 à l'autre. Les deux sont de vrais runs ; les conclusions d'audit sont identiques.

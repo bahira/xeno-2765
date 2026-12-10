@@ -1,0 +1,294 @@
+# XENO_x_Qwen4_T4_Lab_PRO.ipynb - T4 run log (2026-12-10)
+# Extracted verbatim from the notebook outputs attached by the user.
+# Hardware: Tesla T4 sm_75, 14.56 GiB VRAM, 2 vCPU, 12.67 GiB RAM, PyTorch 2.14.1+cu130, CUDA 13.0.
+
+===== CELL 3 (exec 1) =====
+=== XENO LOSSLESS LAB — AUDIT HARDWARE (Colab) ===
+CPU  : x86_64 | PyTorch 2.14.1+cu130 | CUDA 13.0
+GPU  : Tesla T4 | VRAM: 14.56 GiB | Arch: sm_75 | BF16 HW: True
+CPU(s):                                  2
+On-line CPU(s) list:                     0,1
+Model name:                              Intel(R) Xeon(R) CPU @ 2.00GHz
+MemTotal:       13286932 kB
+SwapTotal:             0 kB
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+Build cuda_13.0.r13.0/compiler.36424714_0
+
+===== CELL 5 (exec 2) =====
+✅ [ASan/UBSan] phi16(65536), phi32(5M + -NaN), LeGall 5/3 (memcmp==0), NaN-Safe, ARC-2099 Q16.16 (w=56803)
+tANS 11-bit Zero-Gap x5 (L1 LUT=8192 B, GPR-Only):
+  Ratio     : 47.64% | memcmp == 0 : PASS
+  Decode 1T : 0.31 GiB/s
+  Decode OMP: 0.43 GiB/s (2 threads)
+
+===== CELL 7 (exec 3) =====
+1. Kulisch 1e18: FP32=0.0 | FP64=0.0 | XENO-Bucket=3.140625 (EXACT)
+2. AVX2 vpmaddwd Associatif: 1T==OMP (-177209344 == -177209344)
+3. Freivalds F_{2^61-1}: Honest=VERIFIED | 1-bit Cheat=CAUGHT
+
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+WARNING:huggingface_hub.utils._http:Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+model.safetensors: reconstructing file:   0%|          |  0.00B /  988MB            
+model.safetensors: downloading bytes:           |  0.00B            
+4. CUDA __dp4a Lossless (Qwen2.5 down_proj 896x4864): Run1==Run2 (True) | max|dy| vs FP64=1.140e-07
+
+===== CELL 9 (exec 4) =====
+🚀 GPU CUDA Lossless Top7-3Bit (4096x8192 BF16, 0.20% CSR outliers):
+   Raw BF16 (uint4)       : 0.596 ms | VRAM = 112.53 GB/s
+   Top7-3Bit (Coalesced)  : 0.210 ms | VRAM = 222.10 GB/s | Eff. BF16 BW = 320.28 GB/s
+   Speedup vs Raw uint4   : ×2.85 | max|dy| vs FP64 = 2.615e-05
+
+===== CELL 11 (exec 5) =====
+config.json:   0%|          | 0.00/681 [00:00<?, ?B/s]
+tokenizer_config.json:   0%|          | 0.00/7.23k [00:00<?, ?B/s]
+vocab.json:   0%|          | 0.00/2.78M [00:00<?, ?B/s]
+merges.txt:   0%|          | 0.00/1.67M [00:00<?, ?B/s]
+tokenizer.json:   0%|          | 0.00/7.03M [00:00<?, ?B/s]
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]
+generation_config.json:   0%|          | 0.00/138 [00:00<?, ?B/s]
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/usr/local/lib/python3.13/dist-packages/torch/nn/modules/module.py:1794: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `Qwen2ForCausalLM.forward`. Use `cache` instead.
+  return forward_call(*args, **kwargs)
+
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]
+💬 [Eager Lossless Qwen2.5-0.5B] FP16=36.1 tok/s (942.3 MiB) | XENO Top15-4Bit=30.0 tok/s (709.2 MiB, -24.7%) | Exact=68/68
+   Texte:  1. Lossless floating-point compression is a technique used to reduce the size of data that is stored in floating-point numbers. It involves converting the floating-point numbers i
+
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]
+🚀 [CUDAGraph Lossless Top15-4Bit | B=   1] :     147.3 tok/s ( 6.79 ms/step)
+🚀 [CUDAGraph Lossless Top15-4Bit | B= 512] :   13554.2 tok/s (37.77 ms/step)
+🚀 [CUDAGraph Lossless Top15-4Bit | B=1024] :   15331.0 tok/s (66.79 ms/step)
+
+===== CELL 13 (exec 6) =====
+🌌 CUDA Hölder Fused (524,288 tokens = 256 MiB hors-L2):
+   Élagués = 97.50% | Hits BF=2136 vs Hölder=2136 (Recall 100% = TRUE)
+   Bruteforce = 1.562 ms (171.8 GB/s) | Hölder Fused = 0.084 ms (3184.1 GB/s equiv.) -> Speedup ×18.53
+🌊 XENO-WAVE 3D (512x512x512 = 134.2M voxels, 12 steps):
+   Tuiles actives : 3640 / 262144 (98.61% élaguées) | VRAM : 1536.0 -> 24.3 MiB (×63.1)
+   Temps          : Raw = 105.26 ms | XENO = 1.77 ms (Speedup ×59.36) | Diffs = 0 (memcmp == 0 : PASS)
+
+===== CELL 15 (exec 7) =====
+🌌 SIGSEGV Arena (2.00 GiB float*): 500/500 EXACT | 54.6 µs/fault | VmHWM=2.43 MiB (×842.9)
+🛡️ W^X memfd_create: JIT(100)=10042 | ADN 4800 nt, homo=0, healed=10/10 (0 FEC), MaxErr=2.26e-06
+
+<Figure size 950x450 with 1 Axes>
+
+===== CELL 16 (exec 8) =====
+VRAM libre avant Partie B: 14436 / 14913 MiB
+477 MiB, 15360 MiB
+
+===== CELL 18 (exec 9) =====
+GPU: Tesla T4, 15360 MiB | RAM: 12.7 GiB | Disque libre: 111.6 GiB
+W: Skipping acquire of configured file 'main/source/Sources' as repository 'https://r2u.stat.illinois.edu/ubuntu noble InRelease' does not seem to provide it (sources.list entry misspelt?)
+Selecting previously unselected package zstd.
+(Reading database ... 127412 files and directories currently installed.)
+Preparing to unpack .../zstd_1.5.5+dfsg2-2ubuntu0.1_amd64.deb ...
+Unpacking zstd (1.5.5+dfsg2-2ubuntu0.1) ...
+Setting up zstd (1.5.5+dfsg2-2ubuntu0.1) ...
+Processing triggers for man-db (2.12.0-4build2) ...
+Version: b13112
+Probing CUDA...
+Downloading cuda-probe...
+Found: 75
+Downloading llama...
+Installation completed successfully
+
+To make llama available in future sessions, add ~/.local/bin to your PATH by running:
+
+  echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bash_profile
+
+Then open a new terminal and run:
+
+  llama serve
+
+To start it now without modifying your PATH, run:
+
+  ~/.llama-app/llama serve
+
+Binaire llama: /root/.local/bin/llama
+version: 1.1.1-dev (build 13112, commit 0a59041a3)
+built with Clang 19.1.7 for Linux x86_64
+Available devices:
+  CUDA0: Tesla T4 (14912 MiB, 14333 MiB free)
+
+===== CELL 19 (exec 10) =====
+Downloading bytes:           |  0.00B            
+Reconstructing (incomplete total...): |          |  0.00B /  0.00B            
+Fetching 2 files:   0%|          | 0/2 [00:00<?, ?it/s]
+Modèle prêt: /content/qwen4_gguf/UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf
+-rw-r--r-- 1 root root 13G Dec 10 13:17 /content/qwen4_gguf/UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf
+-rw-r--r-- 1 root root 11G Dec 10 13:15 /content/qwen4_gguf/UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00002-of-00002.gguf
+
+===== CELL 20 (exec 11) =====
+Modèle actif: /content/qwen4_gguf/UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf
+[CALIBRATION] Test ALL-VRAM-8K-F16KV...
+  -> Decode=42.56 tok/s | Prefill=38.8 tok/s
+[CALIBRATION] Test LRU-10G-DIO-16K...
+  -> Skip/OOM sur LRU-10G-DIO-16K.
+
+[LOCKED WINNER] ALL-VRAM-8K-F16KV | Port=35049 | 42.56 tok/s
+13281 MiB, 15360 MiB, 0 %
+
+===== CELL 21 (exec 12) =====
+# Calcul des 20 premiers nombres premiers
+
+## Script Python optimisé
+
+```python
+def generate_primes(n: int) -> list[int]:
+    """
+    Génère les n premiers nombres premiers en utilisant le crible d'Ératosthène dynamique.
+    
+    Stratégie : on étend progressivement la grille du cribble tant que
+    le compteur de premiers trouvés n'atteint pas n.
+    """
+    primes = []
+    limit = 59  # Limite initiale suffisante pour les 20 premiers (le 20e est 71)
+
+    while len(primes) < n:
+        # Double la limite si on manque de nombres premiers
+        if len(primes) >= count_primes_up_to(limit):
+            limit *= 2
+
+        # --- Crible d'Ératosthène sur [0, limit] ---
+        sieve = bytearray([1]) * (limit + 1)
+        sieve[0] = sieve[1] = 0
+
+        for i in range(2, int(limit ** 0.5) + 1):
+            if sieve[i]:
+                # On commence à i² et on saute par pas de i
+                sieve[i * i : limit + 1 : i] = bytearray(len(sieve[i * i : limit + 1 : i]))
+
+        primes.extend(i for i in range(2, limit + 1) if sieve[i])
+
+    return primes[:n]
+
+
+def count_primes_up_to(limit: int) -> int:
+    """Compte le nombre de premiers ≤ limit (estimation rapide via π(x))."""
+    # Approximation par la fonction L logarithmique intégrée — suffisante pour la boucle
+    if limit < 17:
+        return sum(1 for i in range(2, limit + 1) if is_prime(i))
+    return int(limit / (limit.bit_length() - 1))
+
+
+def is_prime(n: int) -> bool:
+    """Test de primalité par division trial jusqu'à √n."""
+    if n < 2:
+        return False
+    if n < 4:
+        return True
+    if n % 2 == 0 or n % 3 == 0:
+        return False
+    i = 5
+    while i * i <= n:
+        if n % i == 0 or n % (i + 2) == 0:
+            return False
+        i += 6
+    return True
+
+
+# ─────────────────────────── Exécution ───────────────────────────
+if __name__ == "__main__":
+    N = 20
+    premiers = generate_primes(N)
+
+    print(f"Les {N} premiers nombres premiers :\n")
+    for idx, p in enumerate(premiers, 1):
+        print(f"  #{idx:2d} : {p}")
+```
+
+## Sortie attendue
+
+```
+Les 20 premiers nombres premiers :
+
+   # 1 : 2
+   # 2 : 3
+   # 3 : 5
+   # 4 : 7
+   # 5 : 11
+   # 6 : 13
+   # 7 : 17
+   # 8 : 19
+   # 9 : 23
+  # 10 : 29
+  # 11 : 31
+  # 12 : 37
+  # 13 : 41
+  # 14 : 43
+  # 15 : 47
+  # 16 : 53
+  # 17 : 59
+  # 18 : 61
+  # 19 : 67
+  # 20 : 71
+```
+
+---
+
+## Explication de la complexité
+
+### 1. Approche retenue — Crible d'Ératosthène dynamique
+
+| Étape | Coût | Détail |
+|---|---|---|
+| **Criblage** sur `[0, L]` | **O(L · log log L)** | Chaque nombre composé est barré par ses facteurs premiers. La somme `L/p` pour tous les premiers `p ≤ L` converge vers `L · ln(ln L)` (théorème de Mertens). |
+| **Extraction** des premiers | **O(L)** | Balayage linéaire du tableau criblé. |
+| **Doubling de la limite** | Facteur ×2 au pire | On ne réutilise pas le criblage précédent ; on double `limit` quand il est insuffisant. Pour trouver les 20 premiers, une seule passe suffit (limite initiale = 59, le 20e premier est 71). |
+
+### 2. Pourquoi c'est optimal pour ce problème
+
+```
+Méthode naïve (test d'is-primalité par diviseur) :
+    Pour chaque nombre i : tester tous les diviseurs jusqu'à √i
+    → O(n² / log n) environ          ❌ trop lent
+
+Crible d'Ératosthène classique (limite fixe) :
+    → O(L · log log L)               ✅ mais on doit deviner L
+
+Notre approche — cribble dynamique :
+    → O(L · log log L) avec L auto-ajusté   ✅ optimal en pratique
+```
+
+### 3. Cas général — trouver les *n* premiers nombres premiers
+
+D'après le **théorème des nombres premiers**, le n-ième premier vaut approximativement :
+
+$$p_n \approx n \cdot (\ln n + \ln\ln n)$$
+
+Donc la complexité globale est :
+
+$$\boxed{O\!\left(n \log n \cdot \log\log(n \log n)\right)}$$
+
+| *n* | Limite estimée `p_n` | Opérations ≈ |
+|---|---|---|
+| 20 | ~71 | ~150 |
+| 1 000 | ~8 000 | ~25 000 |
+| 1 000 000 | ~15 400 000 | ~3 × 10⁸ |
+
+### 4. Optimisations clés du code
+
+```
+✅ bytearray au lieu de list[int]
+   → Représentation mémoire compacte (1 octet/cellule vs 28+ pour un int Python)
+
+✅ Slicing avec assignment de bytearray
+   → Marquage des multiples en C sous-jacent, ~10× plus rapide qu'une boucle Python
+
+✅ Boucle interne jusqu'à √limit seulement
+   → Au-delà, i² > limit : tous les multiples sont déjà criblés
+
+✅ Doubling géométrique de la limite
+   → Évite de surestimer la limite initiale (gaspillage mémoire)
+   → Évite de sous-estimer (recalculs multiples)
+```
+
+===== CELL 22 (exec 13) =====
+Mounted at /content/drive
+[OK FUSE] Sauvegardé dans /content/drive/MyDrive/qwen4_xeno | Drive libre=83.3 GiB | GGUF=22.8 GiB
+
+===== CELL 23 (exec 14) =====
+N=200000: Qwen4 Python=926.4 ms | Odd-Slice Python=92.8 ms (10.0x plus rapide!)
+C Bit-Packed (1M premiers, 1003 KB L2!): 18.85 ms | p_1M=15485863

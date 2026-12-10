@@ -5,7 +5,7 @@
 **Bit-exact lossless compression, 1M-token exact retrieval & pure-C SIMD training/inference (`memcmp == 0`).**
 Zero accuracy loss. Zero hidden asterisks. Full negative controls published.
 
-*Real Qwen2.5-0.5B BF16: **66.40%** storage · **72.54%** live RAM (`290/290` exact) · **1M XPv4 `0.129 ms` (`1,085×`)** · **152K Vocab `4.59×`** · **SSA KV `7.54×`** · **Pure-C Trainer `2,304 tok/s`** · **T4 CUDA `320+ GB/s`***
+*Real Qwen2.5-0.5B BF16: **66.40%** storage · **72.54%** live RAM (`290/290` exact) · **1M XPv4 `0.129 ms` (`1,085×`)** · **152K Vocab `4.59×`** · **SSA KV `7.54×`** · **Pure-C Trainer `2,304 tok/s`** · **T4 CUDA GEMV `2.85×` (`222 GB/s` VRAM, `320 GB/s` equiv.)***
 
 `v0.9.1` `C99` `AVX2 / AVX-512` `CUDA sm_75+` `x86_64 asm` `Zero-Aware tANS-11` `XPv4 1M` `100M-Bitbucket` `GIGA-1B` `36Q Kronecker` `Vocab Horizon` `PyTorch CPU` `llama.cpp` `21/21 CTest CI ✓` `7/7 Workflows ✓`
 
@@ -104,6 +104,8 @@ reference lab rig: 8-core Linux Haswell AVX2 + Tesla T4 (`sm_75`). Honest caveat
 `batch=1` GEMV speedups require high-core-count DRAM saturation (8T+) or GPU HBM; on 2 CPU cores,
 ratios, exactness, batched prefill parity (`96.9%`), and transcendental/sparse-KV speedups (`6–11×`) hold in full.
 
+**Tesla T4 verified run (2026-12-10, full notebook, `0` errors):** Top7-3Bit GEMV **`2.85×`** vs raw (`222 GB/s` VRAM = `69 %` of T4 peak; `320 GB/s` is the *decompressed-equivalent*) · Hölder KV **`18.53×`** (`97.50 %` pruned, `100 %` recall) · XENO-WAVE 3D **`59.36×`** (`memcmp == 0`) · Top15-4Bit **`−24.7 %` VRAM** (`68/68` exact tokens) · CUDAGraph **`15 331 tok/s`** @ `B=1024` · Qwen4-35B-A3B GGUF **`42.56 tok/s`**. Log: [`papers/notebooks/logs/`](papers/notebooks/logs/).
+
 ## Public-corpus shootout (reproducible)
 
 Same machine, public files: `xeno b <file>` for XENO vs miniz -9 (deflate),
@@ -132,7 +134,7 @@ Unified C99/AVX2/AVX-512/FMA/OpenMP build (`CMakeLists.txt`, `pyproject.toml`, `
 | **Wave 2A: Zero-Aware tANS-11 Storage** | `core/bf16/xeno_tans11_storage.c` | **`66.40%`** real Qwen2.5 (`65.93%` Gauss) | 11-bit zero-gap 5-lane 100% GPR (`bpos+Σnb ≤ 62 < 64`), `XNS1` + CRC32 tamper detection, `290/290` real tensors bit-exact |
 | **Wave 2B/C: Pareto `exp` & `LoopKV v2`** | `core/bf16/xeno_loopkv_v2.c`, `tests/test_v9_jewels.c` | — | Pareto `exp` `0/10,001` viol (`prec_err=2.63e-4`, OOD-safe `-1e9`), Cumulant-2 **`43.4×`** > Jensen; `4.5S+A+R` eviction + **`1-Spike Peel` `10.36×`** radius cut + 1-pass `N_eff` guard |
 | **Wave 3A: Verifiable Exact Numerics** | `core/exact/xeno_exact.{h,c}`, `tests/test_xeno_exact.c` | bit-exact (`ε = 0`) | Kulisch `[+1e18,π,-1e18]` `err=0.0`, Welford-Bucket `err=0.0` (vs `-9.8e8` FP32), `1T == 4T` BF16 GEMV, 9-bit→INT8 split (`0` diff), **Freivalds $\mathbb{F}_{2^{61}-1}$ `100/100`** cheats caught (Matvec/Conv1D/Dist2) |
-| **Wave 3B: Standalone CUDA Kernels** | [`core/cuda/`](core/cuda/README.md) (`6` `.cu` files + `Makefile`) | **66–75%** VRAM | `xeno_xpv4_dp4a.cu` (15-bit `__dp4a` XPv4 + lock-free `atomicMax`), `xeno_top7_3bit_v2.cu` (**`320–334 GB/s`** eff. T4), `xeno_dp4a_exact.cu`, `xeno_qwen_top15.cu`, `xeno_holder_kv.cu` (**`16.5–19.2×`**), `xeno_wave3d.cu` (**`55.7–60.8×`**) |
+| **Wave 3B: Standalone CUDA Kernels** | [`core/cuda/`](core/cuda/README.md) (`6` `.cu` files + `Makefile`) | **66–75%** VRAM | `xeno_xpv4_dp4a.cu` (15-bit `__dp4a` XPv4 + lock-free `atomicMax`), `xeno_top7_3bit_v2.cu` (**`320–334 GB/s`** eff. T4 ; run 2026-12-10 : `2.85×`, `222 GB/s` VRAM), `xeno_dp4a_exact.cu`, `xeno_qwen_top15.cu`, `xeno_holder_kv.cu` (**`16.5–19.2×`**), `xeno_wave3d.cu` (**`55.7–60.8×`**) |
 | **XPv4 Codex v8.0 + PDF Jewels Engine** | [`core/xpv4/xeno_xpv4.{h,c}`](core/xpv4/xeno_xpv4.h) (`libxeno_xpv4_codex`), [`tests/test_xpv4_codex_v8.c`](tests/test_xpv4_codex_v8.c) | **`3.3–5.7×`** RAM (`154 / 90 MiB` @ 1M) | `17/17` (`ASAN/UBSAN` clean): `0/102,400` viol, **`0.129 ms` (`1,085×`)** @ 1M, 24Q QUBO `0.128%`, ROCS `0.65 ms`, SVD `3.8e-14`, Adjoint Plato `0` rebuild, Loop-CG `2.21×`, **Causal `lnZ` merge (`cos=1.000`)**, **Heston Cov grad (`9.95e-7`)**, **Ricci LID (`2.02/3.82`)** & **DP sampler** |
 | **Unprecedented Scale Engines (`Bitbucket`, `GIGA-1B`, `36Q`, `KV-Rank`)** | [`core/xpv4/xeno_xpv4_scale.{h,c}`](core/xpv4/xeno_xpv4_scale.h), [`tests/test_xpv4_unprecedented.c`](tests/test_xpv4_unprecedented.c) | `8 B/vec` (Bitbucket) · `1 B/vec` (GIGA-1B, lossy) | `4.19M` `--scale` (`ASAN/UBSAN` clean): **Bitbucket `0.74 ms` (`3,863×`, `0.20%` ck, `logZ_err=1.37e-7`)**, **GIGA-1B `1.457 ms` (`252.9×`, `4 MiB` codes, `logZ_err=2.84e-14`)**, **36Q Kronecker (`6.87×10^{10}` states) `99.9999%` pruned (`195.1 ms`)**, **Per-Head KV Rank → `INT4/INT8`** |
 | **XPv4 CPU / `mmap` / Vocab Horizon (`bench_repro.sh`)** | [`core/xeno_xpv4.h`](core/xeno_xpv4.h), [`core/xeno_vocab_horizon.h`](core/xeno_vocab_horizon.h), [`xeno_py/`](xeno_py/xeno_py/xpv4.py) | **`314×`** `mmap` RAM header cut | **`bench_repro.sh`**: XPv4 CPU **`240×`**, `mmap` **`314×`**, Qwen2.5 `152K` Vocab Horizon **`4.59×`** (`0` misses) · CI `test_xeno_py_xpv4.py`: **`VectorDB(xpv4)` `898.53×`** (`0.17 ms/q`) |

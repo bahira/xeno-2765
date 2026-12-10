@@ -88,8 +88,9 @@ jobs:
 
               xeno_ci)
                 echo "Commit : $(git rev-parse --short HEAD) - $(git log -1 --pretty=%s)"
-                pip install -q ./xeno_py numpy pytest
+                pip install -q ./xeno_py numpy pytest torch
                 pytest xeno_py/tests -q
+                python xeno_py/tests/test_portable_parity.py
                 ;;
 
               *)

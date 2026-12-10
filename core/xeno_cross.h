@@ -363,7 +363,7 @@ static inline size_t xeno_v7e_enc_blk(const uint16_t *w, uint8_t *out, const uin
  * range coders. Scratch: the v7 temporary block, plus 4*XENO_V7_BLK bytes for the
  * interleaved stream buffers (caller supplies, see xeno_compress_bf16_best). */
 static inline size_t xeno_v7e4_enc_blk(const uint16_t *w, uint8_t *out,
-                                       const uint8_t lut16[16], const __m256i vl[15],
+                                       const uint8_t lut16[16], const xeno_vl_t vl[15],
                                        uint8_t *v7tmp, uint8_t *scratch) {
     (void)xeno_v7_enc_blk(w, v7tmp, lut16, vl);      /* reuse the v7 packer */
     const XenoV7Hdr *vh = (const XenoV7Hdr*)v7tmp;

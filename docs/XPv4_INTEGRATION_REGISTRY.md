@@ -90,3 +90,9 @@ Légende CPU : ✅ exécuté · 🚫 nécessite AVX-512 (impossible ici) · 🖥
 - Toutes les mesures CPU viennent d'une machine Haswell **2 threads** avec **shim MinGW** → vitesses non comparables aux READMEs (8 cœurs, build POSIX natif).
 - `xpv4-xenosort` full 1M non abouti (timeout).
 - Les variantes `-d128` et CUDA n'ont **pas** été exécutées.
+
+## Étapes suivantes (état au 2026-12-10)
+- ✅ **Cœur XPv4 GPU** : dans `XENO_XPv4_GPU_T4.ipynb` (recherche exacte, routage KV, MoE, LM-head réel, contrôle clusterisé, **voie int8** fidèle au cœur `xp512_d128`).
+- ⏳ **Ports GPU par domaine des 23 `-d128`** : non faits individuellement (le cœur est prêt, chaque driver reste à écrire et à valider sur T4).
+- ⏳ **`xpv4-cuda-d128`** : à compiler et valider sur T4 (jamais compilé en amont).
+- Priorité suggérée pour ce projet : `kvrouter-d128`, `d128`, `moe-d128`, `plato-d128`, `exact-vec-d128`.

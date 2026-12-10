@@ -8,20 +8,20 @@ version = "0.9.0"
 description = "XENO-BF16 v0.9 (Top7-3Bit Mode 0x07 + NF12 Mode 0x06 + Zero-Aware tANS-11 66.3% storage + fused GEMV + SuperSpear AVX2/AVX-512 + LoopKV v2 + XENO-Exact)"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Romain Abdel-Aal" }]
 keywords = ["lossless", "compression", "bf16", "avx2", "avx512", "simd", "pytorch", "llm", "deepseek-mhc", "looplm"]
 classifiers = [
-    "Development Status :: 4 - Beta",
-    "Intended Audience :: Developers",
-    "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
-    "Operating System :: POSIX :: Linux",
-    "Operating System :: Microsoft :: Windows",
-    "Programming Language :: C",
-    "Programming Language :: Python :: 3",
-    "Topic :: Scientific/Engineering :: Artificial Intelligence",
-    "Topic :: System :: Archiving :: Compression",
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: C",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: System :: Archiving :: Compression",
 ]
 dependencies = ["torch>=2.1"]
 
@@ -39,25 +39,25 @@ cmake.build-type = "Release"
 cmake.args = ["-DXENO_BUILD_BENCHMARKS=OFF"]
 wheel.packages = ["bindings/python/xenocodec"]
 sdist.include = [
-    "CMakeLists.txt",
-    "LICENSE",
-    "README.md",
-    "pyproject.toml",
-    "core/bf16/*",
-    "core/exact/*",
-    "core/xpv4/*",
-    "xenocc/codegen/*",
-    "xenocc/ledger/*",
-    "xenocc/include/*",
-    "xenocc/tests/*",
-    "tests/test_xeno_mmap_fuzz.c",
-    "tests/test_isa_dispatch.c",
-    "tests/test_v4_frontier_api.c",
-    "tests/test_v9_jewels.c",
-    "tests/test_xeno_exact.c",
-    "tests/test_xpv4_codex_v8.c",
-    "tests/test_xpv4_unprecedented.c",
-    "bindings/python/xenocodec/*.py",
+  "CMakeLists.txt",
+  "LICENSE",
+  "README.md",
+  "pyproject.toml",
+  "core/bf16/*",
+  "core/exact/*",
+  "core/xpv4/*",
+  "xenocc/codegen/*",
+  "xenocc/ledger/*",
+  "xenocc/include/*",
+  "xenocc/tests/*",
+  "tests/test_xeno_mmap_fuzz.c",
+  "tests/test_isa_dispatch.c",
+  "tests/test_v4_frontier_api.c",
+  "tests/test_v9_jewels.c",
+  "tests/test_xeno_exact.c",
+  "tests/test_xpv4_codex_v8.c",
+  "tests/test_xpv4_unprecedented.c",
+  "bindings/python/xenocodec/*.py",
 ]
 sdist.exclude = ["*"]
 

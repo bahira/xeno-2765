@@ -96,3 +96,12 @@ Légende CPU : ✅ exécuté · 🚫 nécessite AVX-512 (impossible ici) · 🖥
 - ⏳ **Ports GPU par domaine des 23 `-d128`** : non faits individuellement (le cœur est prêt, chaque driver reste à écrire et à valider sur T4).
 - ⏳ **`xpv4-cuda-d128`** : à compiler et valider sur T4 (jamais compilé en amont).
 - Priorité suggérée pour ce projet : `kvrouter-d128`, `d128`, `moe-d128`, `plato-d128`, `exact-vec-d128`.
+
+## Résultat T4 mesuré (2026-12-10, `XENO_XPv4_GPU_T4.ipynb`, avant le fix int8)
+Run complet sur Tesla T4, **tout exact** (`exact=True`) mais **élagage quasi nul** sur ces jeux :
+- `exact-vec` `1M×64` : `65 536/65 536` pages (100 %), XPv4 `138,5 ms` vs brute-force `1,27 ms` (**0,01×**)
+- `kv-router` : `4 096/4 096` (100 %) · `moe-routing` : `256/256` pages
+- `lm-head` réel Qwen2.5 : `9 472/9 496` (99,7 %), `29,4 ms` vs `2,23 ms` (**0,08×**)
+- voie int8 : **crash** `addmv_impl_cuda not implemented for 'Short'` → **corrigé** (matmul float exact).
+
+**Lecture honnête :** la borne simplifiée est lâche en haute dimension, donc le prototype Python est plus lent que cuBLAS malgré l'exactitude. Le vrai XPv4 en C élague à `0,02-0,1 %` sur ses benchmarks. L'écart = borne + surcoût des lancements de noyaux ; prochaine étape = noyau de borne fusionné en Triton et structures page/chunk fidèles.

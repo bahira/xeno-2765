@@ -7,7 +7,7 @@ on:
         description: 'ID de ligne dans Google Sheets'
         required: true
       task:
-        description: 'TÃ¢che Ã  exÃ©cuter'
+        description: 'Tâche à exécuter'
         required: true
 
 jobs:

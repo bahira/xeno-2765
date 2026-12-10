@@ -7,7 +7,7 @@ on:
         description: 'ID de ligne dans Google Sheets'
         required: true
       task:
-        description: 'Tâche : hf_audit | hf_verify_shard | hf_pack_shard | xeno_ci'
+        description: 'Tâche : ping | hf_audit | hf_verify_shard | hf_pack_shard | xeno_ci'
         required: true
       args:
         description: 'hf_verify_shard : 1 shard (ex: 33) | hf_pack_shard : shard ou plage (ex: 1-3)'
@@ -38,6 +38,10 @@ jobs:
             echo "[XENO-BRIDGE] Job=$JOB_ID | Task=$TASK | Args=$ARGS | UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
             case "$TASK" in
+              ping)
+                echo "ping OK depuis $(hostname) a $(date -u +%Y-%m-%dT%H:%M:%SZ) — test de la boucle de callback uniquement."
+                ;;
+
               hf_audit)
                 pip install -q huggingface_hub
                 python3 - << 'PY'
@@ -125,4 +129,29 @@ jobs:
             --arg file_b64 "$FILE_B64" \
             '{secret:$secret, job_id:$job_id, status:$status, run_url:$run_url, log:$log, file_name:$file_name, file_mime:$file_mime, file_b64:$file_b64}')
 
-          curl -sS -L -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$BRIDGE_URL"
+          # Retry uniquement sur panne reseau (curl exit != 0). Une reponse HTML 404
+          # n'est pas une panne reseau : la retenter ne changerait rien.
+          RESPONSE=""
+          CURL_EXIT=1
+          for attempt in 1 2 3; do
+            RESPONSE=$(curl -sS -L -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$BRIDGE_URL" 2>&1)
+            CURL_EXIT=$?
+            [ "$CURL_EXIT" -eq 0 ] && break
+            echo "::warning::Callback tentative $attempt/3 en echec (curl exit $CURL_EXIT), nouvel essai dans $((attempt*3))s..."
+            sleep $((attempt*3))
+          done
+
+          if [ "$CURL_EXIT" -ne 0 ]; then
+            echo "::error::Callback impossible apres 3 tentatives (curl exit $CURL_EXIT). La ligne $JOB_ID du Sheet N'a PAS ete mise a jour."
+            echo "Derniere erreur : $(printf '%s' "$RESPONSE" | head -c 300)"
+            exit 1
+          fi
+
+          # La connexion a reussi. On verifie maintenant que le script a bien accepte l'ecriture.
+          if printf '%s' "$RESPONSE" | jq -e '.ok == true' >/dev/null 2>&1; then
+            echo "Callback OK : job=$JOB_ID statut=$(printf '%s' "$RESPONSE" | jq -r '.status // "?"')"
+          else
+            echo "::warning::Le script a repondu mais sans {ok:true}. L'ecriture dans le Sheet a pu ou ne pas avoir lieu — verifie la ligne $JOB_ID."
+            echo "::warning::Si la reponse est une page HTML 'Page Not Found', c'est que le doPost de l'Apps Script n'a pas de return sur le chemin succes (voir docs/BRIDGE.md)."
+            echo "Debut de la reponse : $(printf '%s' "$RESPONSE" | head -c 200)"
+          fi

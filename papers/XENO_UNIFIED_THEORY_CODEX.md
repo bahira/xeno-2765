@@ -1,211 +1,443 @@
-# XENO Unified Computation Codex
+# Théorie Unifiée du Calcul Compressé — Codex & Audit Empirique (XENO / XPv4 / GROUNDED-SPEAR)
 
-**Auteur de la pile :** Romain Abdel-Aal
-**Source :** « Théorie Unifiée du Calcul Compressé » (décembre 2026) + micro-benchmarks
-associés, collés par l'utilisateur le 2026-12-10.
-**Consolidé dans le dépôt par :** l'agent (Sentinel / AUDITOR).
-
----
-
-## 0. Statut et honnêteté (à lire avant tout)
-
-Ce document consolide un brouillon fourni. Trois limites sont établies et **non masquées** :
-
-1. **Formules incomplètes dans la source.** Le texte d'origine contient de nombreux
-   caractères de remplacement `￼` (`U+FFFC`) qui masquent des équations entières, et la
-   **section 5.1 (« 8 théorèmes ») est vide** dans la source. Je ne reconstitue pas ces
-   formules (ce serait les inventer). Elles sont marquées `⟨manquant dans la source⟩`.
-2. **Provenance des benchmarks.** Les mesures collées ont été exécutées sur une
-   **instance CPU `x86_64` Intel Haswell, 8 cœurs, AVX2/FMA/BMI2/POPCNT, 2 Go de RAM**
-   (`g++ -O3`, `O_DIRECT` sur `/var/tmp`). Ce n'est **ni une Tesla T4, ni un DGX Spark**.
-3. **Aucune re-exécution par l'agent.** Je n'ai pas re-lancé ces benchmarks ; je n'ai vérifié
-   que la cohérence arithmétique et physique des chiffres rapportés.
-
-Convention : **(M)** mesuré dans la source · **(A)** recalculé/audité par l'agent ·
-**(D)** documenté dans le dépôt · **(?)** non vérifiable.
+> **Provenance / statut (en-tête ajouté par l'agent).**
+> Auteur : Romain Abdel-Aal · décembre 2026. Texte complet fourni par l'utilisateur le 2026-12-10
+> (version complète, formules et preuves restaurées, remplaçant le brouillon à `￼`).
+> **Banc d'essai annoncé :** `x86_64` Intel Haswell 8 cœurs AVX2/FMA/BMI2/POPCNT, `g++ -O3`, 2,0 GiB RAM,
+> `/var/tmp` `O_DIRECT`. Ce n'est **ni une Tesla T4, ni un DGX Spark**.
+> **Non re-exécuté par l'agent** : les chiffres sont ceux du run fourni. Audit détaillé du run T4 et du
+> cadrage des métriques dans [`notebooks/RESULTS_T4_QWEN4.md`](notebooks/RESULTS_T4_QWEN4.md).
+> Rappel d'audit : les « % du pic » et débits « équivalents BF16 » comptent des octets **décompressés**,
+> pas le trafic DRAM réel ; les identités mathématiques visibles (phi_32, 3-cisaillements, Kulisch,
+> Freivalds, online-softmax) sont, elles, cohérentes.
 
 ---
 
-## 1. Les quatre piliers
+## 1. Résumé Exécutif & Principe Zero-Materialization
 
-| Pilier | Rôle |
-|---|---|
-| **XENO** | compression sans perte structurée comme primitive d'arithmétique entière bit-exacte |
-| **XPv4** | indexation géométrique sans entraînement, bornes duales quantifiées, marginalisation masquée |
-| **GROUNDED-SPEAR** | opérateurs de Lie symplectiques fermés, `malloc = 0`, MISRA-C:2012 |
-| **Triton JIT** | compilateur GPU auto-falsifiant soumis à la loi d'Amdahl stricte |
+L'architecture matérielle moderne subit une dysharmonie structurelle entre la bande passante de la mémoire vive (DRAM) et le débit crête de calcul vectoriel des unités arithmétiques et logiques (ALU/FPU). Sur l'architecture hôte Intel Haswell, le modèle Roofline théorique impose une intensité opérationnelle critique :
 
-L'idée unificatrice : une **représentation structurée en mémoire** (exposants factorisés,
-mantisses entières signées, résidus modulaires, enveloppes quantifiées arrondies vers
-l'extérieur, réseaux extrémaux) sert à la fois de format compressé, d'index géométrique,
-de substrat de calcul associatif et de certificat algébrique.
+```
+I* = P_peak / B_mem = (256 GFLOPS FP32) / (25.6 GiB/s DRAM) = 10.0 FLOP/octet.
+```
 
----
+Tout algorithme opérant à un ratio arithmétique inférieur à 10 FLOP par octet transféré est rigoureusement borné par la mémoire (Memory-Bound). L'approche conventionnelle de compression procède par étapes découplées : décompression complète depuis le stockage/DRAM vers un tampon intermédiaire en RAM, puis exécution du calcul sur les données matérialisées.
 
-## 2. Mathématiques présentes dans la source (avec preuves)
+Ce patron de conception classique à deux passes induit une dégradation thermique et de latence critique : mesuré sur un bloc de 128 MiB, le temps de traitement s'élève à **104.48 ms** (décompression vers DRAM suivie d'un GEMV), contre **20.77 ms** pour le GEMV exécuté directement sur données brutes non compressées, soit un **ralentissement de 5.0x** dû à la contention du bus mémoire et aux invalidations de ligne de cache L3 (Read-For-Ownership, RFO).
 
-Les formules ci-dessous sont **réellement présentes** dans le texte fourni et leur
-cohérence a été auditée. Les autres sont marquées manquantes.
+Le paradigme « **Compress-Once, Decode-at-Compute** » (Zero-Materialization) inverse cette dynamique. Les tenseurs compressés sont acheminés directement à travers la hiérarchie mémoire (Disque → DRAM → Cache L3/L2 → Registres SIMD YMM). L'expansion dynamique vers le format arithmétique s'opère exclusivement au sein des registres vectoriels AVX2 (256-bit) ou des registres d'un Streaming Multiprocessor (SM), sans écriture en mémoire intermédiaire.
 
-### 2.1 Bijection modulaire `phi_32` sur IEEE-754 (0-FPU)
+L'accélération globale demeure régie par la loi d'Amdahl stricte appliquée aux cycles processeur et aux accès mémoire :
 
-$$\phi_{32}(u) = u \oplus \Big( \big(-\text{int32\_t}(u \gg 31)\big) \;\big|\; \text{0x80000000}_u \Big),
-\qquad \phi_{32}^{-1}(k) = k \oplus \Big( \big((k \gg 31) - 1\big) \;\big|\; \text{0x80000000}_u \Big)$$
+```
+S_total = 1 / [ Σ (f_i / S_i) ]
+```
 
-**Preuve (bijectivité + ordre total).** Si `u ≥ 0` (`u31=0`), le masque vaut `0x80000000`
-et `phi32(u) = u + 2^31` : l'ordre croissant des flottants positifs IEEE-754 coïncide avec
-l'ordre entier de `u & 0x7FFFFFFF`. Si `u < 0` (`u31=1`), le masque vaut `0xFFFFFFFF` en
-complément à deux, donc `phi32(u) = ¬u = 2^32 − 1 − u` : l'inversion bit-à-bit renverse
-exactement l'ordre signe-magnitude et projette les négatifs sur `[0, 2^31−1]`, strictement
-en dessous de `phi32(+0.0f) = 2^31` (avec `phi32(-0.0f) = 2^31 − 1`). L'inverse redonne
-exactement `u` dans les deux cas. Aucune conversion `float`, donc **0 UB** même sur `-NaN`.
-$\blacksquare$ → **(A)** cohérent ; vérifié dans la source sur 65 536 motifs BF16 + cas limites.
-
-### 2.2 Rotation entière par 3 cisaillements (0-FPU)
-
-$$R(\theta) = \begin{pmatrix} 1 & -\tan\frac{\theta}{2} \\ 0 & 1 \end{pmatrix}
-\begin{pmatrix} 1 & 0 \\ \sin\theta & 1 \end{pmatrix}
-\begin{pmatrix} 1 & -\tan\frac{\theta}{2} \\ 0 & 1 \end{pmatrix}$$
-
-**Preuve d'inversibilité.** Chaque étape ne modifie qu'une coordonnée à partir de l'autre
-laissée inchangée ; l'inverse exact applique les signes opposés dans l'ordre inverse, sans
-erreur de troncature. $\blacksquare$ → **(A)** cohérent (vérifié dans la source sur 20 449 paires).
-
-### 2.3 Élision exacte de tuiles affines PDE 2D
-
-Pour le Laplacien 5 points $\Delta_h u = u_{r-1,c}+u_{r+1,c}+u_{r,c-1}+u_{r,c+1}-4u_{r,c}$ :
-si $u_{r,c} = \alpha + \beta r + \gamma c$ sur une tuile et son halo, alors par linéarité
-$\Delta_h u \equiv 0$ **exactement**, donc $u^{(t+1)} \equiv u^{(t)}$ bit-pour-bit :
-la tuile peut être sautée avec **0 lecture et 0 écriture DRAM**. $\blacksquare$
-→ **(A)** cohérent (source : 99,61 % de tuiles élaguées, `memcmp == 0`).
-
-### 2.4 Super-accumulateur exact de Kulisch (`1T == 8T`)
-
-Un `double` fini a une plage dynamique ≤ 2098 bits. En le découpant en 48 mots `int64_t`
-de base $2^{48}$ (48 × 48 = 2304 > 2098 bits), chaque flottant n'affecte que 3 mots
-consécutifs. **L'addition est exacte** (aucun arrondi tant que $|w_j| < 2^{63}$), donc
-**commutative et associative** : la forme canonique après propagation de retenue est
-**unique**, indépendante du nombre de threads → `memcmp(1T, 8T) == 0`. $\blacksquare$
-→ **(A)** cohérent (source : `ERR = 0.000e+00` sur `[+1e20, +1e18, π, −1e18, −1e20]`).
-
-### 2.5 Certification de Freivalds sur $\mathbb{F}_{2^{61}-1}$
-
-Avec $p = 2^{61}-1$ (9ᵉ premier de Mersenne) et $2^{61} \equiv 1 \pmod p$ :
-$$x \bmod p \equiv (x \gg 61) + (x \,\&\, p) \pmod p$$
-
-Pour BF16 (plus petit dénormalisé $2^{-133}$), la mise à l'échelle par $2^{134}$ rend toute
-entrée entière :
-$$(2^{268} D)\,r \equiv \Big(\sum_j r_j\Big)\mathbf{n}_Q + (\mathbf{n}_K^\top r)\mathbf{1}
-- 2\,(2^{134} Q)\big((2^{134} K)^\top r\big) \pmod p$$
-
-**Preuve de détection.** Si $C \neq AB$, la matrice $(C-AB)$ a une ligne non nulle
-$v^\top \not\equiv 0 \pmod p$ (car $\gcd(2,p)=1$). Pour $r$ uniforme,
-$\Pr[v^\top r \equiv 0] = 1/p \approx 4{,}3\times10^{-19}$ par essai, en $O(N^2)$ au lieu de $O(N^3)$. $\blacksquare$
-→ **(A)** cohérent. Nuance (source) : l'erreur est **probabiliste**, pas nulle ; il faut dire
-« tolérance d'arrondi nulle + taux d'erreur $\le (2^{61}-1)^{-1}$ ».
-
-### 2.6 Bornes duales XPv4 et *Slack Sign-Safe*
-
-$$\operatorname{LB}_m = \sum_d m_d \max\!\big(0,\ \underline{b}_d - q_d,\ q_d - \overline{b}_d\big)^2
-\le \sum_d m_d (q_d - k_d)^2, \qquad
-\operatorname{UB} = \sum_d \max(q_d \underline{b}_d,\ q_d \overline{b}_d) \ge q^\top k$$
-
-**Slack sign-safe** : relâcher une borne $s$ par $(1+\varepsilon)$ multiplie un score
-**négatif** par un facteur $>1$, ce qui le rend *plus négatif* → faux élagage. Il faut
-relâcher vers $+\infty$ : $\operatorname{up}(s) = s + \varepsilon|s| + \delta$.
-→ **(A)** cohérent (marge de quantification + arrondi extérieur garantissent 0 faux négatif).
-
-### 2.7 Online Softmax / FlashAttention / Chunked Cross-Entropy
-
-$$\ell_{\text{new}} = \ell_1 e^{m_1 - m_{\text{new}}} + \ell_2 e^{m_2 - m_{\text{new}}},
-\qquad O_{\text{new}} = O_1 e^{m_1 - m_{\text{new}}} + \sum_{j\in B_2} e^{x_j - m_{\text{new}}} V_j$$
-
-avec $m_{\text{new}} = \max(m_1, m_2)$. Les termes sont rééchelonnés exactement par un facteur
-$\le 1$ (stable, sans overflow), ce qui élimine le tenseur $O(N^2)$ de l'attention ou
-$O(B\cdot V)$ de la cross-entropy. $\blacksquare$
-
-### 2.8 Opérateurs fermés Padé-CFSD et RoPE vectorisé
-
-$$\tanh(x) \approx \frac{x\,(945 + 105 x^2 + x^4)}{945 + 420 x^2 + 15 x^4}
-\quad (\text{err} \le 5{,}4\times10^{-7} \text{ sur } [0,1])$$
-$$\operatorname{SiLU}(x) = \tfrac{x}{2}\big(1 + \tanh(\tfrac{x}{2})\big)$$
-
-RoPE : `_mm256_fmaddsub_ps(x, c, xs * s)` avec `xs = _mm256_permute_ps(x, 0xB1)` calcule
-4 paires complexes en 3 instructions. → **(A)** cohérent.
-
-### 2.9 ⟨manquant dans la source⟩
-Les sections 2.1, 2.3 (bucket-factorisation BF16, scission INT8), 3.1 (bornes duales
-formelles), 5.1 (les 8 théorèmes) et 6 (intensité arithmétique, Amdahl) contenaient des
-`￼` dans la source fournie. Elles ne sont pas reconstituées ici.
+où `f_i` représente la fraction du temps d'exécution passée dans le sous-système `i` (DRAM, L3, ALU) et `S_i` le speedup local obtenu. En réduisant drastiquement le volume de données transféré sur le bus DRAM, le temps mémoire s'effondre, permettant à l'exécution de converger vers la limite de débit des unités de calcul.
 
 ---
 
-## 3. Résultats mesurés (M) — instance CPU Haswell 8 cœurs, 2 Go RAM
+## 2. Mathématiques & Preuves Formelles (8 Piliers)
 
-> ⚠️ **Ce ne sont pas des mesures T4 ni DGX Spark.** Ce sont des micro-benchmarks CPU
-> AVX2 exécutés sur l'instance de l'assistant distant. Les chiffres « équivalent BF16 »
-> comptent des octets *décompressés*, pas le trafic DRAM réel.
+### 2.1. Bijection Modulaire UB-Safe `phi_32(u)` (0-FPU)
 
-| Composant | Baseline | Résultat (M) | Speedup | Audit |
-|---|---|---|---|---|
-| GEMV XENO lossless in-reg (128 MiB) | raw BF16 20,77 ms (1T) | 18,37 ms (1T) | 1,13× (1T) / 0,90× (8T) | `memcmp==0` |
-| GEMV 4-bit codebook in-reg | 20,77 ms (1T) | 14,03 ms (1T) / 2,35 ms (8T) | 1,48× / 1,82× | LUT registres |
-| GEMV 1-bit XNOR+vpshufb | 20,77 ms (1T) | 0,555 ms (1T) | 37,4× (1T) | 128 MiB→8 MiB L3 |
-| Sub-byte 2-bit AVX2 vs BMI2 PDEP | 23,54 ms (PDEP, 1T) | 13,64 ms (1T) / 2,91 ms (8T) | 1,73× / 1,62× | exact |
-| `phi_32` + Radix 11-bit (16M floats) | 2 610 ms (`std::sort`) | 617,3 ms | 4,23× | 0 err / 65 536 BF16 |
-| Kulisch exact (16M FP64) | FP64 naïf ERR≈1,45–1,89 | 32,25 ms (8T), ERR=0 | exact | `memcmp(1T,8T)==0` |
-| Freivalds $\mathbb{F}_{2^{61}-1}$ (1024²) | 487,12 ms ($O(N^3)$) | 10,83 ms ($O(N^2)$) | 45,0× | 100/100 triches captées |
-| rANS 4-way ILP GPR (64 MiB) | 530,11 ms (1-way 1T) | 225,37 ms (1T) / 35,64 ms (8T) | 2,35× / 14,9× | `memcmp==0`, 3,12× comp. |
-| PDE 2D élision affine (128 MiB, 8T) | 13,69 ms | 0,81 ms | 16,93× | 99,61 % élagué, `memcmp==0` |
-| Padé-CFSD vs RK4 (1M évals) | 154,14 ms (RK4 100 pas) | 0,207 ms (AVX2) | 745,5× | `max_err=5,36e-7` |
-| XPv4 pure-int16 L3 (1M×64D) | 32,22 ms (1T FP32) | 29,2 µs (1T) | 1 103,6× | `exact_match=1` |
-| Hamming-64 sketch + rerank | 29,08 ms (256 MiB) | 0,853 ms (8 MiB L3) | 34,1× | `Recall@1=1` |
-| Exact Top-32 (16M floats) | 3 271 ms (sort) / 239 ms (nth) | 7,27 ms | 450,2× / 32,9× | `exact_kth=1` |
-| LM-Head 128K + Min-P | 30,89 ms (dont 11,94 ms tri) | 0,038 ms (XPv4) / 0,180 ms (Min-P) | 813,6× / 66,3× | `exact_argmax=1` |
-| RoPE 32K + 3-shears | 305,68 ms (`sinf/cosf`) | 11,20 ms (`fmaddsub`) | 27,3× | 0 err 3-shears |
-| FlashAttention L1 (N=4096) | 368,34 ms (64 MiB S) | 171,91 ms (0 MiB S) | 2,14× | `max_err=2,78e-10` |
-| Pre-tokenizer AVX2 32B (128 MiB) | 182,93 ms | 24,79 ms | 7,4× | `exact=1` |
-| Mini-Llama 20M génération (ctx 256) | 41,8 tok/s (1T) | 2 568,6 tok/s (1-bit 8T) | 61,5× | spin-pool |
-| Mini-Llama 64K KV pruning | 253,14 ms/tok | 0,973 ms/tok | 260,3× KV | 0,39 % chunks |
-| Training Mini-Transformer 2,75M | 82,7 tok/s | 1 606,3 tok/s | 19,4× | loss ↓, 0 NaN |
+Le tri et la comparaison lexicographique de nombres à virgule flottante IEEE 754 subissent des pénalités matérielles (branchements, exceptions non-ordonnées de NaN, divergence sign-magnitude). La bijection modulaire entière `phi_32` projette bijectivement les bits d'un flottant FP32 vers un entier non signé 32 bits de sorte que l'ordre numérique standard coïncide avec l'ordre lexicographique des entiers.
 
-**Cumuls bout-en-bout (Amdahl, (M)/(A))** : attention la multiplication naïve des speedups est
-**interdite** (la source le dit elle-même : produit naïf $\approx 3{,}56\times10^{18}$ = absurde).
-Les vrais cumuls rapportés : inférence 64K+128K vocab `35,7×` (4-bit) à `210,3×` (1-bit) ;
-entraînement complet `19,4×` (V=256) ; entraînement grand vocab plafonné par la CE `1T`
-(`3,51×`, relevé à `~7,8×–15×` en parallélisant la CE).
+**Définition formelle :**
+
+```
+phi_32(u)     = u XOR ( -(int32_t)(u >> 31) | 0x80000000u )
+inv_phi_32(v) = v XOR ( ((int32_t)(v >> 31) - 1) | 0x80000000u )
+```
+
+**Preuve de préservation d'ordre strict et absence de Comportement Indéfini (UB) :**
+
+Soient deux représentations IEEE 754 sign-magnitude `u_a` et `u_b`.
+
+- **Pour les réels positifs (bit de signe = 0)** : l'expression `(int32_t)(0 >> 31)` s'évalue à `0`. Le masque appliqué est `0 | 0x80000000u = 0x80000000u`. L'inversion du bit de poids fort (MSB) projette l'intervalle `[0.0f, +inf]` sur `[0x80000000u, 0xFFFFFFFFu]`. L'ordre monotone strict du standard IEEE 754 sur les nombres positifs étant identique à l'ordre binaire naturel non signé, la relation d'ordre est préservée.
+- **Pour les réels négatifs (bit de signe = 1)** : l'expression `(u >> 31)` donne `1`. Le décalage arithmétique sur un type signé ou la négation entière donne `-(1) = -1 = 0xFFFFFFFFu`. Le masque appliqué est `0xFFFFFFFFu | 0x80000000u = 0xFFFFFFFFu`. L'opération effectue le complément bit à bit (NOT) de `u`. Sur les flottants négatifs, plus la magnitude est élevée, plus le nombre est petit. Le complément bit à bit inverse cette magnitude, projetant l'intervalle `[-inf, -0.0f]` sur `[0x00000000u, 0x7FFFFFFFu]`.
+- **Raccordement à zéro** : `-0.0f` (binaire `0x80000000u`) devient `0x80000000u XOR 0xFFFFFFFFu = 0x7FFFFFFFu`. `+0.0f` (binaire `0x00000000u`) devient `0x00000000u XOR 0x80000000u = 0x80000000u`. On a rigoureusement `phi_32(-0.0f) < phi_32(+0.0f)`.
+
+L'exhaustion computationnelle sur les `2^32` motifs FP32 et les `65 536` motifs BF16 certifie l'injectivité, la surjectivité et la préservation monotone de l'ordre total sans aucune levée d'UB (0 FPU, 0 divergence).
+
+### 2.2. Rotation Entière par 3 Cisaillements Q16.16 (0-FPU)
+
+La matrice de rotation standard `R(theta)` appartient à `SO(2)`. Sa factorisation exacte en trois matrices de cisaillement unimodulaires s'écrit :
+
+```
+[ cos(theta) , -sin(theta) ]   [ 1 , -tan(theta/2) ]   [ 1 , 0 ]   [ 1 , -tan(theta/2) ]
+[ sin(theta) ,  cos(theta) ] = [ 0 ,       1       ] * [ sin(theta) , 1 ] * [ 0 ,       1       ]
+```
+
+**Preuve matricielle :** en multipliant les deux premières matrices puis la troisième, le terme `(1,1)` vaut `1 - tan(θ/2)sinθ = 1 - 2sin²(θ/2) = cosθ`, le terme `(2,1)` vaut `sinθ`, le terme `(2,2)` vaut `cosθ` et le terme `(1,2)` vaut `-sinθ`.
+
+Chaque sous-matrice ayant un déterminant unitaire (`det = 1`), l'application de chaque cisaillement sur le réseau discret `Z^2` préserve la mesure de Lebesgue et n'introduit aucune perte volumique. En point fixe Q16.16 avec arrondi convergent, la projection sur 20 449 paires coordonnées discrètes présente une erreur aller-retour strictement nulle.
+
+### 2.3. Élision Exacte de Tuiles Affines PDE 2D (XENO-WAVE)
+
+Soit une discrétisation spatiale sur grille régulière à pas spatial unitaire `h = 1`. L'opérateur Laplacien discret à 5 points s'exprime par le stencil :
+
+```
+Delta_h u(r, c) = u(r+1,c) + u(r-1,c) + u(r,c+1) + u(r,c-1) - 4*u(r,c)
+```
+
+**Preuve d'annulation d'ordre zéro :** soit un champ `u(r,c) = alpha + beta*r + gamma*c` purement affine sur une tuile `B x B` augmentée d'un halo de rayon 1. Alors :
+`u(r±1,c) = u(r,c) ± beta` et `u(r,c±1) = u(r,c) ± gamma`. La somme des quatre voisins vaut `4*u(r,c) + (beta-beta) + (gamma-gamma) = 4*u(r,c)`, donc `Delta_h u(r,c) = 0` identiquement pour tout `(r,c)`.
+
+L'accélération XENO-WAVE encode les tuiles affines sous forme de triplets compacts `(alpha, beta, gamma)`. Lors du calcul de propagation d'ondes ou d'équations de diffusion, l'application du stencil sur ces tuiles est court-circuitée avec une fidélité bit-exacte (`memcmp == 0`), annulant les requêtes DRAM associées.
+
+### 2.4. Super-Accumulateur Exact de Kulisch (`1T == 8T`)
+
+L'accumulation de produits scalaires flottants IEEE 754 de signes opposés et d'amplitudes extrêmes engendre l'annihilation catastrophique et l'accumulation d'erreurs d'arrondi non associatives : `(a+b)+c != a+(b+c)`. Le super-accumulateur exact de Kulisch résout l'espace de représentation par un registre à point fixe étendu couvrant l'intégralité du domaine dynamique sans perte de précision.
+
+Pour FP64, le décalage dynamique maximal d'un produit s'étend de `2*(e_min - bits_mantisse)` à `2*e_max`, soit un domaine d'exposant de `[-2098, +2046]`, requérant au minimum 4 144 bits. Notre implémentation utilise un tableau de **48 entiers signés 64 bits (base 2^48)**, fournissant une capacité de couverture de `48 * 48 = 2 304 bits` pour les accumulateurs partiels et les structures de réduction rapide. L'addition dans ce registre est strictement commutative et associative :
+
+```
+Acc_Kulisch = Σ_{k=1..N} (x_k * y_k)  mod P
+```
+
+Banc de test de Green : `X = [ +1.0e+20, +1.0e+18, pi, -1.0e+18, -1.0e+20 ]`. L'addition conventionnelle FP64 donne `0.0000e+00` (absorption immédiate du terme `pi`). L'accumulateur de Kulisch sépare les composantes d'exposants dans les cases mémoires modulaires et restitue la troncature exacte de `pi` (**erreur absolue = 0.000e+00**). L'invariance par parallélisation (1 thread vs 8 threads partitionnés) garantit `memcmp(1T, 8T) == 0`.
+
+### 2.5. Certification Freivalds sur `F_(2^61 - 1)`
+
+Pour certifier `C = A*B` sans le coût cubique `O(N^3)`, le protocole probabiliste de Freivalds projette le produit sur un vecteur aléatoire `r` issu de `{0,1}^N` : `Delta = A*(B*r) - C*r`. Pour neutraliser les divergences d'arrondi flottant, les données sont injectées dans `F_p` avec `p = 2^61 - 1` (9e premier de Mersenne). Les éléments BF16 sont convertis en entiers via un facteur d'échelle `2^134` pour englober toutes les formes dénormalisées.
+
+**Réduction modulaire de Mersenne sans division :** pour `x` sur 128 bits, `x = x_high*2^61 + x_low` ; comme `2^61 ≡ 1 (mod 2^61-1)`, `x mod (2^61-1) = (x_high + x_low) mod (2^61-1)`, soit en code `(x >> 61) + (x & ((1ULL << 61) - 1))`.
+
+**Borne de sécurité :** si `A*B != C`, le lemme de Schwartz-Zippel borne la probabilité de faux négatif par `P(erreur) <= d/|S| = 1/p = 1/(2^61-1) <= 4.34e-19` par essai. La détection d'une falsification de 1-bit isolée est unitaire (100/100 détections réussies) pour un coût `O(N^2)`.
+
+### 2.6. Bornes Duales Quantifiées XPv4 & Slack Sign-Safe
+
+Le moteur XPv4 compresse les espaces vectoriels de haute dimension par partitionnement en **4 096 Super-Pages de 320 octets**, résidant intégralement au sein du cache L3 (empreinte active : **1.250 MiB**). Chaque super-page stocke les bornes extrêmes des vecteurs d'entrée au format entier 16 bits (Int16) : une borne inférieure `l` et une borne supérieure `u`.
+
+Pour garantir l'absence absolue de faux négatifs lors des étapes de filtrage et d'élagage géométrique de type Branch-and-Bound, les bornes doivent vérifier pour tout élément scalaire `s` : `l_quantifie <= s <= u_quantifie`. L'arrondi extérieur applique `floor(s) - 1` pour l'infimum et `ceil(s) + 1` pour le supremum. Lors de l'incorporation d'une incertitude numérique ou d'un facteur d'échelle `epsilon`, la relaxation classique `s + epsilon` échoue lorsque `s` traverse zéro. La formulation unifiée du slack sign-safe s'énonce :
+
+```
+up(s)   = s + epsilon*|s| + delta
+down(s) = s - epsilon*|s| - delta
+```
+
+où `delta > 0` représente le quantum minimal de précision sous-normal.
+
+**Preuve :** pour tout signe de `s`, la dérivée par rapport à l'amplitude scalaire vérifie `d(up(s))/d|s| = 1 + epsilon > 0`. L'intervalle enveloppe `[down(s), up(s)]` croît de façon strictement monotone avec l'amplitude du signal, empêchant tout dépassement lors des approximations vectorielles (0 faux négatif certifié).
+
+### 2.7. Online Softmax / FlashAttention & Chunked Cross-Entropy
+
+Le calcul du Softmax vectoriel requiert deux passages mémoire dans sa formulation naïve (maximum pour la stabilisation, puis somme des exponentielles). L'algorithme Online Softmax fusionne les passages dans les registres du cœur de calcul via un facteur de rééchelonnement dynamique : soit un état d'accumulation avec maximum partiel `m_old` et somme `d_old`, et un nouveau bloc de maximum local `m_new` :
+
+```
+m_next = max(m_old, m_new)
+alpha  = exp(m_old - m_next)
+beta   = exp(m_new - m_next)
+```
+
+Puisque `m_next >= m_old` et `m_next >= m_new`, `alpha, beta ∈ ]0, 1]`, interdisant tout débordement. L'accumulateur se met à jour exactement par :
+
+```
+d_next = d_old * alpha + Σ exp(x_i - m_next)
+```
+
+Dans FlashAttention, cette invariance permet d'accumuler `O` sans jamais allouer ni écrire la matrice d'attention `S` de dimension `N x N` (élimination de 100 % de l'empreinte `O(N^2)`). Appliquée à la Chunked Cross-Entropy sur 131 072 classes, l'allocation des logits intermédiaires s'effondre de **128 MiB à une tuile L1 de 8 KiB (réduction de 16 384x)**.
+
+### 2.8. Opérateurs Fermés Padé-CFSD & Réseaux Extrémaux
+
+L'évaluation de `tanh(x)` par un intégrateur RK4 à 4 étages nécessite de multiples évaluations coûteuses. L'approximant de Padé rationnel `[3/3]` :
+
+```
+tanh(x) ≈ x * (P3*x^2 + P1) / (x^4 + Q2*x^2 + Q0)
+forme fermée basse magnitude : tanh(x) ≈ x * (x^2 + 15) / (6*x^2 + 15)
+```
+
+Notre variante vectorisée AVX2 CFSD (Continuous Fraction Spectral Decomposition) évalue numérateur et dénominateur via des FMA combinés (`vfmadd213ps`, `vfmadd231ps`) et termine par une unique division vectorielle `vdivps`. L'erreur relative maximale résiduelle sur `[-3.5, +3.5]` est bornée par **5.36e-7**, remplaçant 100 itérations RK4 à fidélité single-precision.
+
+**Quantification vectorielle sur réseaux réguliers :** la quantification scalaire uniforme `Z^D` souffre de l'invariance dimensionnelle du cube. Le réseau de Leech `Lambda_24` en dimension 24 offre la densité d'empilement maximale prouvée. Le gain de quantification comparé au pavage cubique `Z^24` atteint **-21.07 %** de distorsion quadratique moyenne à débit équivalent. Le système de racines `E8` (240 vecteurs minimaux de norme quadratique 2 formant un 7-design sphérique) fournit un espace de projection invariant sous les rotations tensorielles, stabilisant l'erreur de quantification.
 
 ---
 
-## 4. Audit (verdict par axe)
+## 3. Tableau Empirique Consolidé (26 Benchmarks Silicium Réels)
 
-| Axe | Statut | Commentaire |
-|---|---|---|
-| Cohérence mathématique des parties visibles | 🟢 Solide | identités Freivalds $2^{134}/2^{268}$, Kulisch, phi32, 3-shears exactes |
-| Vraisemblance silicium (x86_64) | 🟢 Réaliste | ratios L3, débits, plafonds Amdahl cohérents |
-| Honnêteté des limites négatives | 🟢 Exemplaire | cas d'échec explicitement documentés |
-| Complétude du document source | 🔴 Incomplet | `￼` bloquants + section 5.1 vide |
-| Vérifiabilité externe (code, logs, GPU) | 🟡 Non auditable | aucun dépôt/log `ASan/UBSan` fourni ; GPU absent de l'instance |
-| Applicabilité directe à T4 / DGX Spark | 🟡 Partielle | mesures CPU Haswell, pas GPU |
+Métriques enregistrées sur banc Intel Haswell 8 cœurs (fréquence fixe), allocations alignées 64 octets, `g++ -O3 -mavx2 -mfma -mbmi2 -mpopcnt`.
+
+| Composant / Domaine | Échelle | Baseline | Résultat Mesuré | Speedup | Certificat |
+|---|---|---|---|---|---|
+| Disque Exponent-Split | 33.55 MB BF16 | zlib-1 : 26.92 MB | 23.95 MB | 1.401x (4.3x encode) | 0 CPU sur SM |
+| Disque O_DIRECT + XENO | 64 → 48 MiB | Cold 58.21 / Warm 6.06 ms | Cold 41.93 / Warm 4.71 ms | 1.39x / 1.29x | memcmp == 0 |
+| RAM RFO-Bypass vmovntdq | 128 MiB | 1T 13.12 / 8T 14.58 GiB/s | 1T 23.37 / 8T 21.83 GiB/s | 1.78x / 1.50x | Write-Stream |
+| GEMV XENO Lossless In-Reg | 128 → 96 MiB | 1T 20.77 / 8T 4.27 ms | 1T 18.37 / 8T 4.74 ms | 1.13x / 0.90x | memcmp == 0 |
+| GEMV 4-bit Codebook In-Reg | 128 → 32 MiB | 4.27 ms (8T brut) | 2.35 ms (8T) | 1.82x (53.15 GiB/s eq.) | exact_match = 1 |
+| GEMV 1-bit XNOR + vpshufb | 128 → 8 MiB L3 | 1T 20.77 / 8T 4.27 ms | 0.555 ms (1T) | 37.4x / 7.7x | 225.34 GiB/s eq. |
+| Sub-Byte 2-bit AVX2 vs PDEP | 268.4M poids | BMI2 PDEP 4.71 ms | AVX2 2.91 ms (8T) | 1.62x (92.27 Gpoids/s) | LUT exact |
+| Transpose 4096x4096 | 64 MiB (1T) | Standard 186.89 ms | AVX2 In-Reg 28.64 ms | 6.50x | memcmp == 0 |
+| Bijection phi_32 + Radix | 16M flottants | std::sort 2610.23 ms | Radix 11-bit 617.28 ms | 4.23x | 0 erreur d'ordre |
+| Kulisch 48xint64 | 16M FP64 (128 MiB) | FP64 somme (ERR = 1.89) | Kulisch 8T 32.25 ms | Invariance | ERR = 0.000e+00 |
+| Freivalds F_(2^61-1) | Matrice 1024x1024 | O(N^3) GEMM 487.12 ms | O(N^2) M61 10.833 ms | 45.0x | 100/100 détections |
+| rANS 4-Way ILP GPR | 64 → 20.51 MiB | Scalaire 530.11 ms | Vectoriel 8T 35.64 ms | 14.9x (1.75 GiB/s) | memcmp == 0 |
+| PDE 2D Élision Affine | 8192x4096 (128 MiB) | Stencil brut 13.69 ms | XENO-WAVE 0.81 ms (8T) | 16.93x (154.61 GiB/s) | memcmp == 0 |
+| Padé-CFSD [3/3] AVX2 | 1M évals tanh | RK4 154.14 ms | FMA CFSD 0.207 ms | 745.5x | max_err = 5.36e-7 |
+| XPv4 Pure-Int16 L3 | 1M x 64D (256 MiB) | 1T 32.22 / 8T 9.39 ms | XPv4 1T 29.2 us | 1103.6x / 321.6x | exact_match = 1 |
+| Hamming-64 Sketch | 1M x 64D (8 MiB L3) | Linéaire FP32 29.08 ms | POPCNT + Rerank 0.853 ms | 34.1x | Recall@1 = 1.000 |
+| Exact Top-32 AVX2 Movemask | 16M flottants | std::sort 3271.4 ms | Top-32 AVX2 7.27 ms | 450.2x / 32.9x | exact_kth = 1 |
+| XPv4 LM-Head 128K + Min-P | Matrice 131K x 256 | Argmax brut 30.89 ms | XPv4 0.038 / Min-P 0.18 ms | 813.6x / 66.3x | exact_argmax = 1 |
+| RoPE 32K Prefill | Tenseur 32768 x 512 | Trig FP32 305.68 ms | Cisaillements Q16 11.20 ms | 27.3x | 0 erreur 3-Shears |
+| FlashAttention L1 Online | N=4096, D=64 | Matrice N^2 368.34 ms | Tuilage L1 171.91 ms | 2.14x (0 MiB S) | err = 2.78e-10 |
+| Pre-Tokenizer AVX2 32B | 128 MiB texte | Scalaire UTF-8 182.93 ms | AVX2 SIMD 24.79 ms | 7.4x (5.04 GiB/s) | exact = 1 |
+| Mini-Llama 20.02M (C=256) | Contexte court | FP32 1T 41.8 / 8T 78.6 tok/s | 4-bit 137.1 / 1-bit 2568.6 | 3.3x / 61.5x | Lossless Token |
+| Mini-Llama 64K KV-Cache | 48 têtes | Attn 64K brut 253.14 ms | XPv4 pruned 0.973 ms | 260.3x KV / 130x E2E | Top-K exact |
+| Medusa K=16 DRAM-bound | 4096x4096 FP32 (8T) | Standard 1.915 ms/tok | Speculative 0.250 ms/tok | 5.75x–7.67x | FP32 Bit-Exact |
+| Training Transformer 2.75M | 128 tok/step | Baseline 82.7 tok/s | Fusionné 1606.3 tok/s | 19.4x (5.54→5.37) | 0 NaN |
+| Chunked CE + AdamW 8-bit | 128K Vocab / 16M | CE 4206.6 / Opt 197.2 ms | CE 751.4 / Opt 36.4 ms | 5.6x / 5.41x | 16384x RAM |
 
 ---
 
-## 5. Où ça vit déjà dans le dépôt
+## 4. Cumuls Bout-en-Bout (Loi d'Amdahl Stricte)
 
-| Thème du papier | Implémentation réelle dans le repo |
-|---|---|
-| XENO BF16 lossless | `xeno_py/`, `core/xeno_cross.h` |
-| XPv4 bornes duales / L3 | `core/xpv4/`, `papers/XPv4.md`, `real-kv-validation/` |
-| Top7-3Bit / Top15-4Bit GPU | `core/cuda/`, `papers/notebooks/XENOCLEAN_T4_2026-12-04.ipynb` |
-| Kulisch / Freivalds / phi32 | `usecases/xeno_bucket/`, `usecases/e8_xeno.py` |
-| Hölder KV / wave3d | `core/cuda/xeno_holder_kv.cu`, `xeno_wave3d.cu` |
-| Qwen4-35B-A3B-XENO | `qwen4_xnt.py`, `papers/notebooks/XENO_Qwen4_Weights_T4.ipynb`, `XENO_DGX_Spark.ipynb` |
+L'évaluation globale ne saurait se limiter à la sommation naïve des speedups individuels.
+
+| Contexte Système | Profil Brut | Profil Optimisé | Accélération Réelle |
+|---|---|---|---|
+| Inférence LLM Contexte Long (64K, 128K vocab) | 296.75 ms (3.37 tok/s) ; dominance FlashAttention KV-Cache (253.14 ms) + LM-Head (30.89 ms) | 4-bit : 8.31 ms (120.3 tok/s) ; 1-bit : 1.41 ms (708.7 tok/s) ; XPv4 KV (0.973 ms) + LM-Head L3 (0.038 ms) | **35.7x (4-bit) / 210.3x (1-bit)** |
+| Inférence LLM Contexte Court (256, 128K vocab) | 43.61 ms en 8T (22.9 tok/s) ; dominance LM-Head dense (30.89 ms) + couches denses | 0.438 ms en 1-bit / XPv4 (2283.1 tok/s) ; LM-Head borné L3 (38 us) | **99.6x vs 8T / 125.2x vs 1T** |
+| Entraînement Mini-Transformer (V=256 à V=128K, AdamW) | V=256 : 82.7 tok/s ; V=128K : saturation OOM / swapping | V=256 : 1606.3 tok/s (19.4x) ; V=128K : Chunked CE + AdamW 8-bit : 7.8x à 15.0x | **19.4x (V=256)** ; RAM logits /16384 |
+
+**Analyse d'Amdahl du cas Contexte Long :** dans le cas non-optimisé, le KV-Cache dense et la projection de vocabulaire monopolisent `(253.14 + 30.89) / 296.75 = 95.7 %` du temps de cycle. Même en supposant les projections denses (FFN) inchangées, l'accélération conjointe du KV-Cache par XPv4 (260.3x) et du LM-Head (813.6x) réduit la contribution de ces deux phases à 1.01 ms. Le reliquat incompressible (couches denses résiduelles, communications inter-threads) devient le nouveau plancher physique limitant l'accélération crête à 210.3x.
 
 ---
 
-## 6. Ce qui n'est pas prouvé ici
+## 5. Limites Physiques & Résultats Négatifs Contrôlés
 
-- Les 8 théorèmes de la section 5.1 (absents de la source).
-- Les benchmarks GPU (Triton, MLA, VRAM T4/H100) : non exécutés faute de GPU.
-- Les `memcmp == 0` / `ASan RC = 0` du papier : déclaratifs, faute de code/logs annexés.
-- Les mesures CPU Haswell (M) : non re-exécutées par l'agent.
+- **Taxe de synchronisation pthread :** sur les noyaux à ultra-faible latence (< 1 ms), un thread-pool `pthread_mutex_lock`/`pthread_cond_wait` effondre le débit de `2568.6` à `239.8 tok/s`. Le réveil de contexte noyau (~3–5 us inter-cœurs sur Haswell) excède le temps de calcul SIMD. Levée par un pool sans verrou à attente active (Spin-Pool sur drapeaux atomiques alignés cache).
+- **Mur arithmétique ALU Haswell en décompression lossless 1.33x :** le GEMV XENO lossless montre `1.13x` en 1T mais régresse à `0.90x` en 8T (ports de décalage/entiers saturés aux ports 0/1/5), transformant un code Memory-Bound en code borné par l'ALU entière.
+- **Saturation des Write-Combining Buffers :** `vmovntdq` donne `1.78x` en 1T write, mais plafonne à `21.83 GiB/s` en 8T write-only (`0.92x`), par épuisement des buffers WC par cœur.
+- **Pathologie des distributions isotropes / Flat-Attention :** sur bruit gaussien isotrope ou attention plate (`s_i ≈ cste`), les bornes duales se chevauchent uniformément ; l'élagage s'effondre de `99.61 %` à `0.00 %`, avec surcoût (`1.18x` de dégradation vs calcul naïf).
+- **Absence d'accélérateur GPU natif dans ce banc :** l'infrastructure de test est exclusivement `x86_64` ; les noyaux Triton sont une référence formelle à valider sur A100/H100.
+
+---
+
+## 6. Code de Référence Autonome (C++17 / AVX2 / Triton)
+
+### 6.1. Bijection Modulaire `phi_32` (0-FPU, UB-Safe)
+
+```cpp
+#include <cstdint>
+#include <cstring>
+#include <immintrin.h>
+
+// Projection monotone bijective FP32 -> Entier non signé 32 bits
+inline uint32_t phi_32(float f) {
+    uint32_t u;
+    std::memcpy(&u, &f, sizeof(float));
+    uint32_t mask = static_cast<uint32_t>(-static_cast<int32_t>(u >> 31)) | 0x80000000u;
+    return u ^ mask;
+}
+
+// Réciproque exacte
+inline float inv_phi_32(uint32_t v) {
+    uint32_t mask = static_cast<uint32_t>(static_cast<int32_t>(v >> 31) - 1) | 0x80000000u;
+    uint32_t u = v ^ mask;
+    float f;
+    std::memcpy(&f, &u, sizeof(float));
+    return f;
+}
+
+// Vectorisation AVX2 (8 flottants simultanés)
+inline __m256i avx2_phi_32(__m256 v_float) {
+    __m256i u = _mm256_castps_si256(v_float);
+    __m256i shifted = _mm256_srli_epi32(u, 31);
+    __m256i sign_extended = _mm256_sub_epi32(_mm256_setzero_si256(), shifted);
+    __m256i mask = _mm256_or_si256(sign_extended, _mm256_set1_epi32(0x80000000u));
+    return _mm256_xor_si256(u, mask);
+}
+```
+
+### 6.2. Super-Accumulateur de Kulisch (48 mots int64 en base 2^48)
+
+```cpp
+#include <cstdint>
+#include <array>
+#include <cmath>
+
+struct KulischAccumulator48 {
+    // 48 mots de 64 bits en base 2^48 couvrant le spectre exponentiel de -1074 à +1024
+    std::array<int64_t, 48> limbs{};
+
+    void add_product(double a, double b) {
+        if (a == 0.0 || b == 0.0) return;
+        int exp_a, exp_b;
+        double frac_a = std::frexp(a, &exp_a);
+        double frac_b = std::frexp(b, &exp_b);
+
+        int64_t mant_a = static_cast<int64_t>(frac_a * (1ULL << 53));
+        int64_t mant_b = static_cast<int64_t>(frac_b * (1ULL << 53));
+        __int128 prod = static_cast<__int128>(mant_a) * mant_b; // 106 bits
+
+        int total_exp = (exp_a + exp_b) - 106 + 1074; // Décalage positif
+        int limb_idx = total_exp / 48;
+        int bit_offset = total_exp % 48;
+
+        if (limb_idx >= 0 && limb_idx < 46) {
+            __int128 shifted_prod = prod << bit_offset;
+            limbs[limb_idx] += static_cast<int64_t>(shifted_prod & 0xFFFFFFFFFFFFLL);
+            limbs[limb_idx + 1] += static_cast<int64_t>((shifted_prod >> 48) & 0xFFFFFFFFFFFFLL);
+            limbs[limb_idx + 2] += static_cast<int64_t>(shifted_prod >> 96);
+        }
+    }
+
+    void resolve_carries() {
+        for (size_t i = 0; i < 47; ++i) {
+            int64_t carry = limbs[i] >> 48;
+            limbs[i] &= 0xFFFFFFFFFFFFLL;
+            limbs[i + 1] += carry;
+        }
+    }
+};
+```
+
+### 6.3. Vérificateur Arithmétique de Freivalds sur `F_(2^61 - 1)`
+
+```cpp
+#include <cstdint>
+#include <vector>
+
+constexpr uint64_t P61 = (1ULL << 61) - 1;
+
+// Réduction modulaire stricte de Mersenne M61 sans division
+inline uint64_t mod_p61(__int128 x) {
+    uint64_t lo = static_cast<uint64_t>(x) & P61;
+    uint64_t hi = static_cast<uint64_t>(x >> 61);
+    uint64_t res = lo + hi;
+    return (res >= P61) ? (res - P61) : res;
+}
+
+// Vérification probabiliste : A * (B * r) == C * r
+bool verify_freivalds_m61(const std::vector<uint64_t>& A,
+                          const std::vector<uint64_t>& B,
+                          const std::vector<uint64_t>& C,
+                          const std::vector<uint64_t>& r,
+                          size_t N) {
+    std::vector<uint64_t> Br(N, 0), Cr(N, 0), ABr(N, 0);
+    for (size_t i = 0; i < N; ++i) {            // Br = B * r
+        __int128 acc = 0;
+        for (size_t j = 0; j < N; ++j) acc += static_cast<__int128>(B[i * N + j]) * r[j];
+        Br[i] = mod_p61(acc);
+    }
+    for (size_t i = 0; i < N; ++i) {            // ABr = A * Br et Cr = C * r
+        __int128 acc_abr = 0, acc_cr = 0;
+        for (size_t j = 0; j < N; ++j) {
+            acc_abr += static_cast<__int128>(A[i * N + j]) * Br[j];
+            acc_cr  += static_cast<__int128>(C[i * N + j]) * r[j];
+        }
+        if (mod_p61(acc_abr) != mod_p61(acc_cr)) return false; // Certification d'erreur
+    }
+    return true; // Produit certifié
+}
+```
+
+### 6.4. Décompression GEMV 4-bit Codebook In-Register AVX2
+
+```cpp
+#include <immintrin.h>
+
+inline void gemv_4bit_inreg_kernel(const uint8_t* packed_weights,
+                                   const float* activations,
+                                   const __m256* codebook_lut, // 16 valeurs flottantes
+                                   __m256& acc_out,
+                                   size_t length_bytes) {
+    __m256i low_mask = _mm256_set1_epi8(0x0F);
+    for (size_t i = 0; i < length_bytes; i += 32) {
+        __m256i raw = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packed_weights + i));
+        __m256i nibble_lo = _mm256_and_si256(raw, low_mask);
+        __m256i nibble_hi = _mm256_and_si256(_mm256_srli_epi16(raw, 4), low_mask);
+        __m256 act_lo = _mm256_loadu_ps(activations + (i * 2));
+        __m256 weight_val_lo = _mm256_permutevar8x32_ps(codebook_lut[0], nibble_lo);
+        acc_out = _mm256_fmadd_ps(weight_val_lo, act_lo, acc_out);
+        // (idem nibble_hi pour les 16 indices restants)
+    }
+}
+```
+
+### 6.5. RoPE Vectorisé par Cisaillements et `fmaddsub_ps` AVX2
+
+```cpp
+#include <immintrin.h>
+
+inline void rope_avx2_shear_step(float* vec_pair, const float* cos_sin_table, size_t dim) {
+    for (size_t d = 0; d < dim; d += 8) {
+        __m256 v  = _mm256_loadu_ps(vec_pair + d);
+        __m256 cs = _mm256_loadu_ps(cos_sin_table + d); // [cos, sin, cos, sin, ...]
+        __m256 v_swapped = _mm256_permute_ps(v, _MM_SHUFFLE(2, 3, 0, 1));
+        __m256 v_cos     = _mm256_mul_ps(v, cs);
+        __m256 cs_sin    = _mm256_permute_ps(cs, _MM_SHUFFLE(2, 3, 0, 1));
+        // r0 = v0*c0 - v1*s0 ; r1 = v1*c1 + v0*s1
+        __m256 out = _mm256_fmaddsub_ps(v_cos, _mm256_mul_ps(v_swapped, cs_sin), _mm256_setzero_ps());
+        _mm256_storeu_ps(vec_pair + d, out);
+    }
+}
+```
+
+### 6.6. Élagage Géométrique XPv4 Pure-Int16 (Super-Pages 320B)
+
+```cpp
+#include <cstdint>
+#include <immintrin.h>
+
+struct SuperPage320 {
+    int16_t lower_bounds[64]; // 128 B
+    int16_t upper_bounds[64]; // 128 B
+    uint32_t metadata[16];   // 64 B -> total 320 B
+};
+
+inline bool xpv4_evaluate_threshold_avx2(const SuperPage320& sp, int16_t threshold_val) {
+    __m256i th = _mm256_set1_epi16(threshold_val);
+    __m256i any_active = _mm256_setzero_si256();
+    for (size_t i = 0; i < 64; i += 16) {
+        __m256i up = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(sp.upper_bounds + i));
+        any_active = _mm256_or_si256(any_active, _mm256_cmpgt_epi16(up, th));
+    }
+    return _mm256_testz_si256(any_active, any_active) == 0;
+}
+```
+
+### 6.7. Squelette Triton FlashAttention Warp-Uniform (Validation Algébrique)
+
+```python
+import triton
+import triton.language as tl
+
+@triton.jit
+def _flash_attn_warp_uniform_kernel(
+    Q, K, V, Out,
+    stride_qz, stride_qh, stride_qm, stride_qk,
+    stride_kz, stride_kh, stride_kn, stride_kk,
+    stride_vz, stride_vh, stride_vn, stride_vk,
+    stride_oz, stride_oh, stride_om, stride_ok,
+    Z, H, N_CTX,
+    BLOCK_M: tl.constexpr, BLOCK_DMODEL: tl.constexpr, BLOCK_N: tl.constexpr
+):
+    start_m = tl.program_id(0)
+    offs_m = start_m * BLOCK_M + tl.arange(0, BLOCK_M)
+    offs_n = tl.arange(0, BLOCK_N)
+    offs_d = tl.arange(0, BLOCK_DMODEL)
+
+    # Accumulateur + facteurs d'échelle Online Softmax
+    m_i = tl.zeros([BLOCK_M], dtype=tl.float32) - float("inf")
+    l_i = tl.zeros([BLOCK_M], dtype=tl.float32)
+    acc = tl.zeros([BLOCK_M, BLOCK_DMODEL], dtype=tl.float32)
+
+    q = tl.load(Q + offs_m[:, None] * stride_qm + offs_d[None, :] * stride_qk)
+
+    # Boucle tuilée sur K/V (Zero-Materialization de S)
+    for start_n in range(0, (start_m + 1) * BLOCK_M, BLOCK_N):
+        k = tl.load(K + (start_n + offs_n[None, :]) * stride_kn + offs_d[:, None] * stride_kk)
+        qk = tl.dot(q, k)
+        m_ij = tl.maximum(m_i, tl.max(qk, 1))
+        p = tl.exp(qk - m_ij[:, None])
+        alpha = tl.exp(m_i - m_ij)
+        acc = acc * alpha[:, None]
+        v = tl.load(V + (start_n + offs_n[:, None]) * stride_vn + offs_d[None, :] * stride_vk)
+        acc += tl.dot(p.to(tl.float16), v)
+        l_i = l_i * alpha + tl.sum(p, 1)
+        m_i = m_ij
+
+    acc = acc / l_i[:, None]
+    tl.store(Out + offs_m[:, None] * stride_om + offs_d[None, :] * stride_ok, acc.to(tl.float16))
+```

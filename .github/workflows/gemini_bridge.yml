@@ -7,8 +7,12 @@ on:
         description: 'ID de ligne dans Google Sheets'
         required: true
       task:
-        description: 'Tâche à exécuter'
+        description: 'Tâche : hf_audit | hf_verify_shard | hf_pack_shard | xeno_ci'
         required: true
+      args:
+        description: 'hf_verify_shard : 1 shard (ex: 33) | hf_pack_shard : shard ou plage (ex: 1-3)'
+        required: false
+        default: ''
 
 jobs:
   run:
@@ -16,15 +20,85 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Execute task
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Execute pipeline task
         id: exec
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          TASK: ${{ inputs.task }}
+          ARGS: ${{ inputs.args }}
+          JOB_ID: ${{ inputs.job_id }}
         run: |
+          set -o pipefail
           {
-            echo "=== Gemini Bridge v2 ==="
-            echo "Job ID : ${{ inputs.job_id }}"
-            echo "Task   : ${{ inputs.task }}"
-            echo "Date   : $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-          } | tee output.log
+            echo "[XENO-BRIDGE] Job=$JOB_ID | Task=$TASK | Args=$ARGS | UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+            case "$TASK" in
+              hf_audit)
+                pip install -q huggingface_hub
+                python3 - << 'PY'
+          import re
+          from huggingface_hub import HfApi
+
+          repo = "ichibanm/Qwen4-35B-A3B-XENO"
+          api = HfApi()
+          info = api.repo_info(repo_id=repo, files_metadata=True)
+          shards = {}
+          for f in info.siblings:
+              m = re.match(r"model-(\d+)-of-(\d+)\.safetensors\.xnt$", f.rfilename)
+              if m:
+                  shards[int(m.group(1))] = (f.size or 0)
+
+          total_expected = 33
+          done = sorted(shards.keys())
+          missing = [i for i in range(1, total_expected + 1) if i not in shards]
+          total_gib = sum(shards.values()) / (1024**3)
+
+          print(f"Repo: {repo}")
+          print(f"Shards publies : {len(done)}/{total_expected} ({total_gib:.2f} GiB)")
+          print(f"Presents : {done}")
+          print(f"Manquants : {missing}")
+          PY
+                ;;
+
+              hf_verify_shard)
+                SHARD="${ARGS:-33}"
+                case "$SHARD" in
+                  ''|*[!0-9]*) echo "hf_verify_shard attend UN numéro de shard (recu: '$SHARD') : un shard = ~2.3 GB téléchargés + ~3.4 GB décompressés, le runner n'en tient pas trois."; exit 1 ;;
+                esac
+                NAME=$(printf 'model-%05d-of-00033.safetensors.xnt' "$SHARD")
+                pip install -q ./xeno_py torch safetensors numpy huggingface_hub
+                python3 -c "from huggingface_hub import hf_hub_download; hf_hub_download('ichibanm/Qwen4-35B-A3B-XENO', '$NAME', local_dir='qwen4-work')"
+                python3 qwen4_xnt.py unpack --shards "$SHARD"
+                ;;
+
+              hf_pack_shard)
+                if [ -z "$HF_TOKEN" ]; then
+                  echo "ERREUR: secret HF_TOKEN manquant dans GitHub Actions."
+                  exit 1
+                fi
+                SHARD="${ARGS:-1}"
+                pip install -q ./xeno_py torch safetensors numpy huggingface_hub
+                python3 qwen4_xnt.py pack --publish --shards "$SHARD"
+                ;;
+
+              xeno_ci)
+                echo "Commit : $(git rev-parse --short HEAD) - $(git log -1 --pretty=%s)"
+                pip install -q ./xeno_py numpy pytest
+                pytest xeno_py/tests -q
+                ;;
+
+              *)
+                echo "Task inconnue : $TASK"
+                exit 1
+                ;;
+            esac
+          } 2>&1 | tee output.log
+          rm -rf qwen4-work
 
       - name: Send result back to Google Sheets & Drive
         if: always()

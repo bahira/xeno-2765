@@ -452,6 +452,10 @@ core/            Core compression & compute engines
   bf16/            XENO-SPEAR v3–v7 unified library (xeno_bf16_v3.{h,c}, xeno_container.h, xeno_platform.h)
                    7-mode adaptive BF16 codec (incl. Mode 0x06 NF12-AVX2), 6x16 L1-tiled GEMM, CPUID dispatch,
                    SPEAR RMSNorm/Softmax/mHC Sinkhorn, fused AdamW+repack, paged KV & XOR-delta, 64B .xeno mmap + CRC32
+  xpv4/            Native Codex v8.0 + Scale engines (`xeno_xpv4.{h,c}`, `xeno_xpv4_scale.{h,c}` -> `libxeno_xpv4_codex`)
+  exact/           Verifiable exact arithmetic (`xeno_exact.{h,c}`: Kulisch, Welford-Bucket, `1T==4T` GEMV, Freivalds `F_{2^61-1}`)
+  cuda/            6 standalone `sm_75+` `.cu` kernels (`xeno_xpv4_dp4a.cu`, `Top7-3Bit`, `__dp4a`, Qwen Top15, Hölder KV, Wave3D)
+  …                Also hosts `xeno_xpv4.h`, `xeno_xpv4_dll.c`, `xeno_xpv4_mmap.h`, `xeno_vocab_horizon.h`
 
 xenocc/          XENO-CC compiler & SuperSpear AVX2 epilogue bridge
   codegen/         Deterministic epilogue emitter (xenocc_spear_codegen.py) + live MCP auditor (mcp_xenocc_bridge.py)
@@ -460,7 +464,7 @@ xenocc/          XENO-CC compiler & SuperSpear AVX2 epilogue bridge
 bindings/        Language & protocol bindings
   python/xenocodec/  PyTorch autograd (torch_v3.py), pure-PyTorch CLI (cli.py), Mini-LLaMA bench
   npm/ & mcp/        Node.js bindings & stdio MCP server
-xeno_py/         Legacy PyPI package (`import xeno_py`, v7/vectordb) — preserved intact
+xeno_py/         PyPI package: legacy `VectorDB`/v7 codec (`import xeno_py`) + native `xpv4.py` (`898.53×` speedup on 256K)
 
 usecases/        Reproducible domain suites (all memcmp == 0)
   part3/           25 frontier demos + v3 Combos (llm_edge/, fintech_hft/, symbolic_physics/)
@@ -469,12 +473,6 @@ usecases/        Reproducible domain suites (all memcmp == 0)
 benchmarks/      All benchmark sources (incl. `bench_xpv4_cpu.c`, `bench_xpv4_mmap.c`, `bench_vocab_horizon.c`, `train_c_lm.c`)
   spear/           v4–v6 breakthrough benches (fused AdamW, KV-cache, HFT tail, progressive tiers, norms, Neural-Git, autotune)
   frontier/        2026 frontier architecture benchmarks (NF12, DeepSeek mHC, LoopLM, SubQ/SSA, Plato's Key)
-core/            Core engines + native Codex
-  xpv4/            Native Codex v8.0 + Scale engines (`xeno_xpv4.{h,c}`, `xeno_xpv4_scale.{h,c}` -> `libxeno_xpv4_codex`)
-  exact/           Verifiable exact arithmetic (`xeno_exact.{h,c}`: Kulisch, Welford-Bucket, `1T==4T` GEMV, Freivalds `F_{2^61-1}`)
-  cuda/            6 standalone `sm_75+` `.cu` kernels (`xeno_xpv4_dp4a.cu`, `Top7-3Bit`, `__dp4a`, Qwen Top15, Hölder KV, Wave3D)
-  …                Also hosts `xeno_xpv4.h`, `xeno_xpv4_dll.c`, `xeno_xpv4_mmap.h`, `xeno_vocab_horizon.h`, `bf16/`
-xeno_py/         Python `VectorDB` + native `xpv4.py` (`898.53×` speedup on 256K)
 tests/           21 CTest suites + `pytest tests/` (`test_xeno_inf.py`, `test_qwen4_xnt_stream.py`, `test_qwen4_xnt_loader.py`, `test_xeno_py_xpv4.py`, `test_fused_adamw_binding.py`) + `test_xpv4_codex_v8.c` + `test_xpv4_unprecedented.c` (ASAN+UBSAN verified) + OSFS
 
 cli/ & bin/      Standalone C CLIs (`xeno`, `xeno_cli`), `bench_repro.{sh,ps1}` & vendored miniz

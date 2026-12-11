@@ -1,0 +1,99 @@
+// XL ports of the computational core of the paper experiments
+// (XENO-SCHRÖDINGER-FLOW exact denoiser + isometric UB_ball,L2 + XENO-MPPI control).
+//
+// Scope, honestly: XL has static shapes and no SVD / model loading / dynamic rank,
+// so only the kernels live here. Data generation, the brute-force oracle and timing
+// stay in the Python/C harness (scripts/xeno_schrodinger_flow.py, xeno_mppi_pendulum.py).
+//
+// Compile: python xlc.py xl/xeno_kernels.xl -o build/xeno_kernels.c --manifest build/xeno_kernels.json
+
+const N: usize = 256
+const D: usize = 8
+
+// Exact empirical Tweedie denoiser at one noise level:
+//   D*(x,sigma) = sum_i w_i K_i / sum_i w_i,  w_i = exp(s_i - max s),  s_i = -beta/2 ||x-K_i||^2
+// Also returns ln Z, Shannon entropy S and N_eff = e^S (1-pass, as in the paper).
+// stats = [lnZ, S, N_eff, W]
+@export
+fn denoise(x: f32[D], K: f32[N][D], Dstar: f32[D], stats: f32[4], sigma: f32) -> void {
+  let beta: f32 = 1.0 / (sigma * sigma)
+  let m: f32 = -3.4e38
+  for i in 0..N {
+    let d2: f32 = 0.0
+    for k in 0..D {
+      let t: f32 = x[k] - K[i, k]
+      d2 += t * t
+    }
+    let s: f32 = -0.5 * beta * d2
+    if s > m { m = s }
+  }
+  let W: f32 = 0.0
+  let E: f32 = 0.0
+  for k in 0..D { Dstar[k] = 0.0 }
+  for i in 0..N {
+    let d2: f32 = 0.0
+    for k in 0..D {
+      let t: f32 = x[k] - K[i, k]
+      d2 += t * t
+    }
+    let s: f32 = -0.5 * beta * d2
+    let w: f32 = exp(s - m)
+    W += w
+    E += w * (m - s)
+    for k in 0..D { Dstar[k] += w * K[i, k] }
+  }
+  for k in 0..D { Dstar[k] /= W }
+  stats[0] = m + log(W)
+  stats[1] = log(W) + E / W
+  stats[2] = exp(stats[1])
+  stats[3] = W
+}
+
+// Isometric Euclidean triangle bound on a centroid-centered ball:
+//   d_min = max(0, ||x - mu|| - R),   UB = -beta/2 * d_min^2
+@export
+fn ub_ball(x: f32[D], mu: f32[D], R: f32, beta: f32) -> f32 {
+  let qn: f32 = 0.0
+  let mn: f32 = 0.0
+  let dot: f32 = 0.0
+  for k in 0..D {
+    qn += x[k] * x[k]
+    mn += mu[k] * mu[k]
+    dot += x[k] * mu[k]
+  }
+  let d2: f32 = qn - 2.0 * dot + mn
+  if d2 < 0.0 { d2 = 0.0 }
+  let d: f32 = sqrt(d2) - R
+  if d < 0.0 { d = 0.0 }
+  return -0.5 * beta * d * d
+}
+
+// XENO-MPPI control: K holds the isometric advantage embedding
+// K_i = [x0_i, sqrt(2 a (dJ_i + c))], and x is the zero-padded query [x_now, 0].
+// Returns u* = sum_i w_i u_i / sum_i w_i with w_i = exp(-beta/2 ||x-K_i||^2 - max).
+@export
+fn mppi_control(x: f32[D], K: f32[N][D], u: f32[N], beta: f32) -> f32 {
+  let m: f32 = -3.4e38
+  for i in 0..N {
+    let d2: f32 = 0.0
+    for k in 0..D {
+      let t: f32 = x[k] - K[i, k]
+      d2 += t * t
+    }
+    let s: f32 = -0.5 * beta * d2
+    if s > m { m = s }
+  }
+  let W: f32 = 0.0
+  let U: f32 = 0.0
+  for i in 0..N {
+    let d2: f32 = 0.0
+    for k in 0..D {
+      let t: f32 = x[k] - K[i, k]
+      d2 += t * t
+    }
+    let w: f32 = exp(-0.5 * beta * d2 - m)
+    W += w
+    U += w * u[i]
+  }
+  return U / W
+}

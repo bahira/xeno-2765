@@ -149,6 +149,7 @@ def main():
     out = decompress(payload, offs, N)
     t_d = time.perf_counter() - t0
     payload_c, offs_c = payload.cpu(), offs.cpu()
+    ok = torch.equal(out.cpu(), ref) and torch.equal(out.cpu(), w)
     print(f"torch decode == C decode : {torch.equal(out.cpu(), ref)}")
     print(f"torch roundtrip exact    : {torch.equal(out.cpu(), w)}")
     print(f"sizes: torch {payload.numel()} B | C v7 {len(p)} B")
@@ -158,6 +159,7 @@ def main():
                                                  offs_c.numpy().astype(np.uint64).tobytes(),
                                                  N).astype(np.int32))
     print(f"C decodes torch payload  : {torch.equal(back, w)}")
+    ok = ok and torch.equal(back, w)
 
     # ---- the _best container is the same block behind an 8-byte mode prefix ----
     blocks = [payload_c[int(offs_c[b]):int(offs_c[b + 1]) if b + 1 < offs_c.numel() else payload_c.numel()]
@@ -169,6 +171,7 @@ def main():
                                               po.numpy().astype(np.uint64).tobytes(),
                                               N).astype(np.int32))
     print(f"_best decodes torch v7   : {torch.equal(best, w)}")
+    ok = ok and torch.equal(best, w)
 
     if dev.type == "cuda":
         wg = w.to(dev)
@@ -182,9 +185,13 @@ def main():
         torch.cuda.synchronize()
         t_dg = time.perf_counter() - t0
         print(f"GPU roundtrip exact      : {torch.equal(out_g.cpu(), w)}")
+        ok = ok and torch.equal(out_g.cpu(), w)
         print(f"GPU times: compress {t_cg * 1e3:.2f} ms | decompress {t_dg * 1e3:.2f} ms")
     else:
         print(f"CPU times: torch compress {t_c * 1e3:.1f} ms | torch decompress {t_d * 1e3:.1f} ms")
+    print("ALL CHECKS PASS" if ok else "SOME CHECKS FAILED")
+    if not ok:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

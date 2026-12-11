@@ -26,7 +26,27 @@ RAM 13.6 GB, llama.cpp build 13112.
   Fixed in the notebook; the full command was verified locally (MinGW gcc 15.2: builds OK).
 - Sections 7-9 did not run (the assert stopped the notebook). Re-run needed.
 
+## Second run (HEAD `ef91074`): fixes confirmed, one new limit
+| metric | value |
+|---|---|
+| winning profile | ALL-VRAM-32K-F16-MTP2 (MTP1: 56.48 tok/s) |
+| warm decode (probe) | **58.35 tok/s**, prefill 193.2 tok/s |
+| generation | TTFT 2.12 s cold / **0.11 s warm**, **54.8-55.6 tok/s**, 124 tokens |
+| VRAM | 12 601 MiB / 15 360 MiB |
+| accuracy | **90 % (18/20)**, same two failures (reproducible) |
+| `.xnt` on the GGUF | 100 % (raw) |
+| XenoInfLinear | in_proj_z.weight 1024x1024: **72.22 %** ratio, max err **0.0**, 3.2 ms |
+| XN27 on the full GGUF | **killed (SIGKILL = OOM)**: 11.88 GB file on 12.7 GB RAM |
+
+- The CLI holds the whole file in RAM, so the notebook now compresses a 256 MB
+  slice of the GGUF instead of the whole file (honest: it is a slice ratio).
+- The GPU codec cell ran (exit 0) but its output was not captured; the script now
+  exits nonzero when a check fails and the cell uses `check=True`, so a silent
+  failure can no longer pass.
+- Not verified: the 256 MB XN27 slice and the codec check on T4 (next run).
+
 ## Reading
-- The 35B MoE really runs on a T4 at ~50 tok/s with 32K context in 2-bit, with ~12.6 GB VRAM.
-- The 90 % accuracy is on small checkable items; two failures are real quantization errors.
-- Not claimed: any quality parity with a bigger quant, or speed on other GPUs.
+- The 35B MoE really runs on a T4 at ~55 tok/s with 32K context in 2-bit, ~12.6 GB VRAM.
+- The 90 % accuracy is on small checkable items; the two failures are real
+  quantization errors and they reproduce across runs.
+- Not claimed: quality parity with a bigger quant, or speed on other GPUs.

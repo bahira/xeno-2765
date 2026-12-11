@@ -46,3 +46,12 @@ Second issue: the notebook's "peaked" keys were `K.clone()` with 512 near keys, 
 chunk bound could not prune (100% open). Now `randn + 8` with 512 keys near q, like the
 script. The cell now also reports FAIL when out err >= 1e-3 instead of always PASS.
 **Not yet verified on GPU** -- needs one more T4 run of the kernel cell.
+
+## Fourth run (kernel fixed): 14/14 PASS, the kernel is now CORRECT on the GPU
+- custom CUDA kernel (compiled in 86.5 s): generic **out err 7.15e-07** (100% open,
+  3.618 ms vs dense 0.711 ms, 0.20x); peaked **out err 4.84e-08** (0.8% open, 1.038 ms vs
+  dense 0.711 ms, 0.68x). The indexing fix is confirmed on hardware.
+- Honest reading: exact, but still not faster than one dense torch op at 65536x64. With
+  0.8% open the kernel only does ~8 chunks; the Python bound bookkeeping and the fp32
+  atomic contention dominate. Exact pruning pays when dense attention is memory-bound
+  (a real KV cache), not on this shape.

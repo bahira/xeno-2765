@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "xenocodec"
-version = "0.9.0"
+version = "0.9.1"
 description = "XENO-BF16 v0.9 (Top7-3Bit Mode 0x07 + NF12 Mode 0x06 + Zero-Aware tANS-11 66.3% storage + fused GEMV + SuperSpear AVX2/AVX-512 + LoopKV v2 + XENO-Exact)"
 readme = "README.md"
 requires-python = ">=3.9"

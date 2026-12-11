@@ -93,7 +93,7 @@ for name, tensor in iter_xnt_tensors("model-00033-of-00033.safetensors.xnt", ver
 
 ## 3. Streaming load performance
 
-Measured with `benchmarks/bench_xnt_load.py` (legacy loader = verbatim pre-`v0.9.2`
+Measured with `benchmarks/bench_xnt_load.py` (legacy loader = verbatim pre-`v0.9.1`
 implementation kept as the baseline in the same file). 227.5 MB of BF16 weights
 per shard, stored at **66.18 %**, every tensor SHA-256 verified on every run
 (`0` mismatch — a mismatch aborts the run).
@@ -185,7 +185,7 @@ Each JSON entry gives a tensor's `name`, `dtype`, `shape`, `method`
 lengths (`payload_len`, `off_len` / `data_len`), byte `offset` inside the body
 and the `sha256` of the **original** tensor bytes. BF16 tensors are packed with
 the XENO codec (`xeno_py.compress_bf16`, mode 3 by default); every other dtype is
-stored raw. The format is unchanged by `v0.9.2`: every previously published shard
+stored raw. The format is unchanged by `v0.9.1`: every previously published shard
 loads as-is.
 
 ## 9. Deux mesures honnêtes (2026-12-09)

@@ -11,6 +11,9 @@ local measurement.
 | [research/PAPERS_MATH_JEWELS_AUDIT.md](research/PAPERS_MATH_JEWELS_AUDIT.md) | Exhaustive audit of all XENO-2765 papers & `monographie.html` (10 mathematical jewels, empirical truth table, debunked traps, and `v0.9` integration blueprint) |
 | [research/FRONTIER_ARCHITECTURES_2026.md](research/FRONTIER_ARCHITECTURES_2026.md) | Frontier 2026 architecture analysis (NF12 Mode `0x06`, DeepSeek mHC Sinkhorn, LoopKV/LoopMax, real `Qwen2.5-0.5B` benchmarks) |
 | [CPU_OPTIMAL_MASTER_PLAN.md](CPU_OPTIMAL_MASTER_PLAN.md) | Unified CPU-optimal architecture & 36-paper synthesis (`XENO` × `XPv4` × `GROUNDED/OMEGA` × `SPEAR`) |
+| [COMPATIBILITY.md](COMPATIBILITY.md) | What is demonstrated vs not: models, CPU (x86/Arm64 scalar), GPU (`sm_75`/`sm_121`), formats (`.xnt`, safetensors, GGUF, EXL3) |
+| [PLAN_REMAINING_WORK_2026-12-11.md](PLAN_REMAINING_WORK_2026-12-11.md) | Prioritized plan for the remaining work, with execution status |
+| [README_AUDIT_2026-12-11.md](README_AUDIT_2026-12-11.md) | Audit of the README and GitHub page: accurate claims, gaps, version inconsistencies |
 | [../benchmarks/RESULTS_TRAIN_C.md](../benchmarks/RESULTS_TRAIN_C.md) | Pure-C LLaMA trainer & inference (`gradcheck` 920 elems `cos=0.999998`, `2,304 tok/s` train / `223 tok/s` inference) |
 | [sponsor_landing.html](sponsor_landing.html) | GitHub Sponsors console & grant briefs (`Bpifrance/i-Lab`, `Emergent Ventures`, `NLnet/OIS`) |
 | [XENO_PAPERS_GAP_ANALYSIS.md](XENO_PAPERS_GAP_ANALYSIS.md) | Papers vs implementation gap analysis (`Codex v2/v3` + T4 rerun) |

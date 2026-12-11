@@ -7,7 +7,7 @@ Zero accuracy loss. Zero hidden asterisks. Full negative controls published.
 
 *Real Qwen2.5-0.5B BF16: **66.40%** storage · **72.54%** live RAM (`290/290` exact) · **1M XPv4 `0.129 ms` (`1,085×`)** · **152K Vocab `4.59×`** · **SSA KV `7.54×`** · **Pure-C Trainer `2,304 tok/s`** · **T4 CUDA GEMV `2.85×` (`222 GB/s` VRAM, `320 GB/s` equiv.)***
 
-`v0.9.1` `C99` `AVX2 / AVX-512` `CUDA sm_75+` `x86_64 asm` `Zero-Aware tANS-11` `XPv4 1M` `100M-Bitbucket` `GIGA-1B` `36Q Kronecker` `Vocab Horizon` `PyTorch CPU` `llama.cpp` `21/21 CTest CI ✓` `7/7 Workflows ✓`
+`v0.9.1` `C99` `AVX2 / AVX-512` `CUDA sm_75+` `x86_64 asm (+ Arm64 scalar)` `Zero-Aware tANS-11` `XPv4 1M` `100M-Bitbucket` `GIGA-1B` `36Q Kronecker` `Vocab Horizon` `PyTorch CPU` `llama.cpp` `21/21 CTest CI ✓` `7/7 CI jobs ✓`
 
 </div>
 
@@ -15,21 +15,38 @@ Zero accuracy loss. Zero hidden asterisks. Full negative controls published.
 
 > **At a glance (`v0.9.1`)** · **7/7 CI jobs GREEN** (`ubuntu-gcc`, `ubuntu-clang`, `windows-mingw64` `-Werror`, `PyTorch/xeno_py`, `CLI/OSFS/NASM`, `GitHub Pages`) · **21/21 CTest suites + ASAN/UBSAN PASS** · **290/290 real Qwen2.5-0.5B BF16 tensors verified `memcmp == 0`** · **6 standalone CUDA kernels** in `core/cuda/` · **100% reproducible via [`bench_repro.sh`](bench_repro.sh)**.
 
+## Scope: what XENO is (and is not)
+
+XENO is a **lossless BF16 codec plus compressed-domain compute toolkit**: it
+stores and reads BF16 tensors bit-exactly, and exposes the compressed data to
+inference, retrieval and exact-arithmetic kernels. It is not a model-conversion
+or model-editing project, and this repository does not claim to be one.
+
+| Question | Answer in this repo |
+|---|---|
+| Does it quantize or edit weights? | No. BF16 payloads round-trip `memcmp == 0`; the only lossy formats are the explicitly labelled Q6/Q8 and T0/T1 tiers. It does **not** abliterate, refuse-tune or otherwise change model behaviour. |
+| Does it produce EXL3 / `mul1` codebooks? | No. EXL3 is studied only as an inspiration ([`benchmarks/RESULTS_WHT.md`](benchmarks/RESULTS_WHT.md)); XENO is lossless and has no `mul1` codebook. |
+| Which models are demonstrated end-to-end? | `Qwen2.5-0.5B` (dense) and `Qwen4-35B-A3B` (MoE, 33/33 shards). There is **no demonstrated GLM-5.x integration**. The `llama.cpp` hook and `llm.asm` loader are exercised on Qwen2.5/Qwen3/Llama GGUF shapes. |
+| Can ExLlamaV3 / vLLM read `.xnt` directly? | No. `.xnt` is XENO's own container (`XNT1`). Either stream it with `load_xnt_into_model()`, or rebuild plain safetensors with `python qwen4_xnt.py unpack --shards 1-33`. |
+| Which CPUs? | x86_64 AVX2/AVX-512 is the optimized path. The `xeno_py` codec and the `.xnt` loader also build on Arm64 (DGX Spark / Grace) through a portable scalar fallback that is bit-exact and parity-tested, but slower; the full CMake/CTest suite is still x86-only, and NEON is not implemented yet ([`recipes/dgx-spark/`](recipes/dgx-spark/README.md)). |
+| Which GPUs? | The six standalone CUDA kernels target `sm_75+` and were validated on a Tesla T4. `sm_121` (DGX Spark Blackwell) is not covered by those published runs. |
+| How much memory does it save? | `66.40%` storage on disk and `72.54%` live RAM on Qwen2.5-0.5B (about a 1.4× capacity gain). It does not make an arbitrarily larger model fit: the compressed-RAM path reduces the footprint, and the dense `.xnt` loader still materialises the weights once decoded. |
+
 ## Direct Use Cases — Ready Today
 
 | Use Case | What XENO Gives You | Verified Number | Entry Point |
 |---|---|---|---|
-| **1. Shrink BF16 LLMs on Disk / HF Hub (Lossless)** | Drop-in replacement for `gzip`/`zstd`/`lzma` on BF16 checkpoints — **near Shannon limit** (`65.55%`), **186–340× faster encode than `lzma -9`**, CRC32-verified | **`66.40%`** on real `Qwen2.5-0.5B` (`942 → 626 MiB`, `-317 MiB`, `290/290` exact) · **`66.32%`** on full `Qwen4-35B-A3B` (`113.65 → 75.38 GB`, 33/33 shards) | `xenocodec.pack_bf16_storage()` / `qwen4_xnt.py` (zero-disk `mmap` loader, **2.2× faster in-place decode**, see [§Streaming](#streaming-xnt-load-0912)) |
+| **1. Shrink BF16 LLMs on Disk / HF Hub (Lossless)** | Drop-in replacement for `gzip`/`zstd`/`lzma` on BF16 checkpoints — **near Shannon limit** (`65.55%`), **186–340× faster encode than `lzma -9`**, CRC32-verified | **`66.40%`** on real `Qwen2.5-0.5B` (`942 → 626 MiB`, `-317 MiB`, `290/290` exact) · **`66.32%`** on full `Qwen4-35B-A3B` (`113.65 → 75.38 GB`, 33/33 shards) | `xenocodec.pack_bf16_storage()` / `qwen4_xnt.py` (zero-disk `mmap` loader, **2.2× faster in-place decode**, see [§Streaming](#streaming-xnt-load)) |
 | **2. Cut Live BF16 Weight RAM in `llama.cpp` & PyTorch** | Row-aligned random-access BF16 weights (`Mode 0x07` Top7-3Bit + `0x06` NF12 + `SubBlk64`) with **fused in-register GEMV** & `vmovntdq` RFO bypass | **`72.54%`** RAM on real `Qwen2.5-0.5B` (`-259 MiB`, `5.29–6.13 GB/s` 2T) · **`96.9%` prefill parity** (`pp512 = 96.9` vs `100.0 t/s` in `llama.cpp`) · **0.24–0.58× `F.linear` bf16 speed** on CPU for the PyTorch `XenoInfLinear` path ([measured](benchmarks/RESULTS_XENO_INF_LINEAR.md)) | [`integrations/llama.cpp/`](integrations/llama.cpp/README.md) · `xenocodec.XenoV3Linear` · `xeno_py.XenoInfLinear` |
 | **3. Sub-Millisecond Exact 1M / 4M+ Retrieval, 36Q Ising & Vocab Horizon** | Dual-bound `UB_box ∩ UB_ball` + `mmap` (`314×` RAM cut) + 152K LM-head pruning + Codex v8.0 solvers (**24Q QUBO**, **ROCS/Sharpe**, **SVD/Plato**, **Loop-CG**) + **Scale Engines** (`100M-Bitbucket` 8B/vec, `GIGA-1B` 1B/vec histogram Softmax, **`36Q` Kronecker Ising**, **Adaptive KV Rank `INT4/INT8`**) | **1M `0.129 ms` (`1,085×`)** · **4.19M Bitbucket `0.74 ms` (`3,863×`, `0.20%` ck)** · **4.19M GIGA-1B `1.457 ms` (`252.9×`, `logZ_err=2.8e-14`)** · **36Q (`6.87×10^{10}` states) `99.9999%` pruned (`195.1 ms`)** · **152K LM-head `4.59×`** | [`core/xpv4/xeno_xpv4.h`](core/xpv4/xeno_xpv4.h) · [`xeno_xpv4_scale.h`](core/xpv4/xeno_xpv4_scale.h) · [`bench_repro.sh`](bench_repro.sh) |
 | **4. Sparse Paged KV-Cache & LoopLM (`LoopKV v2`)** | Lossless paged KV decode (`xeno_v3_unpack_pages_bf16`), inter-loop XOR-delta (`21.87%`), SPEAR causal eviction (`4.5S+A+R`, **`+2.77 pts` vs H2O** on real Qwen KV), **`1-Spike Peel`** isometric $L_2$ pruning + 1-pass **`N_eff`** flat-attention guard | **SSA Top-4% `7.54×` faster** than dense @ `71.90%` RAM (beats NF12 in size & speed) · **Huginn 32-loop KV `36.86%`** (`2.71×` smaller) | [`core/bf16/xeno_loopkv_v2.c`](core/bf16/xeno_loopkv_v2.c) · `bench_loopmax_xeno.c` |
 | **5. Zero-PyTorch Pure-C Transformer Trainer & Zero-`libm` Kernels** | Pure C99 LLaMA trainer + fused AdamW+repack; AVX2/AVX-512 zero-`libm` kernels (**DeepSeek mHC `4×4` Sinkhorn**, Pareto `exp(x)`, `RMSNorm`, `Softmax`, `SwiGLU`, HFT `Exp2`) | **Pure-C trainer `2,304 tok/s`** (`223 tok/s` gen, `gradcheck` `cos=0.999998`) · **mHC `7.15×`** (`err=7.45e-7`) · **Softmax `7.5–9.2×`** · **HFT `9.29%` & `6.08×`** | [`benchmarks/train_c_lm.c`](benchmarks/train_c_lm.c) · `xenocodec.spear_mhc_sinkhorn()` |
 | **6. Bit-Identical AI (`xeno_exact`) & Standalone CUDA (`core/cuda/`)** | Pure-integer `1T == NT` BF16 GEMV, Kulisch/Welford (`err=0.0`), **Freivalds $\mathbb{F}_{2^{61}-1}$ (`100/100` cheats)**; 6 standalone `sm_75+` CUDA kernels (incl. 15-bit `__dp4a` XPv4 & `Top7-3Bit` v2.1) | **T4 CUDA `320–334 GB/s` eff.** (`2.5–3.6×` vs raw) · **Screen video `3.60%`** (`4.5×` smaller than FFV1 @ 45 fps) | [`core/exact/xeno_exact.h`](core/exact/xeno_exact.h) · [`core/cuda/`](core/cuda/README.md) |
 
-## Streaming `.xnt` load (v0.9.1.2)
+## Streaming `.xnt` load
 
 `qwen4_xnt.py` streams `.xnt` shards straight into PyTorch / `transformers` memory
-(`0 B` of unpacked `.safetensors` on disk). As of `v0.9.1.2` the loader decodes
+(`0 B` of unpacked `.safetensors` on disk). The loader decodes
 **in place** into the destination `torch.bfloat16` storage (no NumPy staging, no
 `bytes()`/`bytearray()` copies of every mmap slice, SHA-256 computed from a
 `memoryview`), and it lets the codec's own OpenMP loop own the cores instead of
@@ -50,6 +67,8 @@ interleaves the same symbols over 4 independent range coders (identical model,
 Full method, reproduction commands and component timings:
 [`benchmarks/RESULTS_XNT_STREAM_LOAD.md`](benchmarks/RESULTS_XNT_STREAM_LOAD.md).
 `pack` is also streaming now (`XntShardWriter`: peak RAM = one tensor, not 2× shard).
+To feed a stock engine that cannot read `.xnt`, rebuild plain safetensors with
+`python qwen4_xnt.py unpack --shards 1-33` (needs ~114 GB of free disk for Qwen4).
 
 ## Re-measured claims (2026-12-09) — including what does *not* go faster
 
@@ -100,7 +119,11 @@ and every honest boundary or falsified idea is documented openly in
 | ⚙️ ELF + 48 MiB `.rodata` (XENO-CC) | **−25%** size here · paper 4.9× vs `gcc -O3` | 1.63× vs `gcc -O3` here, 0.33× of hand AVX2 (paper 1.62×) | outputs match ✅ |
 
 Main validation rigs: Ubuntu 24.04 Xeon AVX2+FMA (CI/2T) & i7-7660U (2C/4T) Windows 11 MinGW64;
-reference lab rig: 8-core Linux Haswell AVX2 + Tesla T4 (`sm_75`). Honest caveat: lossless
+reference lab rig: 8-core Linux Haswell AVX2 + Tesla T4 (`sm_75`). On Arm64 (DGX Spark /
+Grace), the `xeno_py` codec and `.xnt` loader run through the portable scalar path: same
+bytes, bit-exact, slower than AVX2. The full CMake suite is still x86-only, NEON is a next
+step, and the CUDA kernels are validated on `sm_75`, not `sm_121`.
+Honest caveat: lossless
 `batch=1` GEMV speedups require high-core-count DRAM saturation (8T+) or GPU HBM; on 2 CPU cores,
 ratios, exactness, batched prefill parity (`96.9%`), and transcendental/sparse-KV speedups (`6–11×`) hold in full.
 

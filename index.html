@@ -38,7 +38,7 @@
   <p class="lead">Real Qwen2.5-0.5B: <strong>66.40%</strong> storage &middot; <strong>72.54%</strong> live RAM (290/290 exact) &middot; SSA KV <strong>7.54&times;</strong> &middot; DeepSeek mHC <strong>7.15&times;</strong> &middot; T4 CUDA <strong>320+ GB/s</strong></p>
   <div class="badges">
     <span>v0.9.1</span><span>C99</span><span>AVX2 / AVX-512</span><span>CUDA sm_75+</span><span>Zero-Aware tANS-11</span><span>XPv4 1M / 4M+</span><span>36Q Kronecker</span><span>Vocab Horizon</span>
-    <span>Pure-C Trainer</span><span>PyTorch CPU</span><span>llama.cpp</span><span>21/21 CTest CI</span><span>7/7 Workflows</span>
+    <span>Pure-C Trainer</span><span>PyTorch CPU</span><span>llama.cpp</span><span>21/21 CTest CI</span><span>7/7 CI jobs</span>
   </div>
 </header>
 
@@ -61,6 +61,15 @@ and Freivalds <code>F<sub>2<sup>61</sup>&minus;1</sub></code> cryptographic veri
   <div class="card"><b>320&ndash;334 GB/s</b><small>6 standalone <code>core/cuda/</code> T4 kernels (incl. 15-bit <code>__dp4a</code> XPv4) + HFT <b>9.29% / 6.08&times;</b> + Screen video <b>3.60%</b></small></div>
 </div>
 <p style="color:var(--dim);font-size:.9rem">Verified <strong>7/7 CI workflows &amp; 21/21 CTest PASS</strong> under Ubuntu GCC 13, Ubuntu Clang 18, Windows MinGW64 (<code>-Werror</code>), PyTorch CPU/<code>xeno_py</code> &amp; ASAN/UBSAN. Honest boundaries and negative controls are published openly in <a href="docs/research/PAPERS_PDF_42_JEWELS_AUDIT.md">PAPERS_PDF_42_JEWELS_AUDIT.md</a> &amp; <a href="benchmarks/RESULTS_TRAIN_C.md">RESULTS_TRAIN_C.md</a>.</p>
+
+<h2>Scope &amp; compatibility</h2>
+<ul class="links">
+  <li><a href="benchmarks/RESULTS_WHT.md">Lossless, not a quantizer</a><span><strong>66.40%</strong> storage &middot; <strong>72.54%</strong> live RAM, BF16 round-trips bit-exactly &middot; no abliteration &middot; no EXL3 <code>mul1</code> codebook</span></li>
+  <li><a href="https://huggingface.co/ichibanm/Qwen4-35B-A3B-XENO">Model integrations demonstrated</a><span><code>Qwen2.5-0.5B</code> and <code>Qwen4-35B-A3B</code> &middot; no demonstrated <code>GLM-5.x</code> support</span></li>
+  <li><a href="qwen4_xnt.py">`.xnt` is XENO&rsquo;s own container</a><span>ExLlamaV3 / vLLM cannot read it directly &middot; stream with <code>load_xnt_into_model()</code> or rebuild safetensors with <code>python qwen4_xnt.py unpack --shards 1-33</code></span></li>
+  <li><a href="recipes/dgx-spark/README.md">CPU portability</a><span>x86_64 AVX2/AVX-512 optimized &middot; <code>xeno_py</code>/<code>.xnt</code> Arm64 (DGX Spark) scalar fallback, bit-exact but slower &middot; full CMake suite still x86-only &middot; NEON pending</span></li>
+  <li><a href="core/cuda/README.md">GPU portability</a><span>6 CUDA kernels validated on T4 (<code>sm_75</code>) &middot; <code>sm_121</code> (DGX Spark) not yet validated</span></li>
+</ul>
 
 <h2>Direct Use Cases &amp; v0.9.1 Highlights</h2>
 <ul class="links">

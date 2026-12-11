@@ -15,7 +15,7 @@ from .torch_v3 import (
     verify_all_xeno_v3_bit_exact,
 )
 
-__version__ = "0.9.0"
+__version__ = "0.9.1"
 
 __all__ = [
     "__version__",

@@ -66,6 +66,11 @@ interleaves the same symbols over 4 independent range coders (identical model,
 **0.35 vs 0.16 GB/s per core** ([method, negative results and reproduction](benchmarks/RESULTS_V7E_MULTISTREAM.md)).
 Full method, reproduction commands and component timings:
 [`benchmarks/RESULTS_XNT_STREAM_LOAD.md`](benchmarks/RESULTS_XNT_STREAM_LOAD.md).
+On a Colab **Tesla T4** (`sm_75`, 2 vCPU), the loader decoded shard 33 of
+`Qwen4-35B-A3B-XENO` bit-exactly (617 tensors, **0 mismatches**, `67.11 %`) at
+`0.073 GB/s`; the same run rebuilt the `core/cuda` kernels for `sm_75` and passed
+them (Top7 `×2.65`, Hölder `×19.20`, wave3d `×64.83`, `memcmp == 0`) — see
+[`papers/notebooks/RESULTS_T4_QWEN4.md`](papers/notebooks/RESULTS_T4_QWEN4.md) annexe C.
 `pack` is also streaming now (`XntShardWriter`: peak RAM = one tensor, not 2× shard).
 To feed a stock engine that cannot read `.xnt`, rebuild plain safetensors with
 `python qwen4_xnt.py unpack --shards 1-33` (needs ~114 GB of free disk for Qwen4).
@@ -504,7 +509,7 @@ cli/ & bin/      Standalone C CLIs (`xeno`, `xeno_cli`), `bench_repro.{sh,ps1}` 
 osfs/            XENO-OS v2/v3 transparent VFS (Linux LD_PRELOAD + Windows IAT hook + asm)
 video/ & web/    Lossless screen-video codec (4.5x vs FFV1) & WASM/WebGPU shaders
 real-kv-validation/  Real Qwen KV experiments (XPv4, SPEAR eviction, k_i8/v_i8 planes)
-recipes/         Hardware recipes (DGX Spark: XNT audit, vLLM benchmark, charts)
+recipes/         Hardware recipes (DGX Spark: XNT audit, vLLM benchmark, charts; quantization: what fits where)
 docs/            Design notes, `CPU_OPTIMAL_MASTER_PLAN.md`, `sponsor_landing.html`, grant briefs & `research/` audits
 papers/          Papers (.md / .pdf), v3–v6 reports & HD benchmark charts (`benchmarks/v3_2026-12-09/`)
 scripts/         Helper utilities (teaser/banner/PDF/trace scripts)

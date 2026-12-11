@@ -195,3 +195,26 @@ Ces chiffres sont **lus dans les sorties** (M) : ils tranchent enfin les points 
 - **Crible** : à `N=200k` mesuré, le gain odd-slice est **`10,0×`** (pas `12,5×`), et le C bit-packed 1M = `18,85 ms`. Le `419×` reposait sur une **extrapolation** (le Python 1M n'a pas été mesuré). **NUANCÉ.**
 
 > Note : ces valeurs diffèrent légèrement de celles de l'Annexe A (autre run : Top7 `3,28×` vs `2,85×`, CUDAGraph `15 690` vs `15 331 tok/s`) car la baseline brute fluctue d'un run T4 à l'autre. Les deux sont de vrais runs ; les conclusions d'audit sont identiques.
+
+---
+
+## Annexe C — Run T4 du notebook `XENO_T4_Validate_2026-12-11` (2026-12-11)
+
+Notebook exécuté sur **Colab Tesla T4** (`sm_75`, 14,56 GiB), repo HEAD `2ed159e`,
+torch `2.14.1+cu130`, `xeno_py 0.4.1`, OpenMP `True`. 7 cellules, **0 erreur**.
+Notebook : [`XENO_T4_Validate_2026-12-11.ipynb`](XENO_T4_Validate_2026-12-11.ipynb).
+
+| Mesure | Valeur du run |
+|---|---|
+| Shard 33 (`verify=True`) | **617 tenseurs**, 1.78 GB BF16, 24.4 s → **0.073 GB/s**, ratio **67.11 %**, **0 mismatch** |
+| Tests `.xnt` (`generic` + `stream`) | **9 passed** (2.26 s) |
+| Build CUDA `make ARCH=sm_75` | **OK** (6 cibles) |
+| Top7-3Bit (4096×8192) | raw `0.544 ms` (`123.30 GB/s`) · Top7 `0.205 ms` (`226.47 GB/s` VRAM, `326.57 GB/s` équiv.) · **×2.65** · `max\|dy\| = 2.615e-05` |
+| Hölder KV (524 288 tok) | `97.50 %` élagué · recall 100 % (`2136 == 2136`) · brute `1.570 ms` (`171.0 GB/s`) · fused `0.082 ms` (`3283.0 GB/s` équiv.) · **×19.20** |
+| XENO-WAVE 3D | `98.61 %` tuiles · `1536 → 24.3 MiB` (`63.1×`) · `93.48 → 1.44 ms` · **×64.83** · `Diffs = 0` (`memcmp == 0` PASS) |
+
+### Lecture honnête
+- Le ratio **67.11 %** du shard 33 est identique à celui publié sur la carte HF (§6) : le conteneur est bien le même.
+- Le débit **0.073 GB/s** est ~2× sous le `0.152 GB/s` documenté (décodage seul, ancien format mono-flux) sur une VM Colab à 2 vCPU. **Cause non isolée** : CPU de la VM, `verify=True`, ou absence d'AVX2 effectif. À trancher avec un bench `verify=False` vs `verify=True`, 1 vs 2 threads.
+- Les débits **« équivalents »** dépassent le pic T4 (`320 GB/s`) car ils comptent des octets *décompressés* : le trafic VRAM réel de Top7 est `226.47/320 = 70.8 %` du pic. Même cadrage que §3.2.
+- Écarts avec les runs précédents (wave3d `64.83×` vs `59.36×`, Hölder `19.20×` vs `18.53×`) : variance run à run, même code et même matériel.

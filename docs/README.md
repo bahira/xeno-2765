@@ -13,6 +13,7 @@ local measurement.
 | [CPU_OPTIMAL_MASTER_PLAN.md](CPU_OPTIMAL_MASTER_PLAN.md) | Unified CPU-optimal architecture & 36-paper synthesis (`XENO` × `XPv4` × `GROUNDED/OMEGA` × `SPEAR`) |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | What is demonstrated vs not: models, CPU (x86/Arm64 scalar), GPU (`sm_75`/`sm_121`), formats (`.xnt`, safetensors, GGUF, EXL3) |
 | [PLAN_REMAINING_WORK_2026-12-11.md](PLAN_REMAINING_WORK_2026-12-11.md) | Prioritized plan for the remaining work, with execution status |
+| [IMPROVEMENT_PLAN_2026-12-11.md](IMPROVEMENT_PLAN_2026-12-11.md) | Complete improvement plan (P0–P5), each item with effort, acceptance test and T4-validity |
 | [README_AUDIT_2026-12-11.md](README_AUDIT_2026-12-11.md) | Audit of the README and GitHub page: accurate claims, gaps, version inconsistencies |
 | [../benchmarks/RESULTS_TRAIN_C.md](../benchmarks/RESULTS_TRAIN_C.md) | Pure-C LLaMA trainer & inference (`gradcheck` 920 elems `cos=0.999998`, `2,304 tok/s` train / `223 tok/s` inference) |
 | [sponsor_landing.html](sponsor_landing.html) | GitHub Sponsors console & grant briefs (`Bpifrance/i-Lab`, `Emergent Ventures`, `NLnet/OIS`) |
@@ -35,7 +36,9 @@ local measurement.
 | [../usecases/xeno_suite/README.md](../usecases/xeno_suite/README.md) | integer-bucket GEMV library (rebuilt on Windows), XenoDB pushdown and Unified-4K lazy pager (Linux run, archived) |
 | [../usecases/xeno_frontiers/README.md](../usecases/xeno_frontiers/README.md) | 3D Euler CFD, SDR RFI canceller, compressed SDF raymarch, Qwen-shaped Transformer; rebuilt and re-run on Windows |
 | [../usecases/xeno_q6q8/README.md](../usecases/xeno_q6q8/README.md) | XENO-Q6 / XENO-Q8 weight format library (header-only C), Windows + Linux build |
+| [../recipes/README.md](../recipes/README.md) | Hardware recipes index |
 | [../recipes/dgx-spark/README.md](../recipes/dgx-spark/README.md) | DGX Spark (GB10, Arm64) recipe: `.xnt` audit, vLLM serving + benchmark, charts; portable scalar decode path |
+| [../recipes/quantization/README.md](../recipes/quantization/README.md) | Quantization recipe: sizes, what fits in 16 GB to 141 GB, GGUF/AWQ/NF4 pipelines, `plan.py` |
 
 **Status legend**
 

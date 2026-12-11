@@ -45,6 +45,24 @@ RAM 13.6 GB, llama.cpp build 13112.
   failure can no longer pass.
 - Not verified: the 256 MB XN27 slice and the codec check on T4 (next run).
 
+## Third run (HEAD `b3c136a`): all sections pass
+| metric | value |
+|---|---|
+| winning profile | ALL-VRAM-32K-F16-MTP2 |
+| warm decode (probe) | **60.92 tok/s** |
+| generation | TTFT 1.92 s cold / **0.09 s warm**, **52.9-53.1 tok/s** |
+| accuracy | **90 % (18/20)**, same two failures, third time |
+| XN27 on a 256 MB GGUF slice | 253.3 MB = **94.37 %**, 6.6 s (40 MB/s), **roundtrip bit-exact** |
+| XenoInfLinear | 72.22 % ratio, max err 0.0, 4.0 ms |
+| GPU codec (torch on T4) | exit 0 = every check passed (torch==C, roundtrip, GPU roundtrip) |
+
+- IQ2_XXS data is already 2-bit, so XENO only shaves ~5.6 % off it -- expected, the
+  codec compresses BF16, not 2-bit codebooks.
+- The codec cell now prints the script output (it was only showing the
+  CompletedProcess repr); the exit code already proved all checks passed.
+- Speed varies run to run (50.7 / 55.6 / 53.1 tok/s) on a shared T4; the profile choice
+  is stable.
+
 ## Reading
 - The 35B MoE really runs on a T4 at ~55 tok/s with 32K context in 2-bit, ~12.6 GB VRAM.
 - The 90 % accuracy is on small checkable items; the two failures are real

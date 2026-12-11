@@ -30,11 +30,14 @@ jobs:
           echo "### ShipStatic Deployment" >> $GITHUB_STEP_SUMMARY
           cat shipstatic.log >> $GITHUB_STEP_SUMMARY
       - name: Report to Omni-Bridge
-        if: always() && inputs.job_id != '' && secrets.GEMINI_BRIDGE_URL != ''
+        if: always() && inputs.job_id != ''
         env:
           BRIDGE_URL: ${{ secrets.GEMINI_BRIDGE_URL }}
           BRIDGE_SECRET: ${{ secrets.GEMINI_BRIDGE_SECRET }}
           JOB_ID: ${{ inputs.job_id }}
         run: |
-          LOG=$(tail -c 2000 shipstatic.log || echo "done")
-          curl -fsSL -X POST "$BRIDGE_URL" -H "Content-Type: application/json" -d "{\"secret\":\"$BRIDGE_SECRET\",\"job_id\":\"$JOB_ID\",\"status\":\"DONE\",\"run_url\":\"https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}\",\"log\":$(jq -Rs . <<< "$LOG")}" || true
+          if [ -n "$BRIDGE_URL" ] && [ -n "$BRIDGE_SECRET" ]; then
+            LOG=$(tail -c 2000 shipstatic.log 2>/dev/null || echo "done")
+            PAYLOAD=$(jq -n --arg s "$BRIDGE_SECRET" --arg j "$JOB_ID" --arg u "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" --arg l "$LOG" '{secret:$s,job_id:$j,status:"DONE",run_url:$u,log:$l}')
+            curl -fsSL -X POST "$BRIDGE_URL" -H "Content-Type: application/json" -d "$PAYLOAD" || true
+          fi

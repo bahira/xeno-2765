@@ -148,21 +148,22 @@ def main():
     t0 = time.perf_counter()
     out = decompress(payload, offs, N)
     t_d = time.perf_counter() - t0
-    print(f"torch decode == C decode : {torch.equal(out, ref)}")
-    print(f"torch roundtrip exact    : {torch.equal(out, w)}")
+    payload_c, offs_c = payload.cpu(), offs.cpu()
+    print(f"torch decode == C decode : {torch.equal(out.cpu(), ref)}")
+    print(f"torch roundtrip exact    : {torch.equal(out.cpu(), w)}")
     print(f"sizes: torch {payload.numel()} B | C v7 {len(p)} B")
 
     # ---- C decodes what torch encoded ----
-    back = torch.from_numpy(xp.decompress_bf16_v7(np.frombuffer(payload.numpy().tobytes(), dtype=np.uint8),
-                                                 offs.numpy().astype(np.uint64).tobytes(),
+    back = torch.from_numpy(xp.decompress_bf16_v7(np.frombuffer(payload_c.numpy().tobytes(), dtype=np.uint8),
+                                                 offs_c.numpy().astype(np.uint64).tobytes(),
                                                  N).astype(np.int32))
     print(f"C decodes torch payload  : {torch.equal(back, w)}")
 
     # ---- the _best container is the same block behind an 8-byte mode prefix ----
-    blocks = [payload[int(offs[b]):int(offs[b + 1]) if b + 1 < offs.numel() else payload.numel()]
-              for b in range(offs.numel())]
+    blocks = [payload_c[int(offs_c[b]):int(offs_c[b + 1]) if b + 1 < offs_c.numel() else payload_c.numel()]
+              for b in range(offs_c.numel())]
     pre = torch.cat([torch.cat([torch.zeros(8, dtype=torch.uint8), blk]) for blk in blocks])
-    po = torch.zeros_like(offs)
+    po = torch.zeros_like(offs_c)
     po[1:] = torch.cumsum(torch.tensor([8 + blk.numel() for blk in blocks[:-1]]), 0)
     best = torch.from_numpy(xp.decompress_bf16(np.frombuffer(pre.numpy().tobytes(), dtype=np.uint8),
                                               po.numpy().astype(np.uint64).tobytes(),
@@ -177,12 +178,13 @@ def main():
         torch.cuda.synchronize()
         t_cg = time.perf_counter() - t0
         t0 = time.perf_counter()
-        decompress(payload_g, offs_g, N, dev=dev)
+        out_g = decompress(payload_g, offs_g, N, dev=dev)
         torch.cuda.synchronize()
         t_dg = time.perf_counter() - t0
-        print(f"GPU roundtrip exact      : {torch.equal(decompress(payload_g, offs_g, N, dev=dev).cpu(), w)}")
+        print(f"GPU roundtrip exact      : {torch.equal(out_g.cpu(), w)}")
         print(f"GPU times: compress {t_cg * 1e3:.2f} ms | decompress {t_dg * 1e3:.2f} ms")
-    print(f"CPU times: torch compress {t_c * 1e3:.1f} ms | torch decompress {t_d * 1e3:.1f} ms")
+    else:
+        print(f"CPU times: torch compress {t_c * 1e3:.1f} ms | torch decompress {t_d * 1e3:.1f} ms")
 
 
 if __name__ == "__main__":

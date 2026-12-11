@@ -98,6 +98,16 @@ def test_torch_decode_rejects_tail_columns():
         xg.decode_rows(lin.w_cmp, lin.row_offsets, 0, 16, 448, "cpu")
 
 
+def test_module_move_keeps_packed_weights_on_host():
+    """The compressed stream stays CPU/uint8 when the module changes dtype or device."""
+    w = _bf16((64, 512), 6)
+    lin = xi.XenoInfLinear.from_bf16(w, bias=torch.randn(64), lib=LIB)
+    lin.to(torch.float16)
+    assert lin.w_cmp.dtype == torch.uint8 and lin.w_cmp.device.type == "cpu"
+    assert lin.row_offsets.dtype == torch.int64 and lin.row_offsets.device.type == "cpu"
+    assert lin.bias.dtype == torch.float16
+
+
 def test_forward_chunked_uses_torch_decode_and_matches_native():
     w = _bf16((300, 512), 3)
     lin = xi.XenoInfLinear.from_bf16(w, lib=LIB)

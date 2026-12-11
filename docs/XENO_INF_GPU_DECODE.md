@@ -55,3 +55,29 @@ compares **bit-for-bit** with `XenoInfLinear.rehydrate()` (the C decoder):
   notebook section 7 decodes the same matrix on the T4, asserts
   `torch.equal` against the C decode, and reports both decode times. Until that
   run, GPU speed is unmeasured; only correctness on CPU is proven.
+
+## Token/s: baseline vs XenoInfLinear
+
+`scripts/bench_tok_s.py` runs a Qwen-shaped decoder (12L, h1024, 16/4 KV heads,
+ffn 2816, vocab 32000, bf16, batch 1, KV cache) twice with the same weights:
+once with `nn.Linear`, once with every block linear swapped for
+`XenoInfLinear` (lm_head stays dense). It prints tok/s, ms/token and the weight
+bytes. This is a synthetic stack, not Qwen4 itself: llama.cpp runs the real
+model and our layers cannot be injected into it. Attention is identical in both
+runs, so the delta is the linear layers.
+
+The packed stream stays in host RAM even when the module is moved to CUDA
+(`XenoInfLinear._apply`), so `.cuda()` no longer copies it to the device.
+
+Local CPU measurements (this machine, not a GPU):
+
+| config | baseline | xeno | bytes of block linears |
+|--------|----------|------|------------------------|
+| 2L h512 ffn1024 vocab4096 | 63.9 tok/s | 68.4 tok/s (1.07x) | 13.1 → 6.4 MB (49 %) |
+| 2L h128 ffn256 vocab1024 | 168.9 tok/s | 112.4 tok/s (0.67x) | 51 % |
+
+The ratio depends on shape and hardware (the decode cost is proportional to the
+weight elements, the matmul is not), so the T4 number from the notebook is the
+one that counts. Expect the codec to lose on speed at large sizes: it trades
+throughput for host RAM, and it is the only variant that can hold a model that
+does not fit.

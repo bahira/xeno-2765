@@ -145,6 +145,22 @@ class XenoInfLinear(torch.nn.Module):
         return self
 
     # -- module protocol ---------------------------------------------------
+    _HOST_BUFFERS = ("w_cmp", "row_offsets", "row_sizes")
+
+    def _apply(self, fn, *args, **kwargs):
+        """Keep the packed weights in host RAM when the module moves to CUDA.
+
+        ``w_cmp`` is the compressed stream the decoder reads chunk by chunk;
+        keeping it off the device is the point of the layer. ``bias`` follows
+        the module normally.
+        """
+        keep = {n: self._buffers.get(n) for n in self._HOST_BUFFERS}
+        for n in keep:
+            self._buffers[n] = None
+        super()._apply(fn, *args, **kwargs)
+        self._buffers.update(keep)
+        return self
+
     def _decode_rows(self, r0, nrows, out_u16):
         """Decode rows [r0, r0+nrows) into a caller-owned uint16 buffer (host).
 
@@ -178,7 +194,7 @@ class XenoInfLinear(torch.nn.Module):
         chunks so the full dense matrix never exists (host or device).
         """
         orig = x.shape[:-1]
-        x2 = x.detach().float().contiguous().view(-1, self.in_features)
+        x2 = x.detach().contiguous().view(-1, self.in_features)
         dev = x.device
         y = torch.zeros((x2.shape[0], self.out_features), dtype=torch.float32, device=dev)
         gpu_decode = self.in_features % 256 == 0
@@ -192,11 +208,13 @@ class XenoInfLinear(torch.nn.Module):
         for r0 in range(0, self.out_features, row_chunk):
             nrows = min(row_chunk, self.out_features - r0)
             if gpu_decode:
-                w = self._decode_rows_torch(r0, nrows, dev).float()
+                w = self._decode_rows_torch(r0, nrows, dev)
             else:
                 self._decode_rows(r0, nrows, stage[:nrows].view(torch.uint16))
-                w = stage[:nrows].to(dev, non_blocking=True).float()
-            y[:, r0:r0 + nrows] = x2 @ w.T
+                w = stage[:nrows].to(dev, non_blocking=True)
+            # Same dtype on both sides: a bf16 model gets bf16 tensor cores,
+            # an fp32 input keeps an fp32 matmul (weights are bf16 either way).
+            y[:, r0:r0 + nrows] = x2 @ w.to(x2.dtype).T
         if self.bias is not None:
             y = y + self.bias.to(dev)
         return y.view(*orig, self.out_features).to(x.dtype)

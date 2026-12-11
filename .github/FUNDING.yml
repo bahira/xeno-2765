@@ -1,11 +1,1 @@
-# GitHub Sponsors & Funding Configuration for XENO-2765 / XPv4 / OMEGA
-# Enable GitHub Sponsors (including invoiced corporate billing) at https://github.com/sponsors/bahira
-
-github: [bahira]
-
-# Uncomment after activating additional platforms / custom sponsor portals:
-# custom:
-#   - https://polar.sh/bahira
-#   - https://rabdelaal.github.io
-#   - https://levier-ia.fr
-#   - https://ko-fi.com/bahira
+ko_fi: bahira

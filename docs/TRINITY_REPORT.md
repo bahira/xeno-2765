@@ -74,8 +74,9 @@ of this session.
 
 ## 5. Next integration work (concrete)
 
-1. Port SuperSpear's `exp`/`softmax` primitives into XL builtins and verify parity on the
-   same benchmarks.
+1. ~~Port SuperSpear's `exp`/`softmax` primitives into XL and verify parity.~~ Done:
+   `lib/spear.xl` (softmax, logsumexp, pareto exp) + `tests/test_spear.py`; XL is 8-17x
+   faster than scalar C under its own flags (see `docs/XL_SPEAR_TRINITY_REPORT.pdf`).
 2. Add an XL `@export` driver path so an XL-only experiment can run without hand-written C
    (the new `print`/`newline` is the first step).
 3. Re-run `superspear/scripts/xeno-ledger.mjs` against the rebuilt `xeno.exe` to refresh

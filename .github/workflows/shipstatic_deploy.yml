@@ -7,6 +7,11 @@ on:
       - 'docs/sponsor_landing.html'
       - '.github/workflows/shipstatic_deploy.yml'
   workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'Queue Job ID'
+        required: false
+        type: string
 
 jobs:
   deploy:

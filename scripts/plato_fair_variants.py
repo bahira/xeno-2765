@@ -13,13 +13,16 @@ import numpy as np
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
+# XENO_LOCAL_ONLY=0 allows the first-run download (e.g. in a fresh Colab)
+LOCAL = os.environ.get('XENO_LOCAL_ONLY', '1') != '0'
+
 A_ID, B_ID = "distilgpt2", "facebook/opt-125m"
-tA = AutoTokenizer.from_pretrained(A_ID, local_files_only=True)
-tB = AutoTokenizer.from_pretrained(B_ID, local_files_only=True)
+tA = AutoTokenizer.from_pretrained(A_ID, local_files_only=LOCAL)
+tB = AutoTokenizer.from_pretrained(B_ID, local_files_only=LOCAL)
 vA, vB = tA.get_vocab(), tB.get_vocab()
 shared = sorted(set(vA) & set(vB))
-EA = AutoModelForCausalLM.from_pretrained(A_ID, local_files_only=True).get_input_embeddings().weight.detach().float().numpy()
-EB = AutoModelForCausalLM.from_pretrained(B_ID, local_files_only=True).get_input_embeddings().weight.detach().float().numpy()
+EA = AutoModelForCausalLM.from_pretrained(A_ID, local_files_only=LOCAL).get_input_embeddings().weight.detach().float().numpy()
+EB = AutoModelForCausalLM.from_pretrained(B_ID, local_files_only=LOCAL).get_input_embeddings().weight.detach().float().numpy()
 ia = np.array([vA[s] for s in shared])
 ib = np.array([vB[s] for s in shared])
 X = EA[ia].astype(np.float64)

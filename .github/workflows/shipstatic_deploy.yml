@@ -25,4 +25,16 @@ jobs:
       - name: Deploy to ShipStatic
         env:
           SHIPSTATIC_TOKEN: ${{ secrets.SHIPSTATIC_TOKEN }}
-        run: npx -y @shipstatic/ship ./dist
+        run: |
+          npx -y @shipstatic/ship ./dist | tee shipstatic.log
+          echo "### ShipStatic Deployment" >> $GITHUB_STEP_SUMMARY
+          cat shipstatic.log >> $GITHUB_STEP_SUMMARY
+      - name: Report to Omni-Bridge
+        if: always() && inputs.job_id != '' && secrets.GEMINI_BRIDGE_URL != ''
+        env:
+          BRIDGE_URL: ${{ secrets.GEMINI_BRIDGE_URL }}
+          BRIDGE_SECRET: ${{ secrets.GEMINI_BRIDGE_SECRET }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          LOG=$(tail -c 2000 shipstatic.log || echo "done")
+          curl -fsSL -X POST "$BRIDGE_URL" -H "Content-Type: application/json" -d "{\"secret\":\"$BRIDGE_SECRET\",\"job_id\":\"$JOB_ID\",\"status\":\"DONE\",\"run_url\":\"https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}\",\"log\":$(jq -Rs . <<< "$LOG")}" || true

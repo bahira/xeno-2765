@@ -4,7 +4,11 @@ Bit-exact ``Mode 0x07`` (`core/bf16/xeno_bf16_v3.c`): the BF16 weight matrix is
 packed row by row and the dense copy is dropped, so the layer holds ~63-72 % of
 its original bytes. ``forward`` calls ``xeno_v3_linear_fwd``, which decodes each
 row in registers and fuses it into the dot product, so the raw BF16 matrix is
-never materialised (``batch == 1`` = the decode path).
+never materialised (``batch == 1`` = the decode path). On a CUDA tensor,
+``forward`` takes the chunked path instead: rows are decoded on the host in
+bounded chunks (pinned staging) and the matmul runs on the device -- the v3
+codec has no CUDA port, so the compute moves to the GPU, not the decode, and
+the full dense matrix still never exists on either side.
 
     from xeno_py.xeno_inf import XenoInfLinear, replace_linear_with_xeno
     replace_linear_with_xeno(model, min_features=512)   # every nn.Linear
@@ -140,10 +144,48 @@ class XenoInfLinear(torch.nn.Module):
         return self
 
     # -- module protocol ---------------------------------------------------
+    def _decode_rows(self, r0, nrows, out_u16):
+        """Decode rows [r0, r0+nrows) into a caller-owned uint16 buffer (host).
+
+        ``row_offsets`` are absolute from the start of ``w_cmp``, so the source
+        pointer stays at the base and only the offsets array is sliced.
+        """
+        self.lib.xeno_v3_unpack_bf16(
+            self.w_cmp.data_ptr(),
+            self.row_offsets[r0:].data_ptr(),
+            nrows, self.in_features, out_u16.data_ptr())
+
+    def _forward_chunked(self, x, row_chunk=1024):
+        """GPU path: bounded host decode + matmul on the tensor's device.
+
+        The v3 codec is CPU (AVX2), so rows are decoded on the host in chunks of
+        ``row_chunk`` into a pinned staging buffer, copied to the device and
+        multiplied there; the full dense matrix never exists (host or device).
+        """
+        orig = x.shape[:-1]
+        x2 = x.detach().float().contiguous().view(-1, self.in_features)
+        dev = x.device
+        y = torch.zeros((x2.shape[0], self.out_features), dtype=torch.float32, device=dev)
+        try:
+            stage = torch.empty((row_chunk, self.in_features), dtype=torch.bfloat16,
+                                pin_memory=(dev.type == "cuda"))
+        except RuntimeError:  # pinned allocation unavailable
+            stage = torch.empty((row_chunk, self.in_features), dtype=torch.bfloat16)
+        for r0 in range(0, self.out_features, row_chunk):
+            nrows = min(row_chunk, self.out_features - r0)
+            self._decode_rows(r0, nrows, stage[:nrows].view(torch.uint16))
+            w = stage[:nrows].to(dev, non_blocking=True).float()
+            y[:, r0:r0 + nrows] = x2 @ w.T
+        if self.bias is not None:
+            y = y + self.bias.to(dev)
+        return y.view(*orig, self.out_features).to(x.dtype)
+
     def forward(self, x):
         import torch
         import torch.nn.functional as F
 
+        if x.is_cuda:
+            return self._forward_chunked(x)
         orig = x.shape[:-1]
         x2 = x.detach().float().contiguous().view(-1, self.in_features)
         y = torch.empty((x2.shape[0], self.out_features), dtype=torch.float32)

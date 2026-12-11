@@ -77,6 +77,19 @@ def test_forward_single_token_matches_reference():
     assert (got.float() - ref.float()).abs().max() < 1e-2
 
 
+def test_chunked_forward_matches_native_path():
+    """The GPU path (bounded host decode + device matmul) is bit-identical to the
+    fused CPU path, including when the matrix spans several decode chunks."""
+    w = _bf16((300, 512), seed=3)
+    lin = xi.XenoInfLinear.from_bf16(w, lib=LIB)
+    x = torch.randn(3, 512, dtype=torch.bfloat16)
+    with torch.inference_mode():
+        native = lin(x)
+        chunked = lin._forward_chunked(x, row_chunk=64)  # 5 chunks
+    assert torch.equal(chunked, native)
+    assert (chunked.float() - torch.nn.functional.linear(x.float(), w.float())).abs().max() < 1e-2
+
+
 def test_is_a_module_and_swaps_in_place():
     model = torch.nn.Sequential(torch.nn.Linear(1024, 128, dtype=torch.bfloat16))
     n, raw, packed = xi.replace_linear_with_xeno(model, min_features=64, lib=LIB)

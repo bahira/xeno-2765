@@ -13,6 +13,7 @@ paper experiments:
 | `bf16_round` / `bf16_unround` (round-to-nearest-even) | XENO codec | `core/xeno_core.h` |
 | `evict_scores` (SPEAR `4.5S+A+R` eviction) | XENO-2765 LoopKV v2 | `core/bf16/xeno_loopkv_v2.c` |
 | `spike_peel` (page centroid, full/peeled radius, spike) | XENO-2765 LoopKV v2 | same |
+| `select_topk` (causal top-k, ties to smallest index) | XENO-2765 LoopKV v2 | same |
 
 ## What is NOT in XL, and why
 XL has static shapes, no SVD, no dynamic rank, and no Python/torch model loading.
@@ -37,10 +38,14 @@ kv_attn peaked: chunks opened 6.2% (chunk 0 on the query, rest far)
 bf16:      0 mismatches / 128 (vs an independent value-based RNE reference)
 evict:     max err 3.544e-07
 peel:      mu err 1.066e-06 | r_full err 4.808e-07 | r_peeled err 2.084e-08 | spike index identical
+topk:      0 mismatches / 8 (vs qsort: score desc, index asc, then temporal order)
 ub_ball:   err 1.372e-05 (f32 sqrt rounding, relative ~1e-7)
 ```
-Eight XL kernels, each checked against an independently written reference (FP64 brute
+Nine XL kernels, each checked against an independently written reference (FP64 brute
 force, a value-based bf16 rounding, or the spec formula).
+
+Note: `xlc.py` rejects a UTF-8 BOM at the start of a source file (`unexpected character
+'\ufeff'`); write `.xl` files as BOM-less UTF-8.
 The KV pruning opens 100% of chunks on generic Gaussian data (the bound is loose there)
 and 6.2% on peaked data -- the same workload dependence measured in Python and C.
 `print(x)` / `newline()` were added to xeno-lang (`xlc.py`) so XL can output without a C driver.

@@ -10,6 +10,18 @@ static float rnd(void) {
     return (float)((st >> 8) & 0xFFFF) / 65535.0f - 0.5f;
 }
 
+typedef struct { float score; size_t idx; } score_idx_t;
+static int cmp_score_desc(const void *pa, const void *pb) {
+    const score_idx_t *a = pa, *b = pb;
+    if (a->score > b->score) return -1;
+    if (a->score < b->score) return 1;
+    return (a->idx < b->idx) ? -1 : (a->idx > b->idx ? 1 : 0);
+}
+static int cmp_size_asc(const void *pa, const void *pb) {
+    size_t a = *(const size_t *)pa, b = *(const size_t *)pb;
+    return (a < b) ? -1 : (a > b ? 1 : 0);
+}
+
 /* Value-based round-to-nearest-even to bf16: independent from the bit trick under test. */
 static unsigned short ref_bf16(float f) {
     unsigned u;
@@ -153,6 +165,21 @@ int main(void) {
     printf("peel: mu err %.3e | r_full err %.3e | r_peeled err %.3e | spike %d vs %d\n",
            eP, fabs(meta[0] - 1.00001 * sqrt(m1 > 0 ? m1 : 0)),
            fabs(meta[1] - 1.00001 * sqrt(m2 > 0 ? m2 : 0)), (int)meta[2], sp);
+
+    // causal top-k vs a qsort reference (score desc, index asc, then temporal order)
+    size_t outk[8];
+    xl_select_topk(xsc, outk);
+    {
+        score_idx_t arr[256];
+        for (int i = 0; i < 256; i++) { arr[i].score = xsc[i]; arr[i].idx = (size_t)i; }
+        qsort(arr, 256, sizeof(score_idx_t), cmp_score_desc);
+        size_t ref[8];
+        for (int i = 0; i < 8; i++) ref[i] = arr[i].idx;
+        qsort(ref, 8, sizeof(size_t), cmp_size_asc);
+        int eT = 0;
+        for (int i = 0; i < 8; i++) if ((size_t)outk[i] != ref[i]) eT++;
+        printf("topk: mismatches %d/8\n", eT);
+    }
 
     float ub = xl_ub_ball(x, K, 1.5f, bb);
     double qn = 0, mn = 0, dot = 0;

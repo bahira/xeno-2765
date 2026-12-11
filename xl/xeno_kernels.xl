@@ -1,5 +1,5 @@
 // XL ports of the computational core of the paper experiments
-// (XENO-SCHRÖDINGER-FLOW exact denoiser + isometric UB_ball,L2 + XENO-MPPI control).
+// (XENO-SCHRÃ–DINGER-FLOW exact denoiser + isometric UB_ball,L2 + XENO-MPPI control).
 //
 // Scope, honestly: XL has static shapes and no SVD / model loading / dynamic rank,
 // so only the kernels live here. Data generation, the brute-force oracle and timing
@@ -139,6 +139,36 @@ fn spike_peel(keys: f32[N][D], mu_out: f32[D], meta: f32[3]) -> void {
   meta[2] = f32(spike)
 }
 
+// Causal top-k selection (xeno_loopkv_select_topk): k highest scores, ties to the
+// smallest index, returned in ascending temporal order.
+const TOPK: usize = 8
+
+@export
+fn select_topk(scores: f32[N], out_idx: usize[TOPK]) -> void {
+  let used: bool[N]
+  for j in 0..TOPK {
+    let bi: usize = 0
+    let bv: f32 = -3.4e38
+    for i in 0..N {
+      if !used[i] && (scores[i] > bv || (scores[i] == bv && i < bi)) {
+        bv = scores[i]
+        bi = i
+      }
+    }
+    used[bi] = true
+    out_idx[j] = bi
+  }
+  for a in 1..TOPK {
+    let v: usize = out_idx[a]
+    let b: usize = a
+    while b > 0 && out_idx[b - 1] > v {
+      out_idx[b] = out_idx[b - 1]
+      b -= 1
+    }
+    out_idx[b] = v
+  }
+}
+
 // Exact KV attention pruning (XENO-2765 LoopKV core): chunk bounds with the isometric
 // UB_ball,L2, peak probe inside the best-bounded chunk, e^-28 certified cutoff, then a
 // softmax-weighted accumulation over the surviving chunks only.
@@ -245,3 +275,4 @@ fn mppi_control(x: f32[D], K: f32[N][D], u: f32[N], beta: f32) -> f32 {
   }
   return U / W
 }
+

@@ -9,6 +9,8 @@
 
 const N: usize = 256
 const D: usize = 8
+const C: usize = 16          // keys per chunk
+const NC: usize = N / C      // number of chunks
 
 // Exact empirical Tweedie denoiser at one noise level:
 //   D*(x,sigma) = sum_i w_i K_i / sum_i w_i,  w_i = exp(s_i - max s),  s_i = -beta/2 ||x-K_i||^2
@@ -66,6 +68,83 @@ fn ub_ball(x: f32[D], mu: f32[D], R: f32, beta: f32) -> f32 {
   let d: f32 = sqrt(d2) - R
   if d < 0.0 { d = 0.0 }
   return -0.5 * beta * d * d
+}
+
+// Exact KV attention pruning (XENO-2765 LoopKV core): chunk bounds with the isometric
+// UB_ball,L2, peak probe inside the best-bounded chunk, e^-28 certified cutoff, then a
+// softmax-weighted accumulation over the surviving chunks only.
+// stats = [ln Z, fraction of chunks opened]
+@export
+fn kv_attention_pruned(q: f32[D], K: f32[N][D], V: f32[N][D], out: f32[D], stats: f32[2], beta: f32) -> void {
+  let ub: f32[NC]
+  for c in 0..NC {
+    let mu: f32[D]
+    for k in 0..D { mu[k] = 0.0 }
+    for i in 0..C {
+      for k in 0..D { mu[k] += K[c * C + i, k] }
+    }
+    for k in 0..D { mu[k] /= f32(C) }
+    let R: f32 = 0.0
+    for i in 0..C {
+      let d2: f32 = 0.0
+      for k in 0..D {
+        let t: f32 = K[c * C + i, k] - mu[k]
+        d2 += t * t
+      }
+      let d: f32 = sqrt(d2)
+      if d > R { R = d }
+    }
+    let qn: f32 = 0.0
+    let mn: f32 = 0.0
+    let dot: f32 = 0.0
+    for k in 0..D {
+      qn += q[k] * q[k]
+      mn += mu[k] * mu[k]
+      dot += q[k] * mu[k]
+    }
+    let dd: f32 = qn - 2.0 * dot + mn
+    if dd < 0.0 { dd = 0.0 }
+    let dmin: f32 = sqrt(dd) - R * 1.000001
+    if dmin < 0.0 { dmin = 0.0 }
+    ub[c] = -0.5 * beta * dmin * dmin
+  }
+  // Peak discovery: m only grows, so a chunk skipped because UB < m - 28 stays
+  // certified-pruned for every later (larger) m.
+  let m: f32 = -3.4e38
+  for c in 0..NC {
+    if ub[c] >= m - 28.0 {
+      for i in 0..C {
+        let d2: f32 = 0.0
+        for k in 0..D {
+          let t: f32 = q[k] - K[c * C + i, k]
+          d2 += t * t
+        }
+        let s: f32 = -0.5 * beta * d2
+        if s > m { m = s }
+      }
+    }
+  }
+  let W: f32 = 0.0
+  let opened: usize = 0
+  for k in 0..D { out[k] = 0.0 }
+  for c in 0..NC {
+    if ub[c] >= m - 28.0 {
+      opened += 1
+      for i in 0..C {
+        let d2: f32 = 0.0
+        for k in 0..D {
+          let t: f32 = q[k] - K[c * C + i, k]
+          d2 += t * t
+        }
+        let w: f32 = exp(-0.5 * beta * d2 - m)
+        W += w
+        for k in 0..D { out[k] += w * V[c * C + i, k] }
+      }
+    }
+  }
+  for k in 0..D { out[k] /= W }
+  stats[0] = m + log(W)
+  stats[1] = f32(opened) / f32(NC)
 }
 
 // XENO-MPPI control: K holds the isometric advantage embedding

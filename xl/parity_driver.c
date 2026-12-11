@@ -61,6 +61,38 @@ int main(void) {
     }
     printf("mppi: u* XL %.6f ref %.6f | err %.3e\n", ux, U / WW, fabs(ux - U / WW));
 
+    // KV attention pruning vs dense attention
+    float V[256 * 8], Aout[8], astats[2];
+    for (int i = 0; i < 256 * 8; i++) V[i] = rnd();
+    xl_kv_attention_pruned(x, K, V, Aout, astats, bb);
+    double am = -1e300;
+    for (int i = 0; i < 256; i++) {
+        double d2 = 0;
+        for (int k = 0; k < 8; k++) { double t = x[k] - K[i * 8 + k]; d2 += t * t; }
+        double s = -0.5 * bb * d2;
+        if (s > am) am = s;
+    }
+    double AW = 0, AO[8] = {0};
+    for (int i = 0; i < 256; i++) {
+        double d2 = 0;
+        for (int k = 0; k < 8; k++) { double t = x[k] - K[i * 8 + k]; d2 += t * t; }
+        double w = exp(-0.5 * bb * d2 - am);
+        AW += w;
+        for (int k = 0; k < 8; k++) AO[k] += w * V[i * 8 + k];
+    }
+    double eA = 0;
+    for (int k = 0; k < 8; k++) if (fabs(Aout[k] - AO[k] / AW) > eA) eA = fabs(Aout[k] - AO[k] / AW);
+    printf("kv_attn: out err %.3e | lnZ err %.3e | chunks opened %.1f%%\n",
+           eA, fabs(astats[0] - (am + log(AW))), 100.0 * astats[1]);
+
+    // peaked keys: chunk 0 sits on the query, the rest is far away -> pruning must trigger
+    for (int i = 0; i < 256; i++) {
+        for (int k = 0; k < 8; k++)
+            K[i * 8 + k] = (i < 16) ? x[k] + 0.01f * rnd() : x[k] + 5.0f + rnd();
+    }
+    xl_kv_attention_pruned(x, K, V, Aout, astats, bb);
+    printf("kv_attn peaked: chunks opened %.1f%%\n", 100.0 * astats[1]);
+
     float ub = xl_ub_ball(x, K, 1.5f, bb);
     double qn = 0, mn = 0, dot = 0;
     for (int k = 0; k < 8; k++) { qn += x[k] * x[k]; mn += K[k] * K[k]; dot += x[k] * K[k]; }

@@ -9,6 +9,7 @@ paper experiments:
 | `denoise` (exact Tweedie denoiser, ln Z, S, N_eff) | XENO-SCHRÖDINGER-FLOW | `scripts/xeno_schrodinger_flow.py` |
 | `ub_ball` (isometric `UB_ball,L2`) | XPv4 / both papers | same |
 | `mppi_control` (isometric advantage embedding) | XENO-MPPI | `scripts/xeno_mppi_pendulum.py` |
+| `kv_attention_pruned` (exact chunk pruning + softmax accumulation) | XENO-2765 LoopKV | `benchmarks/kv_attention_prune.c` |
 
 ## What is NOT in XL, and why
 XL has static shapes, no SVD, no dynamic rank, and no Python/torch model loading.
@@ -26,9 +27,12 @@ gcc -std=c11 -O3 -mavx2 -mfma -ffast-math -fopenmp-simd \
 
 Measured on this machine (2026-12-11, MinGW gcc, AVX2 Haswell), XL vs FP64 brute force:
 ```
-denoise: D* err 1.024e-07 | lnZ err 1.842e-07 | S err 1.236e-07 | Neff XL 4.2903 ref 4.2903
-mppi:    u* XL -0.106233 ref -0.106233 | err 5.008e-09
-ub_ball: XL -116.942841 ref -116.942827 | err 1.372e-05
+denoise:   D* err 1.024e-07 | lnZ err 1.842e-07 | S err 1.236e-07 | Neff XL 4.2903 ref 4.2903
+mppi:      u* XL -0.106233 ref -0.106233 | err 5.008e-09
+kv_attn:   out err 2.541e-08 | lnZ err 1.016e-05 | chunks opened 100.0% (generic data)
+kv_attn peaked: chunks opened 6.2% (chunk 0 on the query, rest far)
+ub_ball:   err 1.372e-05 (f32 sqrt rounding, relative ~1e-7)
 ```
-The `ub_ball` absolute error of 1.4e-5 on a value of -116.9 is f32 `sqrt` rounding
-(relative error ~1e-7), not an algorithmic difference.
+The KV pruning opens 100% of chunks on generic Gaussian data (the bound is loose there)
+and 6.2% on peaked data -- the same workload dependence measured in Python and C.
+`print(x)` / `newline()` were added to xeno-lang (`xlc.py`) so XL can output without a C driver.

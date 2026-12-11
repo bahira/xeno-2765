@@ -32,7 +32,17 @@ dense bf16 `F.linear`: CPU 3.278 ms vs GPU 0.137 ms (**24.0x**).
 - SPEAR on T4: XL flags exp 0.95x, softmax 1.09x, pareto 1.04x; at -O2 0.45-0.59x.
 - GPU-ready KV pruning: generic 0.30x (100% open), peaked **0.62x** (0.8% open, out err 1.5e-8).
   Still slower than one dense torch op on a T4 -- the honest limit of exact pruning here.
-- **The one FAIL**: the custom CUDA kernel cell could not compile because Colab has no
-  `ninja` (`RuntimeError: Ninja is required to load C++ extensions`). The kernel code
-  itself was never exercised. Fixed in the notebook: the cell now `pip install -q ninja`
-  before `load_inline`. **Not verified yet** -- it needs a re-run of that cell on T4.
+- The one FAIL was the custom CUDA cell: no `ninja` in Colab. The notebook now installs it.
+
+## Third run (with `ninja` installed): 14/14 PASS, but the custom kernel was WRONG
+The custom CUDA kernel compiled (95 s) and ran, yet its output did not match the dense
+reference: **out err 3.46 (generic), 1.91e-2 (peaked)**, and 100% chunks open in both.
+Root cause found by inspection and confirmed with a CPU emulation of the kernel indexing:
+`base = idx[c] * page` is already a KEY row, but the code indexed
+`K[base + t * 64 + k]`, i.e. row `idx[c] + t` instead of `idx[c] * page + t` -- wrong rows,
+and out of bounds for large chunk indices. Fixed to `K[(row0 + t) * 64 + k]` (same for V);
+a CPU emulation gives err 0 with the fix and 3.15 before it.
+Second issue: the notebook's "peaked" keys were `K.clone()` with 512 near keys, so the
+chunk bound could not prune (100% open). Now `randn + 8` with 512 keys near q, like the
+script. The cell now also reports FAIL when out err >= 1e-3 instead of always PASS.
+**Not yet verified on GPU** -- needs one more T4 run of the kernel cell.

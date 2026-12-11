@@ -63,6 +63,14 @@ RAM 13.6 GB, llama.cpp build 13112.
 - Speed varies run to run (50.7 / 55.6 / 53.1 tok/s) on a shared T4; the profile choice
   is stable.
 
+## Fourth run: GPU codec confirmed, EXL3 left off
+- GPU codec (torch on the T4, `device: cuda`): `ALL CHECKS PASS` -- torch decode == C
+  decode, roundtrip, and the GPU roundtrip are all exact on hardware.
+- The EXL3 probe was not run: the user disabled it (`RUN_EXL3 = False`, "too long" --
+  the exllamav3 build plus a 10-15 GB download). It stays in the notebook as an
+  opt-in cell, unverified on T4.
+- Best decode this run: 56.15 tok/s, accuracy 90 % (same two failures).
+
 ## Reading
 - The 35B MoE really runs on a T4 at ~55 tok/s with 32K context in 2-bit, ~12.6 GB VRAM.
 - The 90 % accuracy is on small checkable items; the two failures are real

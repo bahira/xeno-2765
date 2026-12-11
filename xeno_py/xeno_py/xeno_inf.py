@@ -6,10 +6,11 @@ its original bytes. ``forward`` calls ``xeno_v3_linear_fwd``, which decodes each
 row in registers and fuses it into the dot product, so the raw BF16 matrix is
 never materialised (``batch == 1`` = the decode path). On a CUDA tensor,
 ``forward`` takes the chunked path instead: rows are decoded in bounded chunks
-and the matmul runs on the device -- with ``in_features % 256 == 0`` the decode
-itself runs on the device too (``xeno_inf_gpu``, bit-exact torch port of the v3
-block codec), otherwise the C decoder does it on the host. The full dense
-matrix never exists on either side.
+on the host (C AVX2) and the matmul runs on the device. The decode can also run
+on the device (``_forward_chunked(..., device_decode=True)``,
+``xeno_inf_gpu``, bit-exact torch port), but on a T4 it is much slower than the
+C decode at these sizes, so it is opt-in. The full dense matrix never exists on
+either side.
 
     from xeno_py.xeno_inf import XenoInfLinear, replace_linear_with_xeno
     replace_linear_with_xeno(model, min_features=512)   # every nn.Linear
@@ -146,6 +147,9 @@ class XenoInfLinear(torch.nn.Module):
 
     # -- module protocol ---------------------------------------------------
     _HOST_BUFFERS = ("w_cmp", "row_offsets", "row_sizes")
+    # Opt-in: decode on the device too (bit-exact torch port). Correct but,
+    # measured on a T4, much slower than the C AVX2 host decode at model sizes.
+    device_decode = False
 
     def _apply(self, fn, *args, **kwargs):
         """Keep the packed weights in host RAM when the module moves to CUDA.
@@ -185,19 +189,22 @@ class XenoInfLinear(torch.nn.Module):
         ro = self.row_offsets if self.row_offsets.device.type == "cpu" else self.row_offsets.cpu()
         return decode_rows(wc, ro, r0, nrows, self.in_features, device)
 
-    def _forward_chunked(self, x, row_chunk=1024):
+    def _forward_chunked(self, x, row_chunk=1024, device_decode=False):
         """GPU path: bounded decode + matmul on the tensor's device.
 
-        With ``in_features % 256 == 0`` the decode itself runs on the device
-        (``xeno_inf_gpu``, bit-exact torch port of the v3 block codec); the tail
-        columns fall back to the C decoder on the host. Rows are processed in
-        chunks so the full dense matrix never exists (host or device).
+        By default rows are decoded by the C AVX2 codec on the host into a
+        pinned staging buffer (measured faster than any torch decode) and the
+        matmul runs on the device. ``device_decode=True`` moves the decode to
+        the device too when ``in_features % 256 == 0`` (``xeno_inf_gpu``,
+        bit-exact torch port); on a T4 it is correct but much slower than the
+        C decode at these sizes, so it is opt-in. Rows are processed in chunks
+        so the full dense matrix never exists (host or device).
         """
         orig = x.shape[:-1]
         x2 = x.detach().contiguous().view(-1, self.in_features)
         dev = x.device
         y = torch.zeros((x2.shape[0], self.out_features), dtype=torch.float32, device=dev)
-        gpu_decode = self.in_features % 256 == 0
+        gpu_decode = device_decode and self.in_features % 256 == 0
         stage = None
         if not gpu_decode:
             try:
@@ -224,7 +231,7 @@ class XenoInfLinear(torch.nn.Module):
         import torch.nn.functional as F
 
         if x.is_cuda:
-            return self._forward_chunked(x)
+            return self._forward_chunked(x, device_decode=self.device_decode)
         orig = x.shape[:-1]
         x2 = x.detach().float().contiguous().view(-1, self.in_features)
         y = torch.empty((x2.shape[0], self.out_features), dtype=torch.float32)

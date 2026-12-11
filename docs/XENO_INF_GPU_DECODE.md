@@ -29,7 +29,7 @@ sign/mantissa), `0x01` (4-entry palette, 2-bit), `0x02` (16-entry palette,
 order, exactly as the C decoder consumes them; `exp` wraps modulo 256 for
 `0x06`.
 
-## Verification (this machine, CPU, no GPU)
+## Verification
 
 `tests/test_xeno_inf_gpu.py` crafts one tensor per block mode (asserting the
 planner really picks that mode), decodes with `decode_rows(..., "cpu")` and
@@ -38,12 +38,17 @@ compares **bit-for-bit** with `XenoInfLinear.rehydrate()` (the C decoder):
 - 8/8 modes bit-exact;
 - a sub-range (`rows 7..107`) bit-exact, checking the host parse when starting
   mid-matrix;
-- `_forward_chunked` (5 chunks) matches the fused native path within the same
-  1e-2 bf16 tolerance as `F.linear` (the matmul accumulates in a different
-  order; the decoded weights themselves are bit-exact);
-- `cols % 256 != 0` raises `NotImplementedError` (tail path is C-only).
+- `_forward_chunked(..., device_decode=True)` (5 chunks) matches the fused
+  native path within the same 1e-2 bf16 tolerance as `F.linear` (the matmul
+  accumulates in a different order; the decoded weights themselves are
+  bit-exact);
+- `cols % 256 != 0` raises `NotImplementedError` (tail path is C-only);
+- moving the module (dtype/device) keeps `w_cmp` on the host as uint8.
 
-`17 passed` together with the existing `tests/test_xeno_inf.py`.
+`18 passed` together with the existing `tests/test_xeno_inf.py`.
+
+On the T4 the same check ran on hardware: `decode exact: True (device torch ==
+C, bit for bit)` for a real 1024x1024 model tensor.
 
 ## Limits
 
@@ -51,10 +56,13 @@ compares **bit-for-bit** with `XenoInfLinear.rehydrate()` (the C decoder):
   falls back to the C decoder on the host (pinned staging + device matmul), as
   before. The sub-block/tail path is not ported.
 - The block parse is a host numpy scan; it is cheap but not on the device.
-- **Not verified here**: actual CUDA execution (no GPU on this machine). The T4
-  notebook section 7 decodes the same matrix on the T4, asserts
-  `torch.equal` against the C decode, and reports both decode times. Until that
-  run, GPU speed is unmeasured; only correctness on CPU is proven.
+- **Measured on a T4: the torch device decode is much slower than the C AVX2
+  host decode** -- 581.8 ms cold (~8.5 ms per 1024x1024 linear steady state)
+  against 1.3 ms for the C decode of the same matrix. The per-block gather and
+  unpack are launch/bandwidth bound, and batch 1 gives the matmul nothing to
+  amortise the decode over. So `_forward_chunked` keeps the C host decode as the
+  default; device decode is opt-in (`device_decode=True`). A fused CUDA kernel
+  (not a torch op graph) would be needed to make the device decode win.
 
 ## Token/s: baseline vs XenoInfLinear
 
@@ -76,8 +84,17 @@ Local CPU measurements (this machine, not a GPU):
 | 2L h512 ffn1024 vocab4096 | 63.9 tok/s | 68.4 tok/s (1.07x) | 13.1 → 6.4 MB (49 %) |
 | 2L h128 ffn256 vocab1024 | 168.9 tok/s | 112.4 tok/s (0.67x) | 51 % |
 
+T4 measurement (12L h1024, 16 decode steps, device decode):
+
+| variant | tok/s | ms/token |
+|---------|-------|----------|
+| baseline (bf16 nn.Linear) | **81.71** | 12.24 |
+| XenoInfLinear, device decode | **1.40** | 716.28 |
+
+with `336.1 -> 191.9 MB` of block linears (**57.1 %**, 42.9 % saved). The next
+run also measures the host-decode variant (the new default).
+
 The ratio depends on shape and hardware (the decode cost is proportional to the
-weight elements, the matmul is not), so the T4 number from the notebook is the
-one that counts. Expect the codec to lose on speed at large sizes: it trades
-throughput for host RAM, and it is the only variant that can hold a model that
-does not fit.
+weight elements, the matmul is not). Expect the codec to lose on speed at large
+sizes: it trades throughput for host RAM, and it is the only variant that can
+hold a model that does not fit.

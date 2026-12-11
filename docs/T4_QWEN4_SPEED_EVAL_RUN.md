@@ -71,6 +71,32 @@ RAM 13.6 GB, llama.cpp build 13112.
   notebook to keep it light; only a short note remains, unverified on T4.
 - Best decode this run: 56.15 tok/s, accuracy 90 % (same two failures).
 
+## Fifth run (HEAD `c58ed9d`): full v3 GPU decode + tok/s benchmark
+| metric | value |
+|---|---|
+| winning profile | ALL-VRAM-32K-F16-MTP2 (warm probe 57.40 tok/s; MTP1 52.27) |
+| generation | TTFT 2.53 s cold / **0.12 s warm**, **51.0-51.2 tok/s** |
+| accuracy | **90 % (18/20)**, same two failures (`onex`->`onezx`, 5 vowels -> 3) |
+| XN27 on a 256 MB GGUF slice | 253.3 MB = **94.37 %**, 5.8 s, roundtrip bit-exact |
+| XenoInfLinear | in_proj_z 1024x1024: 72.22 %, max err **0.0**, 5.2 ms |
+| v3 decode (1024x1024), host C AVX2 | **1.3 ms** |
+| v3 decode (1024x1024), torch on the T4 | **581.8 ms cold** (~8.5 ms/linear steady state) |
+| device decode == C | **True** (bit for bit) |
+| GPU forward (device decode + matmul) | 121.6 ms, max err 0.0 |
+| GPU v7 codec | `ALL CHECKS PASS`; compress 325.41 ms, decompress 16.96 ms |
+| tok/s benchmark (12L h1024, 16 decode steps) | block linears **336.1 -> 191.9 MB (57.1 %)**, baseline **81.71 tok/s**, xeno device-decode **1.40 tok/s = 0.02x** |
+
+- The torch v3 decode is **correct but much slower** than the C AVX2 host decode on a T4
+  (the per-block gather/unpack is launch- and bandwidth-bound, and batch 1 gives the
+  matmul nothing to amortise the decode over). `_forward_chunked` therefore keeps the C
+  host decode as the default; the device decode is opt-in (`device_decode=True`,
+  `XenoInfLinear.device_decode`). The next run also measures the host-decode variant in
+  the tok/s table.
+- The decoder loop benchmark is a synthetic Qwen-shaped stack, not Qwen4: llama.cpp runs
+  the real model and our layers cannot be injected into it.
+- The codec's value is RAM (`57.1 %` of the block linears, `42.9 %` saved), not tok/s at
+  batch 1.
+
 ## Reading
 - The 35B MoE really runs on a T4 at ~55 tok/s with 32K context in 2-bit, ~12.6 GB VRAM.
 - The 90 % accuracy is on small checkable items; the two failures are real

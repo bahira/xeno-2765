@@ -171,12 +171,22 @@ def main():
           f"{xeno_lin/1e6:.1f} MB ({100*xeno_lin/base_lin:.1f} %) | all weights "
           f"{base_all/1e6:.1f} -> {xeno_all/1e6:.1f} MB")
     res = {}
-    for name, m in (("baseline", base), ("xeno", xeno)):
+    variants = [("baseline", base), ("xeno host-decode", xeno)]
+    for name, m in variants:
         tps, ms = bench(m, cfg, device, cfg.steps, cfg.warmup)
         res[name] = tps
-        print(f"{name:11s} : {tps:8.2f} tok/s | {ms:8.2f} ms/token")
-    print(f"speed       : {res['xeno']/res['baseline']:.2f}x  "
-          f"(RAM saved: {100*(1-xeno_lin/base_lin):.1f} % of block linears)")
+        print(f"{name:17s} : {tps:8.2f} tok/s | {ms:8.2f} ms/token")
+    if device.type == "cuda":
+        for m in xeno.modules():
+            if isinstance(m, XenoInfLinear):
+                m.device_decode = True
+        tps, ms = bench(xeno, cfg, device, cfg.steps, cfg.warmup)
+        res["xeno device-decode"] = tps
+        print(f"{'xeno device-decode':17s} : {tps:8.2f} tok/s | {ms:8.2f} ms/token")
+    print(f"speed       : xeno {res['xeno host-decode']/res['baseline']:.2f}x"
+          + (f", device-decode {res['xeno device-decode']/res['baseline']:.2f}x"
+             if "xeno device-decode" in res else "")
+          + f"  (RAM saved: {100*(1-xeno_lin/base_lin):.1f} % of block linears)")
 
 
 if __name__ == "__main__":

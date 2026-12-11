@@ -115,7 +115,7 @@ def test_forward_chunked_uses_torch_decode_and_matches_native():
     x = torch.randn(3, 512, dtype=torch.bfloat16)
     with torch.inference_mode():
         native = lin(x)
-        chunked = lin._forward_chunked(x, row_chunk=64)
+        chunked = lin._forward_chunked(x, row_chunk=64, device_decode=True)
     ref = torch.nn.functional.linear(x.float(), w.float())
     assert (chunked.float() - native.float()).abs().max() < 1e-2
     assert (chunked.float() - ref).abs().max() < 1e-2

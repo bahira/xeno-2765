@@ -67,8 +67,8 @@ RAM 13.6 GB, llama.cpp build 13112.
 - GPU codec (torch on the T4, `device: cuda`): `ALL CHECKS PASS` -- torch decode == C
   decode, roundtrip, and the GPU roundtrip are all exact on hardware.
 - The EXL3 probe was not run: the user disabled it (`RUN_EXL3 = False`, "too long" --
-  the exllamav3 build plus a 10-15 GB download). It stays in the notebook as an
-  opt-in cell, unverified on T4.
+  the exllamav3 build plus a 10-15 GB download). It was then removed from the
+  notebook to keep it light; only a short note remains, unverified on T4.
 - Best decode this run: 56.15 tok/s, accuracy 90 % (same two failures).
 
 ## Reading

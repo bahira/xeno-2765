@@ -16,6 +16,8 @@ Direct PyTorch / Transformers loading (ZERO .safetensors disk unpacking):
 CLI Usage:
   python qwen4_xnt.py pack    --shards 33
   python qwen4_xnt.py unpack  --shards 33            # optional safetensors rebuild
+  # any HF-style model: shard names/count come from its index, not from Qwen4
+  python qwen4_xnt.py pack --work ./my-model --index ./my-model/model.safetensors.index.json --shards 1-4
   python qwen4_xnt.py pack    --shards 33 --publish  # pack then upload
   python benchmarks/bench_xnt_load.py --file model-00001-of-00033.safetensors.xnt
 
@@ -49,6 +51,8 @@ SRC_REPO = "Qwen/Qwen4-35B-A3B"
 TOTAL_SHARDS = 33
 WORK = Path(__file__).resolve().parent / "qwen4-work"
 MAGIC = b"XNT1"
+# Filled by use_index(); empty means "reconstruct model-NNNNN-of-MMMMM names".
+SHARD_NAMES: List[str] = []
 
 
 def _np_dtypes():
@@ -81,7 +85,21 @@ def _native():
 
 
 def shard_name(i: int) -> str:
+    if SHARD_NAMES:
+        return SHARD_NAMES[i - 1]
     return f"model-{i:05d}-of-{TOTAL_SHARDS:05d}.safetensors"
+
+
+def use_index(path: Union[str, Path]) -> None:
+    """Take shard names and count from a ``model.safetensors.index.json``.
+
+    This is what makes the tool model-agnostic: nothing is hardcoded to Qwen4
+    once an index is provided.
+    """
+    global TOTAL_SHARDS, SHARD_NAMES
+    index = json.loads(Path(path).read_text(encoding="utf-8"))
+    SHARD_NAMES = sorted(set(index["weight_map"].values()))
+    TOTAL_SHARDS = len(SHARD_NAMES)
 
 
 def sha256(b) -> str:
@@ -546,9 +564,13 @@ def parse_shards(spec: str):
 
 
 def main():
+    global WORK, SRC_REPO
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["pack", "unpack", "bench"])
+    ap.add_argument("cmd", choices=["pack", "unpack", "export", "bench"])
     ap.add_argument("--shards", default="", help="shard range (pack/unpack)")
+    ap.add_argument("--work", help="directory holding the safetensors shards and .xnt outputs")
+    ap.add_argument("--index", help="model.safetensors.index.json (shard names and count)")
+    ap.add_argument("--repo", help="HF repo id to download missing shards from")
     ap.add_argument("--file", help="safetensors file to bench")
     ap.add_argument("--sample", type=int, default=0, help="bench only the N largest tensors")
     ap.add_argument("--repo-id", default="ichibanm/Qwen4-35B-A3B-XENO")
@@ -558,6 +580,12 @@ def main():
     token = os.environ.get("HF_TOKEN")
     if args.publish and not token:
         sys.exit("HF_TOKEN is not set")
+    if args.work:
+        WORK = Path(args.work)
+    if args.repo:
+        SRC_REPO = args.repo
+    if args.index:
+        use_index(args.index)
     WORK.mkdir(exist_ok=True)
     if args.cmd == "bench":
         if not args.file:
@@ -574,7 +602,7 @@ def main():
                 publish(p, args.repo_id, token)
                 (WORK / shard_name(n)).unlink(missing_ok=True)
                 p.unlink(missing_ok=True)
-        else:
+        else:  # unpack / export: rebuild plain safetensors
             unpack_shard(n)
 
 

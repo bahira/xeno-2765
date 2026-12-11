@@ -13,6 +13,19 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 option(XENO_BUILD_BENCHMARKS   "Build v3–v6 combos and benchmarks" ON)
 option(XENO_ENABLE_OPENMP      "Enable OpenMP parallel kernels"    ON)
 option(XENO_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(XENO_FORCE_SCALAR      "Disable AVX2 and build the portable scalar path" OFF)
+set(XENO_ARM64 OFF)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+    set(XENO_ARM64 ON)
+endif()
+if(XENO_ARM64 OR XENO_FORCE_SCALAR)
+    # The CMake/CTest suite is x86-only: its sources use AVX2 intrinsics without
+    # a scalar fallback. The Arm64 path today is the xeno_py codec + .xnt loader,
+    # built by xeno_py's own setup.py.
+    message(STATUS "[XENO] Portable mode: skipping the AVX2-only CMake/CTest suite.")
+    message(STATUS "[XENO] Use the xeno_py codec / .xnt loader; see recipes/dgx-spark/README.md")
+    return()
+endif()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(XENO_HAS_OPENMP OFF)

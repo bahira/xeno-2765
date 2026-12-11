@@ -5,10 +5,11 @@ packed row by row and the dense copy is dropped, so the layer holds ~63-72 % of
 its original bytes. ``forward`` calls ``xeno_v3_linear_fwd``, which decodes each
 row in registers and fuses it into the dot product, so the raw BF16 matrix is
 never materialised (``batch == 1`` = the decode path). On a CUDA tensor,
-``forward`` takes the chunked path instead: rows are decoded on the host in
-bounded chunks (pinned staging) and the matmul runs on the device -- the v3
-codec has no CUDA port, so the compute moves to the GPU, not the decode, and
-the full dense matrix still never exists on either side.
+``forward`` takes the chunked path instead: rows are decoded in bounded chunks
+and the matmul runs on the device -- with ``in_features % 256 == 0`` the decode
+itself runs on the device too (``xeno_inf_gpu``, bit-exact torch port of the v3
+block codec), otherwise the C decoder does it on the host. The full dense
+matrix never exists on either side.
 
     from xeno_py.xeno_inf import XenoInfLinear, replace_linear_with_xeno
     replace_linear_with_xeno(model, min_features=512)   # every nn.Linear
@@ -155,26 +156,46 @@ class XenoInfLinear(torch.nn.Module):
             self.row_offsets[r0:].data_ptr(),
             nrows, self.in_features, out_u16.data_ptr())
 
-    def _forward_chunked(self, x, row_chunk=1024):
-        """GPU path: bounded host decode + matmul on the tensor's device.
+    def _decode_rows_torch(self, r0, nrows, device):
+        """Decode rows [r0, r0+nrows) on ``device`` with the torch v3 decoder.
 
-        The v3 codec is CPU (AVX2), so rows are decoded on the host in chunks of
-        ``row_chunk`` into a pinned staging buffer, copied to the device and
-        multiplied there; the full dense matrix never exists (host or device).
+        Same bit-exact result as ``_decode_rows`` for ``in_features % 256 == 0``;
+        the block parse stays on the host, the per-element work runs on the
+        device (CUDA when available).
+        """
+        from .xeno_inf_gpu import decode_rows
+
+        wc = self.w_cmp if self.w_cmp.device.type == "cpu" else self.w_cmp.cpu()
+        ro = self.row_offsets if self.row_offsets.device.type == "cpu" else self.row_offsets.cpu()
+        return decode_rows(wc, ro, r0, nrows, self.in_features, device)
+
+    def _forward_chunked(self, x, row_chunk=1024):
+        """GPU path: bounded decode + matmul on the tensor's device.
+
+        With ``in_features % 256 == 0`` the decode itself runs on the device
+        (``xeno_inf_gpu``, bit-exact torch port of the v3 block codec); the tail
+        columns fall back to the C decoder on the host. Rows are processed in
+        chunks so the full dense matrix never exists (host or device).
         """
         orig = x.shape[:-1]
         x2 = x.detach().float().contiguous().view(-1, self.in_features)
         dev = x.device
         y = torch.zeros((x2.shape[0], self.out_features), dtype=torch.float32, device=dev)
-        try:
-            stage = torch.empty((row_chunk, self.in_features), dtype=torch.bfloat16,
-                                pin_memory=(dev.type == "cuda"))
-        except RuntimeError:  # pinned allocation unavailable
-            stage = torch.empty((row_chunk, self.in_features), dtype=torch.bfloat16)
+        gpu_decode = self.in_features % 256 == 0
+        stage = None
+        if not gpu_decode:
+            try:
+                stage = torch.empty((row_chunk, self.in_features), dtype=torch.bfloat16,
+                                    pin_memory=(dev.type == "cuda"))
+            except RuntimeError:  # pinned allocation unavailable
+                stage = torch.empty((row_chunk, self.in_features), dtype=torch.bfloat16)
         for r0 in range(0, self.out_features, row_chunk):
             nrows = min(row_chunk, self.out_features - r0)
-            self._decode_rows(r0, nrows, stage[:nrows].view(torch.uint16))
-            w = stage[:nrows].to(dev, non_blocking=True).float()
+            if gpu_decode:
+                w = self._decode_rows_torch(r0, nrows, dev).float()
+            else:
+                self._decode_rows(r0, nrows, stage[:nrows].view(torch.uint16))
+                w = stage[:nrows].to(dev, non_blocking=True).float()
             y[:, r0:r0 + nrows] = x2 @ w.T
         if self.bias is not None:
             y = y + self.bias.to(dev)

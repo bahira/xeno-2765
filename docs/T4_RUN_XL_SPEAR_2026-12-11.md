@@ -24,3 +24,15 @@ honest reading of them.
    65536x64 matmul.
 3. **Plato cell failed** with an HF `OSError`: the script forced `local_files_only=True`.
    Fixed: `XENO_LOCAL_ONLY=0` now allows the download (default stays offline).
+
+## Second run (complete notebook, 14 cells): 13/14 PASS
+Same environment. Reproduced numbers: parity driver identical (denoise 1.0e-7, MPPI 5.0e-9,
+KV 2.5e-8, bf16 0/128, topk 0/8, peel spike 15 vs 15); Plato now passes (download allowed);
+dense bf16 `F.linear`: CPU 3.278 ms vs GPU 0.137 ms (**24.0x**).
+- SPEAR on T4: XL flags exp 0.95x, softmax 1.09x, pareto 1.04x; at -O2 0.45-0.59x.
+- GPU-ready KV pruning: generic 0.30x (100% open), peaked **0.62x** (0.8% open, out err 1.5e-8).
+  Still slower than one dense torch op on a T4 -- the honest limit of exact pruning here.
+- **The one FAIL**: the custom CUDA kernel cell could not compile because Colab has no
+  `ninja` (`RuntimeError: Ninja is required to load C++ extensions`). The kernel code
+  itself was never exercised. Fixed in the notebook: the cell now `pip install -q ninja`
+  before `load_inline`. **Not verified yet** -- it needs a re-run of that cell on T4.

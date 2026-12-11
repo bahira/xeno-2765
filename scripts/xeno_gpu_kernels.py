@@ -34,20 +34,16 @@ def kv_attention_pruned(q, K, V, page=64, beta=180.0, delta=28.0):
     dmin = (q - mu).norm(dim=1).sub(R).clamp_min(0)
     ub = -0.5 * beta * dmin * dmin                      # [NC] certified upper bounds
 
-    # Lazy exact peak discovery, batched: start from the best-bound chunk, then each
-    # round scores (vectorized) every not-yet-opened chunk whose bound can still reach
-    # m - delta. m only grows, so skips stay certified; the loop converges in a few rounds.
-    order = torch.argsort(ub, descending=True)
-    m = (-0.5 * beta * ((q - Kc[order[0]]) ** 2).sum(1)).max()
-    open_c = torch.zeros(NC, dtype=torch.bool, device=q.device)
-    open_c[order[0]] = True
-    while True:
-        mask = (ub >= m - delta) & ~open_c
-        if not bool(mask.any()):
-            break
-        m = torch.maximum(m, (-0.5 * beta * ((q - Kc[mask]) ** 2).sum(2)).max())
-        open_c |= mask
-    open_c &= ub >= m - delta                      # drop what m has since outgrown
+    # Exact peak discovery in exactly two scoring rounds (no per-iteration sync):
+    #   round 1: the best-bound chunk gives a true score m1;
+    #   round 2: every chunk with UB >= m1 - delta (the only ones that can still matter)
+    #            is scored once, giving m2 >= m1. Chunks outside have UB < m1-delta <= m2-delta.
+    c0 = int(ub.argmax())
+    m = (-0.5 * beta * ((q - Kc[c0]) ** 2).sum(1)).max()
+    mask = ub >= m - delta
+    mask[c0] = True
+    m = torch.maximum(m, (-0.5 * beta * ((q - Kc[mask]) ** 2).sum(2)).max())
+    open_c = ub >= m - delta
     s_all = -0.5 * beta * ((q - Kc[open_c]) ** 2).sum(2)
     w = torch.exp(s_all - m)                           # [n_open, page]
     out = (w.flatten()[:, None] * Vc[open_c].reshape(-1, D)).sum(0) / w.sum()

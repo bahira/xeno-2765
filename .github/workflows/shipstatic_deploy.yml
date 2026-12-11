@@ -1,0 +1,23 @@
+name: Deploy Benchmark & Commercial Teaser to ShipStatic
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/sponsor_landing.html'
+      - '.github/workflows/shipstatic_deploy.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare dist bundle
+        run: |
+          mkdir -p dist
+          cp docs/sponsor_landing.html dist/index.html
+      - name: Deploy to ShipStatic
+        env:
+          SHIPSTATIC_TOKEN: ${{ secrets.SHIPSTATIC_TOKEN }}
+        run: npx -y @shipstatic/ship ./dist

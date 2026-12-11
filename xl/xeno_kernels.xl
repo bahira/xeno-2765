@@ -70,6 +70,75 @@ fn ub_ball(x: f32[D], mu: f32[D], R: f32, beta: f32) -> f32 {
   return -0.5 * beta * d * d
 }
 
+// BF16 round-to-nearest-even (xeno_core.h: xeno_f32_to_bf16) and back.
+@export
+fn bf16_round(x: f32) -> u16 {
+  let u: u32 = bits_f32(x)
+  u += 0x7FFF + ((u >> 16) & 1)
+  return u16(u >> 16)
+}
+
+@export
+fn bf16_unround(b: u16) -> f32 {
+  return from_bits_f32(u32(b) << 16)
+}
+
+// SPEAR causal KV eviction score: score[t] = 4.5*S_t + A_t + R_t
+// (xeno_loopkv_evict_scores_f32; S = sink, A = normalized attention sum,
+//  R = normalized recency, +1 inside the recent window).
+@export
+fn evict_scores(attn_sum: f32[N], attn_recent: f32[N], scores: f32[N], sink_tokens: usize, recent_window: usize) -> void {
+  let max_a: f32 = 1e-12
+  let max_r: f32 = 1e-12
+  for t in 0..N {
+    if attn_sum[t] > max_a { max_a = attn_sum[t] }
+    if attn_recent[t] > max_r { max_r = attn_recent[t] }
+  }
+  let inv_a: f32 = 1.0 / max_a
+  let inv_r: f32 = 1.0 / max_r
+  let recent_start: usize = N > recent_window ? N - recent_window : 0
+  for t in 0..N {
+    let s_term: f32 = t < sink_tokens ? 4.5 : 0.0
+    let a_term: f32 = attn_sum[t] * inv_a
+    let r_term: f32 = attn_recent[t] * inv_r
+    if t >= recent_start {
+      r_term = 1.0 + attn_recent[t] * inv_r
+    }
+    scores[t] = s_term + a_term + r_term
+  }
+}
+
+// 1-Spike Peel page metadata (xeno_loopkv_build_l2_pages): centroid, full radius and
+// peeled radius (second-farthest point). meta = [r_full, r_peeled, spike_idx].
+@export
+fn spike_peel(keys: f32[N][D], mu_out: f32[D], meta: f32[3]) -> void {
+  for k in 0..D { mu_out[k] = 0.0 }
+  for i in 0..N {
+    for k in 0..D { mu_out[k] += keys[i, k] }
+  }
+  for k in 0..D { mu_out[k] /= f32(N) }
+  let max1: f32 = -1.0
+  let max2: f32 = 0.0
+  let spike: usize = 0
+  for i in 0..N {
+    let d2: f32 = 0.0
+    for k in 0..D {
+      let t: f32 = keys[i, k] - mu_out[k]
+      d2 += t * t
+    }
+    if d2 > max1 {
+      max2 = max1 > 0.0 ? max1 : 0.0
+      max1 = d2
+      spike = i
+    } else if d2 > max2 {
+      max2 = d2
+    }
+  }
+  meta[0] = 1.00001 * sqrt(max1 > 0.0 ? max1 : 0.0)
+  meta[1] = 1.00001 * sqrt(max2 > 0.0 ? max2 : 0.0)
+  meta[2] = f32(spike)
+}
+
 // Exact KV attention pruning (XENO-2765 LoopKV core): chunk bounds with the isometric
 // UB_ball,L2, peak probe inside the best-bounded chunk, e^-28 certified cutoff, then a
 // softmax-weighted accumulation over the surviving chunks only.

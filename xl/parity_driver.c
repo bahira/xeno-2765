@@ -10,6 +10,21 @@ static float rnd(void) {
     return (float)((st >> 8) & 0xFFFF) / 65535.0f - 0.5f;
 }
 
+/* Value-based round-to-nearest-even to bf16: independent from the bit trick under test. */
+static unsigned short ref_bf16(float f) {
+    unsigned u;
+    memcpy(&u, &f, 4);
+    unsigned short hi = (unsigned short)(u >> 16), lo = (unsigned short)(hi + 1);
+    float fhi, flo;
+    unsigned a = (unsigned)hi << 16, b = (unsigned)lo << 16;
+    memcpy(&fhi, &a, 4);
+    memcpy(&flo, &b, 4);
+    double dh = fabs((double)f - fhi), dl = fabs((double)f - flo);
+    if (dh < dl) return hi;
+    if (dl < dh) return lo;
+    return (hi & 1) ? lo : hi;
+}
+
 int main(void) {
     float x[8], K[256 * 8], u[256], Dstar[8], stats[4];
     for (int k = 0; k < 8; k++) x[k] = 2.0f * rnd();
@@ -92,6 +107,52 @@ int main(void) {
     }
     xl_kv_attention_pruned(x, K, V, Aout, astats, bb);
     printf("kv_attn peaked: chunks opened %.1f%%\n", 100.0 * astats[1]);
+
+    // bf16 rounding vs an independent value-based RNE reference
+    int eB = 0;
+    for (int i = 0; i < 64; i++) {
+        float v = 4.0f * rnd();
+        if (xl_bf16_round(v) != ref_bf16(v)) eB++;
+        if (xl_bf16_unround(xl_bf16_round(v)) != xl_bf16_unround(ref_bf16(v))) eB++;
+    }
+    printf("bf16: mismatches %d/128\n", eB);
+
+    // eviction score 4.5S + A + R
+    float asum[256], arec[256], xsc[256];
+    for (int t = 0; t < 256; t++) { asum[t] = fabsf(rnd()); arec[t] = fabsf(rnd()); }
+    xl_evict_scores(asum, arec, xsc, 8, 32);
+    double ma = 1e-12, mr = 1e-12;
+    for (int t = 0; t < 256; t++) { if (asum[t] > ma) ma = asum[t]; if (arec[t] > mr) mr = arec[t]; }
+    int rs = 256 > 32 ? 256 - 32 : 0;
+    double eE = 0;
+    for (int t = 0; t < 256; t++) {
+        double s = (t < 8) ? 4.5 : 0.0;
+        double a = asum[t] / ma;
+        double r = (t >= rs) ? 1.0 + arec[t] / mr : arec[t] / mr;
+        double d = fabs(xsc[t] - (s + a + r));
+        if (d > eE) eE = d;
+    }
+    printf("evict: max err %.3e\n", eE);
+
+    // 1-Spike Peel: centroid, r_full, r_peeled, spike index
+    float mu[8], meta[3];
+    xl_spike_peel(K, mu, meta);
+    double mref[8] = {0};
+    for (int i = 0; i < 256; i++) for (int k = 0; k < 8; k++) mref[k] += K[i * 8 + k];
+    for (int k = 0; k < 8; k++) mref[k] /= 256.0;
+    double m1 = -1, m2 = 0;
+    int sp = 0;
+    for (int i = 0; i < 256; i++) {
+        double d2 = 0;
+        for (int k = 0; k < 8; k++) { double t = K[i * 8 + k] - mref[k]; d2 += t * t; }
+        if (d2 > m1) { m2 = m1 > 0 ? m1 : 0; m1 = d2; sp = i; }
+        else if (d2 > m2) m2 = d2;
+    }
+    double eP = 0;
+    for (int k = 0; k < 8; k++) if (fabs(mu[k] - mref[k]) > eP) eP = fabs(mu[k] - mref[k]);
+    printf("peel: mu err %.3e | r_full err %.3e | r_peeled err %.3e | spike %d vs %d\n",
+           eP, fabs(meta[0] - 1.00001 * sqrt(m1 > 0 ? m1 : 0)),
+           fabs(meta[1] - 1.00001 * sqrt(m2 > 0 ? m2 : 0)), (int)meta[2], sp);
 
     float ub = xl_ub_ball(x, K, 1.5f, bb);
     double qn = 0, mn = 0, dot = 0;

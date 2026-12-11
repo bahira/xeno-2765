@@ -1,0 +1,72 @@
+// GPU-target variant of xl/xeno_kernels.xl: the CUDA backend of xlc_gpu.py only
+// accepts void @export functions, so scalars are returned through out parameters.
+// Generate: python xlc_gpu.py xl/xeno_kernels_gpu.xl --target cuda -o build/xl/xeno_kernels.cu
+//
+// NOTE: this file is emitted to CUDA, not executed here (no nvcc, no GPU on this machine).
+// The runnable GPU path is scripts/xeno_gpu_kernels.py (torch CUDA), verified on CPU.
+
+const N: usize = 256
+const D: usize = 8
+const C: usize = 16
+const NC: usize = N / C
+
+@export
+fn gpu_denoise(x: f32[D], K: f32[N][D], Dstar: f32[D], stats: f32[4], sigma: f32) -> void {
+  let beta: f32 = 1.0 / (sigma * sigma)
+  let m: f32 = -3.4e38
+  for i in 0..N {
+    let d2: f32 = 0.0
+    for k in 0..D {
+      let t: f32 = x[k] - K[i, k]
+      d2 += t * t
+    }
+    let s: f32 = -0.5 * beta * d2
+    if s > m { m = s }
+  }
+  let W: f32 = 0.0
+  let E: f32 = 0.0
+  for k in 0..D { Dstar[k] = 0.0 }
+  for i in 0..N {
+    let d2: f32 = 0.0
+    for k in 0..D {
+      let t: f32 = x[k] - K[i, k]
+      d2 += t * t
+    }
+    let s: f32 = -0.5 * beta * d2
+    let w: f32 = exp(s - m)
+    W += w
+    E += w * (m - s)
+    for k in 0..D { Dstar[k] += w * K[i, k] }
+  }
+  for k in 0..D { Dstar[k] /= W }
+  stats[0] = m + log(W)
+  stats[1] = log(W) + E / W
+  stats[2] = exp(stats[1])
+}
+
+@export
+fn gpu_mppi_control(x: f32[D], K: f32[N][D], u: f32[N], ustar: f32[1], beta: f32) -> void {
+  let m: f32 = -3.4e38
+  for i in 0..N {
+    let d2: f32 = 0.0
+    for k in 0..D {
+      let t: f32 = x[k] - K[i, k]
+      d2 += t * t
+    }
+    let s: f32 = -0.5 * beta * d2
+    if s > m { m = s }
+  }
+  let W: f32 = 0.0
+  let U: f32 = 0.0
+  for i in 0..N {
+    let d2: f32 = 0.0
+    for k in 0..D {
+      let t: f32 = x[k] - K[i, k]
+      d2 += t * t
+    }
+    let w: f32 = exp(-0.5 * beta * d2 - m)
+    W += w
+    U += w * u[i]
+  }
+  ustar[0] = U / W
+}

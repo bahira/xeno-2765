@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.1 (2026-12-12)
 
 - Mode `0x08`: 2-bit index into a 4-value full-bf16 palette (73 B / 256
   weights). Ternary `{-1,0,+1}` blocks land there and are the first case where
@@ -10,9 +10,10 @@
   logit delta, prefill and decode time.
 - `bench_tok_s.py --ternary` and a corrected memory ratio (the denominator no
   longer counts the untouched dense `lm_head`).
-- `examples/quickstart.py`, `CITATION.cff`.
+- `examples/quickstart.py`, `CITATION.cff`, `docs/BUILD.md`.
+- Published on PyPI: sdist + win_amd64 wheel.
 
-## 0.9.1
+## 0.9.0
 
 - `.xnt` streaming loader: 2.0-2.2x faster in-place decode, bit-exact.
 - `XenoInfLinear` as a real `nn.Module`, swappable into a model.

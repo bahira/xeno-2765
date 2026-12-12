@@ -1,0 +1,47 @@
+name: OmniBridge Reusable Callback
+
+on:
+  workflow_call:
+    inputs:
+      job_id:
+        required: true
+        type: string
+      status:
+        required: true
+        type: string
+      log_text:
+        required: false
+        type: string
+        default: ""
+    secrets:
+      GEMINI_BRIDGE_URL:
+        required: true
+      GEMINI_BRIDGE_SECRET:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  callback:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post Result to OmniBridge
+        env:
+          BRIDGE_URL: ${{ secrets.GEMINI_BRIDGE_URL }}
+          BRIDGE_SECRET: ${{ secrets.GEMINI_BRIDGE_SECRET }}
+          JOB_ID: ${{ inputs.job_id }}
+          STATUS: ${{ inputs.status }}
+          LOG_TEXT: ${{ inputs.log_text }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          jq -n \
+            --arg secret "$BRIDGE_SECRET" \
+            --arg job_id "$JOB_ID" \
+            --arg status "$STATUS" \
+            --arg run_url "$RUN_URL" \
+            --arg log "$LOG_TEXT" \
+            '{secret: $secret, job_id: $job_id, status: $status, run_url: $run_url, log: $log}' \
+          | curl -sS -L -X POST "$BRIDGE_URL" \
+              -H "Content-Type: application/json" \
+              -d @-

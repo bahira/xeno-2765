@@ -87,6 +87,12 @@ Two headline numbers were re-run on a fresh host instead of being restated:
   a real `nn.Module` (the `validate_issue13` copy was not, so it could not be
   swapped into a model) and `.xnt` shards can feed it directly without ever
   materialising the dense matrix: `qwen4_xnt.attach_xnt_shard(model, shard)`.
+- **Ternary weights (`Mode 0x08`, `bench_tok_s.py --ternary`)** — the one case
+  where the packed layer beats dense at batch 1 on CPU: a 2-bit index into a
+  4-value full-bf16 palette (73 B per 256 weights, ~2.28 bit/weight). On a 12L
+  h1024 decoder, `{-1,0,+1}` weights run **`1.33–1.51×`** faster than dense bf16
+  while saving **`85.1%`** of the block-linear bytes; batch 16 ≈ 6×, batch 128
+  ≈ 11–13×. Documented in [`docs/XENO_INF_GPU_DECODE.md`](docs/XENO_INF_GPU_DECODE.md).
 - **Self-speculative decoding** — `benchmarks/RESULTS_SELFSPEC_CPU.md`
   (assembled `Qwen2ForCausalLM`, real generation/KV/RoPE, random weights):
   Prompt-Lookup **`2.10×`** (100 % accept) / **`1.83×`** (78 % accept) / **`4.74×`**

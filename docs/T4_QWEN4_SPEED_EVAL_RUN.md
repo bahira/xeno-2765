@@ -112,6 +112,17 @@ RAM 13.6 GB, llama.cpp build 13112.
 - So even the host-decode path is ~12x slower per token: 84 linears x ~0.8 ms of decode
   is already ~67 ms/token, before copies and conversions. The decode cost is per weight
   element, the matmul per weight element AND token, so batch 1 cannot amortise it.
+
+## Seventh run (HEAD `c84092b`): sweep crashed (SIGSEGV)
+- `bench_tok_s.py` exited with signal 11 (`"tok_s": {"exit": -11, "lines": []}`): the
+  per-module pinned staging cache times 84 layers times the sweep's 4096-row chunks
+  reserved gigabytes of pinned memory. A second hazard was a real race: the async
+  pinned-to-device copy could still read the stage while the next chunk overwrote it.
+- Fixed: one shared staging buffer per shape (module-level cache, pinned only below
+  64 MB) and a CUDA event that the next decode waits on before reusing it.
+- Everything else in that run was fine: Qwen4 53.84-53.87 tok/s, accuracy 90 %, codec
+  `ALL CHECKS PASS`, v3 device decode bit-exact (461.5 ms vs 0.8 ms host).
+- Not verified: the fixed sweep on T4 (next run).
 - Two overheads were then removed: pinned staging is now cached per module instead of
   being allocated (cudaHostAlloc) on every forward call, and `bench_tok_s.py` now also
   runs a linear micro-benchmark across batch sizes to show where the codec wins.

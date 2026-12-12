@@ -188,7 +188,10 @@ def main():
              if "xeno device-decode" in res else "")
           + f"  (RAM saved: {100*(1-xeno_lin/base_lin):.1f} % of block linears)")
     if device.type == "cuda":  # row_chunk only drives the GPU path
-        sweep(xeno, cfg, device)
+        try:
+            sweep(xeno, cfg, device)
+        except Exception as e:  # a broken experiment must not hide the rest
+            print(f"sweep failed: {type(e).__name__}: {e}")
     micro(device)
 
 

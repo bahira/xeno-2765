@@ -34,6 +34,8 @@ __all__ = ["XenoInfLinear", "load_spear_lib", "replace_linear_with_xeno",
            "packed_row_stride"]
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+# Shared pinned staging buffers for the GPU path, keyed by (rows, cols, pinned).
+_STAGE = {}
 _REPO = os.path.dirname(os.path.dirname(_HERE))
 _LIBNAME = "xeno_spear_v3.dll" if sys.platform == "win32" else "libxeno_spear_v3.so"
 
@@ -192,17 +194,22 @@ class XenoInfLinear(torch.nn.Module):
         return decode_rows(wc, ro, r0, nrows, self.in_features, device)
 
     def _stage(self, nrows, dev):
-        """Cached pinned staging buffer: allocating pinned memory per forward
-        call is expensive (cudaHostAlloc) and dominated the GPU path."""
-        key = (nrows, self.in_features, dev.type)
-        buf = getattr(self, "_stage_buf", None)
-        if buf is None or getattr(self, "_stage_key", None) != key:
+        """Shared pinned staging buffer (one per shape, not per layer).
+
+        Pinned memory is a scarce resource: a per-module cache times 84 layers
+        times a large row_chunk reserved gigabytes and crashed the T4 run.
+        Layers run sequentially, so one buffer per shape is enough.
+        """
+        pinned = dev.type == "cuda" and nrows * self.in_features * 2 <= (64 << 20)
+        key = (nrows, self.in_features, pinned)
+        buf = _STAGE.get(key)
+        if buf is None:
             try:
                 buf = torch.empty((nrows, self.in_features), dtype=torch.bfloat16,
-                                  pin_memory=(dev.type == "cuda"))
+                                  pin_memory=pinned)
             except RuntimeError:  # pinned allocation unavailable
                 buf = torch.empty((nrows, self.in_features), dtype=torch.bfloat16)
-            self._stage_buf, self._stage_key = buf, key
+            _STAGE[key] = buf
         return buf
 
     def _forward_chunked(self, x, row_chunk=1024, device_decode=False):
@@ -222,13 +229,19 @@ class XenoInfLinear(torch.nn.Module):
         y = torch.zeros((x2.shape[0], self.out_features), dtype=torch.float32, device=dev)
         gpu_decode = device_decode and self.in_features % 256 == 0
         stage = None if gpu_decode else self._stage(row_chunk, dev)
+        prev_ev = None  # copy of the previous chunk must finish before the stage is reused
         for r0 in range(0, self.out_features, row_chunk):
             nrows = min(row_chunk, self.out_features - r0)
             if gpu_decode:
                 w = self._decode_rows_torch(r0, nrows, dev)
             else:
+                if prev_ev is not None:
+                    prev_ev.synchronize()
                 self._decode_rows(r0, nrows, stage[:nrows].view(torch.uint16))
                 w = stage[:nrows].to(dev, non_blocking=True)
+                if dev.type == "cuda":
+                    prev_ev = torch.cuda.Event()
+                    prev_ev.record()
             # Same dtype on both sides: a bf16 model gets bf16 tensor cores,
             # an fp32 input keeps an fp32 matmul (weights are bf16 either way).
             y[:, r0:r0 + nrows] = x2 @ w.to(x2.dtype).T

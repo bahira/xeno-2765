@@ -1,0 +1,32 @@
+name: Bug report
+description: Something crashes, mismatches, or gives a wrong number
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command, the output, and what you expected instead.
+    validations:
+      required: true
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU / ISA
+      placeholder: e.g. Intel Haswell, AVX2+FMA (no AVX-512)
+  - type: input
+    id: os
+    attributes:
+      label: OS and compiler
+      placeholder: e.g. Windows 11, MinGW64 gcc 15.2 / Ubuntu 24.04, gcc 13
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: The exact command(s) that reproduce it.
+      render: shell
+  - type: textarea
+    id: log
+    attributes:
+      label: Error output
+      render: shell

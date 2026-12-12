@@ -1,0 +1,20 @@
+name: Feature request
+description: Propose a feature, an integration, or a benchmark
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do that XENO does not support yet?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed solution
+  - type: textarea
+    id: evidence
+    attributes:
+      label: How would we verify it?
+      description: A benchmark, a test, or a bit-exactness check that proves it works.

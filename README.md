@@ -2,6 +2,10 @@
 
 # ⚡ XENO × SuperSpear (`v0.9.1`)
 
+[![CI](https://github.com/bahira/xeno-2765/actions/workflows/ci.yml/badge.svg)](https://github.com/bahira/xeno-2765/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/xenocodec.svg)](https://pypi.org/project/xenocodec/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **Bit-exact lossless compression, 1M-token exact retrieval & pure-C SIMD training/inference (`memcmp == 0`).**
 Zero accuracy loss. Zero hidden asterisks. Full negative controls published.
 
@@ -45,7 +49,9 @@ or model-editing project, and this repository does not claim to be one.
 
 ## Streaming `.xnt` load
 
-`qwen4_xnt.py` streams `.xnt` shards straight into PyTorch / `transformers` memory
+To get plain `.safetensors` back from a `.xnt` model:
+`python qwen4_xnt.py unpack --shards 1-33` (needs ~114 GB of free disk for
+Qwen4). `qwen4_xnt.py` streams `.xnt` shards straight into PyTorch / `transformers` memory
 (`0 B` of unpacked `.safetensors` on disk). The loader decodes
 **in place** into the destination `torch.bfloat16` storage (no NumPy staging, no
 `bytes()`/`bytearray()` copies of every mmap slice, SHA-256 computed from a

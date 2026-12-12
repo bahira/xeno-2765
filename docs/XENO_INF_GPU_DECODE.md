@@ -182,14 +182,20 @@ CPU, this machine:
 |-------|---------|---------|----------------|--------|---------|------------|
 | Qwen2.5-0.5B-Instruct | 168 | 715.7 → 518.7 MB (27.5 % saved) | 0.34 (scale 19.4) | equal | **1.36x** | 0.74x |
 | Bitnet-Llama-105M | 42 | 113.2 → 81.4 MB (28.1 % saved) | 0.031 (scale 13.8) | equal | **1.12x** | 0.25x |
+| microsoft/bitnet-b1.58-2B-4T (linears only) | 210 | 4168.1 → 586.7 MB (85.9 % saved) | per-layer 1.95e-3 (scale 276) | n/a | n/a | n/a |
 
 - The weights are bit-exact (`rehydrate()` == the dense weight); the logit delta
   is bf16 accumulation order, growing smoothly with depth (per-layer relative
   error 1e-5..1e-3, layer 0 exact). It is not a decode error.
 - Prefill (batch = prompt length) is faster than dense on both models; single-token
   decode stays slower on bf16 models, as the batch-1 table above predicts.
+- **microsoft/bitnet-b1.58-2B-4T is the literal ternary case**: the official
+  checkpoint stores the linears as U8 int2 (`{-1,0,1}`, 4 per byte, per-tensor
+  `weight_scale`). Unpacked with the transformers convention, **97.5 % of blocks
+  hit mode `0x08`** (2.5 % `0x05` sparse) and the packed size is 14.1 % of the
+  dense bf16, i.e. 85.9 % saved. The per-layer linear output differs from dense
+  bf16 by 1.95e-3 on a 276-scale output (~7e-6 relative). Only the linears were
+  packed (not a full-model forward), so no logits/argmax row is reported.
 - **Bitnet-Llama-105M is not stored as literal ternary values**: it has ~570
   distinct values per row (scaled ternary, not `{-1,0,+1}`), so no block hits mode
-  `0x08`; the planner picks `0x07` for 99.8 % of blocks. The ternary mode is
-  verified on synthetic `{-1,0,1}` tensors and with `bench_tok_s.py --ternary`,
-  not on that checkpoint.
+  `0x08`; the planner picks `0x07` for 99.8 % of blocks.

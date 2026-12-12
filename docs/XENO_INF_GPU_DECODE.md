@@ -170,3 +170,26 @@ those bytes: on CPU, ternary weights are the first case where the packed layer
 beats dense at batch 1.
 
 Timings on this machine vary with load; the ratios are the stable part.
+
+## Real models
+
+`scripts/real_model_check.py` loads an actual HF causal LM from the cache, packs
+every `nn.Linear` (except `lm_head`) with `XenoInfLinear`, and reports the weight
+bytes, the logit delta on the *same* forward pass and warm prefill/decode times.
+CPU, this machine:
+
+| model | linears | weights | logits max abs dy | argmax | prefill | decode/tok |
+|-------|---------|---------|----------------|--------|---------|------------|
+| Qwen2.5-0.5B-Instruct | 168 | 715.7 → 518.7 MB (27.5 % saved) | 0.34 (scale 19.4) | equal | **1.36x** | 0.74x |
+| Bitnet-Llama-105M | 42 | 113.2 → 81.4 MB (28.1 % saved) | 0.031 (scale 13.8) | equal | **1.12x** | 0.25x |
+
+- The weights are bit-exact (`rehydrate()` == the dense weight); the logit delta
+  is bf16 accumulation order, growing smoothly with depth (per-layer relative
+  error 1e-5..1e-3, layer 0 exact). It is not a decode error.
+- Prefill (batch = prompt length) is faster than dense on both models; single-token
+  decode stays slower on bf16 models, as the batch-1 table above predicts.
+- **Bitnet-Llama-105M is not stored as literal ternary values**: it has ~570
+  distinct values per row (scaled ternary, not `{-1,0,+1}`), so no block hits mode
+  `0x08`; the planner picks `0x07` for 99.8 % of blocks. The ternary mode is
+  verified on synthetic `{-1,0,1}` tensors and with `bench_tok_s.py --ternary`,
+  not on that checkpoint.

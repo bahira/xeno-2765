@@ -189,8 +189,7 @@ CPU, this machine:
   error 1e-5..1e-3, layer 0 exact). It is not a decode error.
 - Prefill (batch = prompt length) is faster than dense on both models; single-token
   decode stays slower on bf16 models, as the batch-1 table above predicts.
-- **microsoft/bitnet-b1.58-2B-4T is the literal ternary case**: the official
-  checkpoint stores the linears as U8 int2 (`{-1,0,1}`, 4 per byte, per-tensor
+- **microsoft/bitnet-b1.58-2B-4T is the literal ternary case**: the official checkpoint stores the linears as U8 int2 (`{-1,0,1}`, 4 per byte, per-tensor
   `weight_scale`). Unpacked with the transformers convention, **97.5 % of blocks
   hit mode `0x08`** (2.5 % `0x05` sparse) and the packed size is 14.1 % of the
   dense bf16, i.e. 85.9 % saved. The per-layer linear output differs from dense
@@ -199,3 +198,24 @@ CPU, this machine:
 - **Bitnet-Llama-105M is not stored as literal ternary values**: it has ~570
   distinct values per row (scaled ternary, not `{-1,0,+1}`), so no block hits mode
   `0x08`; the planner picks `0x07` for 99.8 % of blocks.
+
+## One command: pack -> reload -> generate
+
+`scripts/pack_and_run.py` does the whole path on a real model: it writes every
+tensor into one `.xnt` shard (bf16 through the lossless codec, raw when the codec
+would be bigger), builds a fresh model from the same config, streams the `.xnt`
+back into it, checks the weights are bit-exact, and generates the same tokens
+greedily with both models.
+
+Measured on `Qwen2.5-0.5B-Instruct` (CPU, this machine):
+
+| step | result |
+|---|---|
+| pack | 1260.3 -> 839.4 MB (**66.6 %**) in 56.9 s |
+| reload | 291 tensors, **0 mismatched, 0 missing**, 227.6 s |
+| generate | dense 5.08 s vs from `.xnt` 4.89 s, **same tokens** |
+
+The reload is the slow part (~3.7 MB/s): the `v7e` range decoder is the bottleneck,
+not the I/O. The generation must reuse the checkpoint's `generation_config`
+(penalties, eos), otherwise the two models diverge even with identical weights.
+

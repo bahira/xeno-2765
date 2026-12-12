@@ -123,6 +123,17 @@ RAM 13.6 GB, llama.cpp build 13112.
 - Everything else in that run was fine: Qwen4 53.84-53.87 tok/s, accuracy 90 %, codec
   `ALL CHECKS PASS`, v3 device decode bit-exact (461.5 ms vs 0.8 ms host).
 - Not verified: the fixed sweep on T4 (next run).
+
+## Eighth run (HEAD `4877b14`): still SIGSEGV, the real cause
+- Same signal 11, empty stdout (block-buffered) and stderr. The pinned fix was not
+  the cause.
+- Root cause: `bench_tok_s.py` calls `XenoInfLinear.from_linear(dense)` on a layer
+  that is already on CUDA in the micro-benchmark. The C packer dereferences the
+  weight as host memory, so a CUDA weight segfaults.
+- Fixed: `from_bf16` / `from_linear` copy the weight to the CPU first (always
+  correct, whatever the caller passes); test added for strided inputs.
+- The notebook cell now runs the bench with `-u -X faulthandler` and prints stderr
+  even on a crash, so the next failure names its exact line.
 - Two overheads were then removed: pinned staging is now cached per module instead of
   being allocated (cudaHostAlloc) on every forward call, and `bench_tok_s.py` now also
   runs a linear micro-benchmark across batch sizes to show where the codec wins.

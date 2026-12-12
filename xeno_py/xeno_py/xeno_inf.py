@@ -110,14 +110,15 @@ class XenoInfLinear(torch.nn.Module):
     def from_linear(cls, lin, lib=None, *, verify=True):
         import torch
 
-        w = lin.weight.detach().to(torch.bfloat16).contiguous()
+        w = lin.weight.detach().to(torch.bfloat16).cpu().contiguous()
         return cls.from_bf16(w, bias=lin.bias, lib=lib, verify=verify)
 
     @classmethod
     def from_bf16(cls, w, *, bias=None, lib=None, verify=True):
         import torch
 
-        w = w.detach().to(torch.bfloat16).contiguous()
+        # The C packer dereferences w as host memory: a CUDA weight would segfault.
+        w = w.detach().to(torch.bfloat16).cpu().contiguous()
         if w.dim() != 2:
             raise ValueError("XenoInfLinear expects a 2-D [out_features, in_features] weight")
         self = cls.__new__(cls)

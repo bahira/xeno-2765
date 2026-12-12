@@ -98,6 +98,14 @@ def test_torch_decode_rejects_tail_columns():
         xg.decode_rows(lin.w_cmp, lin.row_offsets, 0, 16, 448, "cpu")
 
 
+def test_from_bf16_accepts_a_non_contiguous_weight():
+    """The packer gets a dense host copy whatever the input layout/stride."""
+    w = _bf16((96, 512), 7)[:, ::2]  # strided view, 96 x 256
+    lin = xi.XenoInfLinear.from_bf16(w, lib=LIB, verify=True)
+    assert lin.in_features == 256
+    assert torch.equal(lin.rehydrate().view(torch.uint16), w.contiguous().view(torch.uint16))
+
+
 def test_module_move_keeps_packed_weights_on_host():
     """The compressed stream stays CPU/uint8 when the module changes dtype or device."""
     w = _bf16((64, 512), 6)

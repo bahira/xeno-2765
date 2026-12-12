@@ -78,6 +78,23 @@ def test_forward_single_token_matches_reference():
     assert (got.float() - ref.float()).abs().max() < 1e-2
 
 
+def test_ternary_weights_use_the_2bit_palette_mode():
+    """{-1,0,1} blocks hit mode 0x08: 73 B per 256 weights instead of 325."""
+    g = np.random.default_rng(7)
+    vals = np.array([-1.0, 0.0, 1.0], dtype=np.float32)
+    w = torch.from_numpy(vals[g.integers(0, 3, (256, 512))]).to(torch.bfloat16)
+    lin = xi.XenoInfLinear.from_bf16(w, lib=LIB, verify=True)
+    assert torch.equal(lin.rehydrate().view(torch.uint16), w.view(torch.uint16))
+    assert lin.ratio < 0.16  # 73 B / 256 weights = 14.3 %
+    x = torch.randn(4, 512, dtype=torch.bfloat16)
+    with torch.inference_mode():
+        got = lin(x)        # batch > 1: decode_row_v3_to_fp32 path
+        one = lin(x[:1])    # batch 1: fused dot path
+        ref = torch.nn.functional.linear(x, w)
+    assert _ulp_diff(got, ref) <= 4
+    assert _ulp_diff(one, ref[:1]) <= 4
+
+
 def test_chunked_forward_matches_native_path():
     """The GPU path (chunked decode + matmul) matches the fused CPU path.
 

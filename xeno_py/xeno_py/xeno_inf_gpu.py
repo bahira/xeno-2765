@@ -44,11 +44,11 @@ def parse_block_offsets(stream, row_off, r0, nrows, cols):
         mode = stream[ptr].astype(np.int64)
         size = np.select(
             [mode == 0x03, mode == 0x05, mode == 0x07, mode == 0x06,
-             mode == 0x00, mode == 0x01, mode == 0x04],
+             mode == 0x00, mode == 0x01, mode == 0x04, mode == 0x08],
             [np.full(nrows, 513), 35 + 2 * _read_u16(stream, ptr + 33),
              362 + _read_u16(stream, ptr + 8), 388 + _read_u16(stream, ptr + 2),
              np.full(nrows, 258), np.full(nrows, 325),
-             326 + _read_u16(stream, ptr + 4)],
+             326 + _read_u16(stream, ptr + 4), np.full(nrows, 73)],
             default=403 + _read_u16(stream, ptr + 17))
         ptr += size
     return offs.T.reshape(-1)
@@ -95,6 +95,10 @@ def _decode_window(w, m):
         col = 35 + 2 * pos
         vals = w.gather(1, col) | (w.gather(1, col + 1) << 8)
         return torch.where(bits.bool(), vals, torch.zeros_like(vals))
+
+    if m == 0x08:  # 2-bit index into a 4-value bf16 palette
+        pal = w[:, 1:9:2] | (w[:, 2:9:2] << 8)
+        return torch.gather(pal, 1, _codes(w, 9, 64, 2))
 
     if m == 0x00:
         exp = w[:, 1:2].expand(k, BLK)

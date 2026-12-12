@@ -21,13 +21,35 @@ offsets rebased on it.
 
 ## Modes
 
-All eight 256-block modes are implemented and verified: `0x00` (one exponent +
+All nine 256-block modes are implemented and verified: `0x00` (one exponent +
 sign/mantissa), `0x01` (4-entry palette, 2-bit), `0x02` (16-entry palette,
 4-bit + escapes), `0x03` (raw), `0x04` (3-entry palette, 2-bit + escapes),
 `0x05` (sparse mask + values), `0x06` (1-byte base + 4-bit + escapes), `0x07`
-(7-entry palette, 3-bit + escapes). Escape bytes are assigned in ascending lane
+(7-entry palette, 3-bit + escapes), `0x08` (4-entry **full bf16** palette, 2-bit,
+73 B per block). Escape bytes are assigned in ascending lane
 order, exactly as the C decoder consumes them; `exp` wraps modulo 256 for
 `0x06`.
+
+## Mode 0x08: 2-bit palette of full values
+
+`[mode:1][pal:4 x bf16][idx:64]` = 73 bytes per 256 weights (2.28 bits/weight,
+14.3 % of bf16). The planner picks it when a block has 2 to 4 distinct full bf16
+values (constant blocks keep `0x00`, which is its dedicated format). It is
+bit-exact for any such block, and it is the mode ternary `{-1, 0, +1}` weights
+land in.
+
+Measured on this machine (one 1024x1024 linear, min of 5, dense bf16 vs packed):
+
+| weights | ratio | batch 1 | batch 16 | batch 128 |
+|---------|-------|---------|----------|-----------|
+| ternary, 0 % zeros | 14.26 % | **1.73x** | **6.52x** | **12.59x** |
+| ternary, 33 % zeros | 14.26 % | **1.59x** | **6.50x** | **11.30x** |
+| ternary, 50 % zeros | 14.26 % | **1.49x** | **5.28x** | **13.24x** |
+
+This is the first case where the codec is faster than dense at **batch 1**: the
+decode cost scales with the compressed bytes, and a ternary block is 73 B
+instead of 512 B, so even the single-token path pays less than the dense matmul.
+It matters for BitNet-style ternary models, not for bf16 ones.
 
 ## Verification
 
@@ -35,7 +57,7 @@ order, exactly as the C decoder consumes them; `exp` wraps modulo 256 for
 planner really picks that mode), decodes with `decode_rows(..., "cpu")` and
 compares **bit-for-bit** with `XenoInfLinear.rehydrate()` (the C decoder):
 
-- 8/8 modes bit-exact;
+- 9/9 modes bit-exact;
 - a sub-range (`rows 7..107`) bit-exact, checking the host parse when starting
   mid-matrix;
 - `_forward_chunked(..., device_decode=True)` (5 chunks) matches the fused
@@ -45,7 +67,7 @@ compares **bit-for-bit** with `XenoInfLinear.rehydrate()` (the C decoder):
 - `cols % 256 != 0` raises `NotImplementedError` (tail path is C-only);
 - moving the module (dtype/device) keeps `w_cmp` on the host as uint8.
 
-`18 passed` together with the existing `tests/test_xeno_inf.py`.
+`21 passed` together with the existing `tests/test_xeno_inf.py`.
 
 On the T4 the same check ran on hardware: `decode exact: True (device torch ==
 C, bit for bit)` for a real 1024x1024 model tensor.

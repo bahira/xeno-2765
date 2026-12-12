@@ -69,10 +69,12 @@ def _cases():
     e = 128 + rng.integers(0, 14, shape)
     cases[0x06] = _words((e << 7) | _letters(rng, shape))
     cases[0x07] = _bf16((64, 768), 0, 0.02)
+    vals = np.array([-1.0, 0.0, 1.0], dtype=np.float32)
+    cases[0x08] = torch.from_numpy(vals[rng.integers(0, 3, shape)]).to(torch.bfloat16)
     return cases
 
 
-@pytest.mark.parametrize("mode", range(8))
+@pytest.mark.parametrize("mode", [0, 1, 2, 3, 4, 5, 6, 7, 8])
 def test_torch_decode_is_bit_exact_for_every_block_mode(mode):
     w = _cases()[mode]
     lin = xi.XenoInfLinear.from_bf16(w, lib=LIB, verify=True)

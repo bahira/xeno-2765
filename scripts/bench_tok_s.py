@@ -150,6 +150,8 @@ def main():
     ap.add_argument("--vocab", type=int, default=32000)
     ap.add_argument("--steps", type=int, default=32)
     ap.add_argument("--warmup", type=int, default=5)
+    ap.add_argument("--ternary", action="store_true",
+                    help="round every block-linear weight to {-1, 0, 1} (BitNet-like)")
     cfg = ap.parse_args()
     cfg.head_dim = cfg.hidden // cfg.heads
     cfg.ctx = cfg.steps + cfg.warmup
@@ -157,12 +159,18 @@ def main():
 
     torch.manual_seed(0)
     base = Model(cfg)
+    if cfg.ternary:  # same ternary weights for both runs: only the layer impl differs
+        for name, m in base.named_modules():
+            if isinstance(m, nn.Linear) and not name.startswith("lm_head"):
+                m.weight.data = torch.sign(m.weight.data)
     xeno = copy.deepcopy(base)
     n_rep, raw, packed = replace_linear_with_xeno(xeno, min_features=64, skip=("lm_head",))
     base = base.to(device).to(torch.bfloat16)
     xeno = xeno.to(device).to(torch.bfloat16)  # packed buffers stay host uint8
 
-    base_lin = _weights_bytes(base, nn.Linear)
+    # base_lin must be the dense bytes of the *replaced* linears only: counting
+    # every nn.Linear would include the untouched lm_head in the denominator.
+    base_lin = raw
     xeno_lin = _weights_bytes(xeno, XenoInfLinear)
     base_all, xeno_all = _weights_bytes(base), _weights_bytes(xeno)
     print(f"config      : {cfg.layers}L h{cfg.hidden} {cfg.heads}/{cfg.kv_heads}kv "

@@ -86,6 +86,10 @@ RAM 13.6 GB, llama.cpp build 13112.
 | GPU v7 codec | `ALL CHECKS PASS`; compress 325.41 ms, decompress 16.96 ms |
 | tok/s benchmark (12L h1024, 16 decode steps) | block linears **336.1 -> 191.9 MB (57.1 %)**, baseline **81.71 tok/s**, xeno device-decode **1.40 tok/s = 0.02x** |
 
+> Correction: the 336.1 MB denominator counted the untouched dense lm_head. The
+> replaced linears are 270.5 MB, so the packed layer is 70.9 % of them (29.1 %
+> saved), not 57.1 %. `bench_tok_s.py` now uses the packed modules' own dense size.
+
 - The torch v3 decode is **correct but much slower** than the C AVX2 host decode on a T4
   (the per-block gather/unpack is launch- and bandwidth-bound, and batch 1 gives the
   matmul nothing to amortise the decode over). `_forward_chunked` therefore keeps the C
@@ -94,8 +98,8 @@ RAM 13.6 GB, llama.cpp build 13112.
   the tok/s table.
 - The decoder loop benchmark is a synthetic Qwen-shaped stack, not Qwen4: llama.cpp runs
   the real model and our layers cannot be injected into it.
-- The codec's value is RAM (`57.1 %` of the block linears, `42.9 %` saved), not tok/s at
-  batch 1.
+- The codec's value is RAM (29.1 % of the block linears saved, 70.9 % ratio),
+  not tok/s at batch 1.
 
 ## Sixth run (HEAD `97c9438`): host-decode variant measured
 | metric | value |

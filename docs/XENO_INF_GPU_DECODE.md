@@ -106,6 +106,11 @@ Local CPU measurements (this machine, not a GPU):
 | 2L h512 ffn1024 vocab4096 | 63.9 tok/s | 68.4 tok/s (1.07x) | 13.1 → 6.4 MB (49 %) |
 | 2L h128 ffn256 vocab1024 | 168.9 tok/s | 112.4 tok/s (0.67x) | 51 % |
 
+The byte ratios of these two early rows are understated: they were printed with
+the dense lm_head in the denominator (see the correction below). The tok/s
+ratios are also noisy on this machine; only the table further down, measured
+with `macro` on the model's real shapes, is a stable read.
+
 T4 measurement (12L h1024, 16 decode steps, fifth run):
 
 | variant | tok/s | ms/token |
@@ -113,7 +118,10 @@ T4 measurement (12L h1024, 16 decode steps, fifth run):
 | baseline (bf16 nn.Linear) | **81.71** | 12.24 |
 | XenoInfLinear, device decode | **1.40** | 716.28 |
 
-with `336.1 -> 191.9 MB` of block linears (**57.1 %**, 42.9 % saved).
+with `270.5 -> 191.9 MB` of the replaced block linears (**70.9 %**, 29.1 % saved;
+the earlier `336.1 -> 191.9 MB (57.1 %)` counted the untouched dense lm_head in
+the denominator -- corrected in `bench_tok_s.py`, which now uses the packed
+modules' own dense size).
 
 T4 measurement (sixth run, HEAD `97c9438`):
 
@@ -150,9 +158,15 @@ a single square layer. 12L h1024 ffn2816, min of 3, this machine (Haswell, AVX2/
 | 128   | 9498.86   | 1167.09   | **8.14x** |
 
 The whole decoder at batch 1 (6 decode steps): baseline 10.88 tok/s vs xeno
-8.43 tok/s (**0.77x**), with 42.9 % of the block-linear bytes saved. The crossover is
+8.43 tok/s (**0.77x**), with 29.1 % of the block-linear bytes saved. The crossover is
 between batch 1 and 8 on CPU: one token cannot amortise the decode, eight can. At
 batch 128 the xeno time grows again (memory pressure / thread contention) while the
 dense matmul keeps growing, so the ratio is not monotone.
+
+With all block-linear weights rounded to `{-1, 0, +1}` (`bench_tok_s.py --ternary`,
+the mode 0x08 case), the same decoder runs at baseline 7.25 tok/s vs xeno
+9.63 tok/s (**1.33x**, measured 1.33-1.51x across runs) while saving 85.1 % of
+those bytes: on CPU, ternary weights are the first case where the packed layer
+beats dense at batch 1.
 
 Timings on this machine vary with load; the ratios are the stable part.

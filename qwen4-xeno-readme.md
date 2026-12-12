@@ -45,7 +45,9 @@ and report.
 | `model-NNNNN-of-00033.safetensors.xnt` | one `XNT1` container per source shard | **33/33 published** |
 | `qwen4_xnt.py` | pack, `mmap` streaming loader (`iter_xnt_tensors`, `load_xnt_into_model`), benchmark, optional `.safetensors` unpack | included |
 | tokenizer, config, processor and index | unchanged from the source repository | included |
-| Uncompressed `.safetensors` | **not required** — streamed or rebuilt on demand | optional |
+| Uncompressed `.safetensors` | **not required** - streamed or rebuilt on demand | optional |
+
+> Want upcoming models compressed faster? Sponsor GPU runtime on [Ko-fi](https://ko-fi.com/bahira) →
 
 **Properties.**
 - **Lossless:** `sha256` recorded per tensor and checked at pack time; `load_xnt_into_model(..., verify=True)` re-checks any shard on load.

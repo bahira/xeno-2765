@@ -112,3 +112,25 @@ large-batch work, not in single-token decode.
 The ratio depends on shape and hardware. Expect the codec to lose on speed at batch
 1: it trades throughput for host RAM, and it is the only variant that can hold a
 model that does not fit.
+
+## CPU batch sweep on the real model shapes
+
+`macro` in `bench_tok_s.py` (CPU only) rehydrates every block linear to a dense
+`nn.Linear` twin and times the whole 84-linear stack at several batch sizes, so the
+crossover is measured on the model's real shape mix (qkv, o, gate/up/down) instead of
+a single square layer. 12L h1024 ffn2816, min of 3, this machine (Haswell, AVX2/FMA):
+
+| batch | dense (ms) | xeno (ms) | ratio |
+|-------|-----------|-----------|-------|
+| 1     | 59.75     | 84.68     | **0.71x** |
+| 8     | 459.06    | 179.02    | **2.56x** |
+| 32    | 2202.61   | 244.01    | **9.03x** |
+| 128   | 9498.86   | 1167.09   | **8.14x** |
+
+The whole decoder at batch 1 (6 decode steps): baseline 10.88 tok/s vs xeno
+8.43 tok/s (**0.77x**), with 42.9 % of the block-linear bytes saved. The crossover is
+between batch 1 and 8 on CPU: one token cannot amortise the decode, eight can. At
+batch 128 the xeno time grows again (memory pressure / thread contention) while the
+dense matmul keeps growing, so the ratio is not monotone.
+
+Timings on this machine vary with load; the ratios are the stable part.

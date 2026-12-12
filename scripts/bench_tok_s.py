@@ -193,6 +193,8 @@ def main():
         except Exception as e:  # a broken experiment must not hide the rest
             print(f"sweep failed: {type(e).__name__}: {e}")
     micro(device)
+    if device.type == "cpu":  # the full model's linear stack, where the batch helps
+        macro(xeno, device)
 
 
 def sweep(xeno, cfg, device):
@@ -240,6 +242,38 @@ def micro(device, din=1024, dout=1024, batches=(1, 16, 128), reps=5):
     for b in batches:
         x = torch.randn(b, din, dtype=torch.bfloat16, device=device)
         td, tx = t_ms(dense, x), t_ms(packed, x)
+        print(f"  batch {b:4d} : dense {td:8.2f} ms | xeno {tx:8.2f} ms | {td/tx:5.2f}x")
+
+
+@torch.inference_mode()
+def macro(xeno, device, batches=(1, 8, 32, 128), reps=3):
+    """Every block linear of the model, dense twin vs packed, per batch size.
+
+    The micro-benchmark is one square layer; this uses the real mix of shapes
+    (qkv, o, gate/up/down) so the crossover is measured on the model, not a toy.
+    """
+    pairs = []
+    for m in xeno.modules():
+        if isinstance(m, XenoInfLinear):
+            d = nn.Linear(m.in_features, m.out_features, bias=m.bias is not None)
+            d.weight.copy_(m.rehydrate())
+            pairs.append((d.to(device).to(torch.bfloat16), m))
+
+    def run(mods, xs):
+        best = float("inf")
+        for _ in range(reps):
+            t0 = time.perf_counter()
+            for m, x in zip(mods, xs):
+                m(x)
+            best = min(best, time.perf_counter() - t0)
+        return best * 1e3
+
+    print(f"macro       : all {len(pairs)} block linears, min of {reps}")
+    for b in batches:
+        xs = [torch.randn(b, m.in_features, dtype=torch.bfloat16, device=device)
+              for _, m in pairs]
+        td = run([d for d, _ in pairs], xs)
+        tx = run([m for _, m in pairs], xs)
         print(f"  batch {b:4d} : dense {td:8.2f} ms | xeno {tx:8.2f} ms | {td/tx:5.2f}x")
 
 

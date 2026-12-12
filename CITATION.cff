@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use XENO in your work, please cite it as below."
+title: "XENO: lossless BF16 compression and compressed-RAM inference"
+type: software
+license: MIT
+repository-code: "https://github.com/bahira/xeno-2765"
+url: "https://bahira.github.io/xeno-2765/"
+authors:
+  - family-names: "Abdel-Aal"
+    given-names: "Romain"
+version: 0.9.1
+date-released: 2026-12-12
+abstract: >-
+  Lossless BF16 weight compression (9 adaptive block modes, zero-aware tANS)
+  with random-access decompression, a PyTorch linear layer that runs on the
+  compressed weights, and exact-arithmetic kernels.
+keywords:
+  - lossless compression
+  - bf16
+  - llm inference
+  - avx2
+  - pytorch

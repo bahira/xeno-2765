@@ -106,6 +106,10 @@ Two headline numbers were re-run on a fresh host instead of being restated:
   on the larger model, with **`+0 B`** of weights and KV and **100 % greedy
   parity asserted every run**. The layer-skip zero-shot control is **`0.25×`**,
   i.e. slower than plain decoding — tallies with the `0.34×` already published.
+- **Head-to-head vs generic compressors** — `benchmarks/RESULTS_HEAD_TO_HEAD.md`:
+  on the same 988.1 MB of Qwen2.5-0.5B BF16, XENO **66.40 %** in **72 s** vs
+  lzma -9 `70.85 %` in 1492 s, zstd -19 `77.24 %` in 939 s, zlib -9 `79.33 %` in
+  313 s. Smallest **and** fastest encoder.
 
 ## Why XENO
 

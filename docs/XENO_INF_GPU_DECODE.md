@@ -84,17 +84,31 @@ Local CPU measurements (this machine, not a GPU):
 | 2L h512 ffn1024 vocab4096 | 63.9 tok/s | 68.4 tok/s (1.07x) | 13.1 → 6.4 MB (49 %) |
 | 2L h128 ffn256 vocab1024 | 168.9 tok/s | 112.4 tok/s (0.67x) | 51 % |
 
-T4 measurement (12L h1024, 16 decode steps, device decode):
+T4 measurement (12L h1024, 16 decode steps, fifth run):
 
 | variant | tok/s | ms/token |
 |---------|-------|----------|
 | baseline (bf16 nn.Linear) | **81.71** | 12.24 |
 | XenoInfLinear, device decode | **1.40** | 716.28 |
 
-with `336.1 -> 191.9 MB` of block linears (**57.1 %**, 42.9 % saved). The next
-run also measures the host-decode variant (the new default).
+with `336.1 -> 191.9 MB` of block linears (**57.1 %**, 42.9 % saved).
 
-The ratio depends on shape and hardware (the decode cost is proportional to the
-weight elements, the matmul is not). Expect the codec to lose on speed at large
-sizes: it trades throughput for host RAM, and it is the only variant that can
-hold a model that does not fit.
+T4 measurement (sixth run, HEAD `97c9438`):
+
+| variant | tok/s | ms/token |
+|---------|-------|----------|
+| baseline | **90.21** | 11.09 |
+| XenoInfLinear, host decode (default) | **7.40** (0.08x) | 135.18 |
+| XenoInfLinear, device decode | **1.59** (0.02x) | 628.76 |
+
+Batch 1 is decode-bound: 84 linears x ~0.8 ms of decode is already ~67 ms/token.
+The decode cost is per weight element while the matmul is per weight element *and*
+token, so the codec amortises with batch. Local CPU micro-benchmark of one
+1024x1024 linear (min of 5): batch 1 -> 0.50x, batch 16 -> **4.12x**, batch 128 ->
+**20.09x**. On a GPU the dense matmul is far faster, so the crossover moves to a
+larger batch, but the direction is the same: the codec pays off in prefill or
+large-batch work, not in single-token decode.
+
+The ratio depends on shape and hardware. Expect the codec to lose on speed at batch
+1: it trades throughput for host RAM, and it is the only variant that can hold a
+model that does not fit.

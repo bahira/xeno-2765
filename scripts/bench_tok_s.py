@@ -1,4 +1,4 @@
-﻿"""Token/s: a Qwen-shaped decoder, baseline torch vs ``XenoInfLinear``.
+"""Token/s: a Qwen-shaped decoder, baseline torch vs ``XenoInfLinear``.
 
 Same weights, same shapes, batch-1 decode with a KV cache, bf16. The only
 difference between the two runs is that every ``nn.Linear`` of the decoder
@@ -187,8 +187,38 @@ def main():
           + (f", device-decode {res['xeno device-decode']/res['baseline']:.2f}x"
              if "xeno device-decode" in res else "")
           + f"  (RAM saved: {100*(1-xeno_lin/base_lin):.1f} % of block linears)")
+    micro(device)
+
+
+@torch.inference_mode()
+def micro(device, din=1024, dout=1024, batches=(1, 16, 128), reps=5):
+    """One linear layer, dense vs packed: the decode is per weight element, the
+    matmul is per weight element AND token, so the cost amortises with batch."""
+    torch.manual_seed(0)
+    dense = nn.Linear(din, dout, bias=False).to(device).to(torch.bfloat16)
+    packed = XenoInfLinear.from_linear(dense).to(device)
+
+    def t_ms(m, x):
+        m(x)
+        if device.type == "cuda":
+            torch.cuda.synchronize()
+        best = float("inf")
+        for _ in range(reps):
+            t0 = time.perf_counter()
+            m(x)
+            if device.type == "cuda":
+                torch.cuda.synchronize()
+            best = min(best, time.perf_counter() - t0)
+        return best * 1e3
+
+    print(f"micro       : one {dout}x{din} linear, min of {reps}")
+    for b in batches:
+        x = torch.randn(b, din, dtype=torch.bfloat16, device=device)
+        td, tx = t_ms(dense, x), t_ms(packed, x)
+        print(f"  batch {b:4d} : dense {td:8.2f} ms | xeno {tx:8.2f} ms | {td/tx:5.2f}x")
 
 
 if __name__ == "__main__":
     main()
+
 

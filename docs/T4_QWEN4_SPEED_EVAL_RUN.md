@@ -97,6 +97,30 @@ RAM 13.6 GB, llama.cpp build 13112.
 - The codec's value is RAM (`57.1 %` of the block linears, `42.9 %` saved), not tok/s at
   batch 1.
 
+## Sixth run (HEAD `97c9438`): host-decode variant measured
+| metric | value |
+|---|---|
+| winning profile | ALL-VRAM-32K-F16-MTP2 (warm probe 62.00 tok/s; MTP1 55.89) |
+| generation | TTFT 1.93 s cold / **0.09-0.11 s warm**, **55.2-56.7 tok/s** |
+| accuracy | **90 % (18/20)**, same two failures |
+| v3 decode (1024x1024) | host C **0.8 ms** | torch on T4 **388.4 ms** |
+| device decode == C | **True** |
+| GPU forward | 72.6 ms, max|dy| 4.88e-04 (bf16 matmul now, so not 0) |
+| GPU v7 codec | `ALL CHECKS PASS` |
+| tok/s (12L h1024, 16 steps) | baseline **90.21**, xeno host-decode **7.40 (0.08x)**, device-decode **1.59 (0.02x)** |
+
+- So even the host-decode path is ~12x slower per token: 84 linears x ~0.8 ms of decode
+  is already ~67 ms/token, before copies and conversions. The decode cost is per weight
+  element, the matmul per weight element AND token, so batch 1 cannot amortise it.
+- Two overheads were then removed: pinned staging is now cached per module instead of
+  being allocated (cudaHostAlloc) on every forward call, and `bench_tok_s.py` now also
+  runs a linear micro-benchmark across batch sizes to show where the codec wins.
+
+Local CPU micro-benchmark (one 1024x1024 linear, min of 5): batch 1 -> 0.50x,
+batch 16 -> 4.12x, batch 128 -> 20.09x. On a GPU the dense matmul is far faster, so
+expect smaller ratios there, but the direction is the same: the codec pays off when a
+decoded weight serves many tokens (prefill / large batch), not during single-token decode.
+
 ## Reading
 - The 35B MoE really runs on a T4 at ~55 tok/s with 32K context in 2-bit, ~12.6 GB VRAM.
 - The 90 % accuracy is on small checkable items; the two failures are real

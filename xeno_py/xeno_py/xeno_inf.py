@@ -189,6 +189,20 @@ class XenoInfLinear(torch.nn.Module):
         ro = self.row_offsets if self.row_offsets.device.type == "cpu" else self.row_offsets.cpu()
         return decode_rows(wc, ro, r0, nrows, self.in_features, device)
 
+    def _stage(self, nrows, dev):
+        """Cached pinned staging buffer: allocating pinned memory per forward
+        call is expensive (cudaHostAlloc) and dominated the GPU path."""
+        key = (nrows, self.in_features, dev.type)
+        buf = getattr(self, "_stage_buf", None)
+        if buf is None or getattr(self, "_stage_key", None) != key:
+            try:
+                buf = torch.empty((nrows, self.in_features), dtype=torch.bfloat16,
+                                  pin_memory=(dev.type == "cuda"))
+            except RuntimeError:  # pinned allocation unavailable
+                buf = torch.empty((nrows, self.in_features), dtype=torch.bfloat16)
+            self._stage_buf, self._stage_key = buf, key
+        return buf
+
     def _forward_chunked(self, x, row_chunk=1024, device_decode=False):
         """GPU path: bounded decode + matmul on the tensor's device.
 
@@ -205,13 +219,7 @@ class XenoInfLinear(torch.nn.Module):
         dev = x.device
         y = torch.zeros((x2.shape[0], self.out_features), dtype=torch.float32, device=dev)
         gpu_decode = device_decode and self.in_features % 256 == 0
-        stage = None
-        if not gpu_decode:
-            try:
-                stage = torch.empty((row_chunk, self.in_features), dtype=torch.bfloat16,
-                                    pin_memory=(dev.type == "cuda"))
-            except RuntimeError:  # pinned allocation unavailable
-                stage = torch.empty((row_chunk, self.in_features), dtype=torch.bfloat16)
+        stage = None if gpu_decode else self._stage(row_chunk, dev)
         for r0 in range(0, self.out_features, row_chunk):
             nrows = min(row_chunk, self.out_features - r0)
             if gpu_decode:

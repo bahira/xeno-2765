@@ -187,7 +187,29 @@ def main():
           + (f", device-decode {res['xeno device-decode']/res['baseline']:.2f}x"
              if "xeno device-decode" in res else "")
           + f"  (RAM saved: {100*(1-xeno_lin/base_lin):.1f} % of block linears)")
+    if device.type == "cuda":  # row_chunk only drives the GPU path
+        sweep(xeno, cfg, device)
     micro(device)
+
+
+def sweep(xeno, cfg, device):
+    """Row-chunk sweep: how many rows decoded per staging chunk on the GPU path."""
+    mods = [m for m in xeno.modules() if isinstance(m, XenoInfLinear)]
+    for decode in (False, True):
+        if decode and device.type != "cuda":
+            continue
+        for m in mods:
+            m.device_decode = decode
+        label = "device-decode" if decode else "host-decode"
+        line = []
+        for rc in (256, 1024, 4096):
+            for m in mods:
+                m.row_chunk = rc
+            tps, _ = bench(xeno, cfg, device, cfg.steps, cfg.warmup)
+            line.append(f"rc{rc}: {tps:.2f} tok/s")
+        print(f"sweep {label:13s}: " + " | ".join(line))
+    for m in mods:
+        m.device_decode, m.row_chunk = False, 1024
 
 
 @torch.inference_mode()

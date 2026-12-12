@@ -150,6 +150,8 @@ class XenoInfLinear(torch.nn.Module):
     # Opt-in: decode on the device too (bit-exact torch port). Correct but,
     # measured on a T4, much slower than the C AVX2 host decode at model sizes.
     device_decode = False
+    # Rows decoded per staging chunk on the GPU path (tuned by the sweep).
+    row_chunk = 1024
 
     def _apply(self, fn, *args, **kwargs):
         """Keep the packed weights in host RAM when the module moves to CUDA.
@@ -239,7 +241,8 @@ class XenoInfLinear(torch.nn.Module):
         import torch.nn.functional as F
 
         if x.is_cuda:
-            return self._forward_chunked(x, device_decode=self.device_decode)
+            return self._forward_chunked(x, row_chunk=self.row_chunk,
+                                         device_decode=self.device_decode)
         orig = x.shape[:-1]
         x2 = x.detach().float().contiguous().view(-1, self.in_features)
         y = torch.empty((x2.shape[0], self.out_features), dtype=torch.float32)
